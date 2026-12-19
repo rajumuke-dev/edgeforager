@@ -78,6 +78,8 @@ AlphaLock targets the **North Pole Security** award by proving **both** useful w
 
 ## Setup & Testing Instructions for Judges
 
+> **Repository availability:** The full **AlphaLock** repository is currently kept private during the active submission window and will be open-sourced immediately after the OpenClaw Challenge Round 2 closes (24 December 2026 at 07:59 GMT) to protect originality while still making AlphaLock a long-term open-source project for the community. Judges can request temporary read access or verify using the recorded audit logs, supervisor `DENIED` traces, and CLI flow below.
+
 ```bash
 # 1. Verify environment & install CLI
 cd alphalock

@@ -4,6 +4,8 @@
 
 No trading keys. No cloud inference fallback. No alpha leakage.
 
+> **Open-source release plan:** This repository is kept private during the OpenClaw Challenge Round 2 submission window and will be made public/open-source immediately after the hackathon closes (24 December 2026 at 07:59 GMT).
+
 ---
 
 ## Architecture
