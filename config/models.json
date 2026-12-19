@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "default_chat_model": "inkling-2-mini",
+  "default_decision_model": "nemotron-3.5-decision-8b",
+  "llama_server_bin": "~/.local/share/local-model-suite/llama.cpp-b13252/build/bin/llama-server",
+  "models": {
+    "inkling-2-mini": {
+      "role": "chat",
+      "backend": "llama-server",
+      "display_name": "Inkling 2 Mini (NVFP4)",
+      "alias": "Inkling-2-Mini",
+      "model_path": "~/Models/Chat/Inkling-2-Mini/Inkling-2-Mini-NVFP4.gguf",
+      "context_window": 20480,
+      "max_tokens": 2048,
+      "reasoning": true,
+      "extra_args": [
+        "--jinja",
+        "-ngl", "99",
+        "--parallel", "2",
+        "--reasoning", "on",
+        "--reasoning-effort", "low",
+        "--chat-template-kwargs", "{\"reasoning_effort\":\"low\",\"enable_thinking\":true}",
+        "--cache-ram", "0"
+      ],
+      "notes": "Fast local NVFP4 reasoning model for Spark (~17 GB)."
+    },
+    "qwen4-35b-a3b": {
+      "role": "chat",
+      "backend": "llama-server",
+      "display_name": "Qwen4 35B-A3B (Q8_0)",
+      "alias": "Qwen4-35B-A3B",
+      "model_path": "~/Models/Chat/Qwen4-35B-A3B/Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf",
+      "context_window": 32768,
+      "max_tokens": 2048,
+      "reasoning": true,
+      "extra_args": [
+        "--jinja",
+        "-ngl", "99",
+        "--parallel", "2",
+        "--cache-ram", "0"
+      ],
+      "notes": "Higher-capacity MoE open model (~49 GB Q8_0)."
+    },
+    "nemotron-3.5-lightning": {
+      "role": "chat",
+      "backend": "llama-server",
+      "display_name": "NVIDIA Nemotron 3.5 Lightning 30B-A3B (Q4_K_M)",
+      "alias": "Nemotron-3.5-Lightning",
+      "model_path": "~/Models/Chat/Nemotron-3.5-Lightning-Q4_K_M/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-Q4_K_M.gguf",
+      "context_window": 16384,
+      "max_tokens": 2048,
+      "reasoning": true,
+      "extra_args": [
+        "--jinja",
+        "-ngl", "99",
+        "--parallel", "2",
+        "--cache-ram", "0"
+      ],
+      "notes": "Fast NVIDIA Nemotron 3.5 MoE model (~25 GB)."
+    },
+    "lfm2.5-24b-a2b": {
+      "role": "chat",
+      "backend": "llama-server",
+      "display_name": "LFM 2.5 24B-A2B (Q8_0)",
+      "alias": "LFM2.5-24B-A2B",
+      "model_path": "~/Models/Chat/LFM2.5-24B-A2B-Q8_0/LFM2.5-24B-A2B-Q8_0.gguf",
+      "context_window": 16384,
+      "max_tokens": 2048,
+      "reasoning": false,
+      "extra_args": [
+        "--jinja",
+        "-ngl", "99",
+        "--parallel", "2",
+        "--cache-ram", "0"
+      ],
+      "notes": "Compact active-parameter MoE open model."
+    },
+    "nemotron-3.5-decision-8b": {
+      "role": "decision",
+      "backend": "transformers-decision",
+      "display_name": "NVIDIA Nemotron 3.5 Decision 8B (BF16)",
+      "alias": "Nemotron-3.5-Decision-8B",
+      "model_path": "~/Models/Specialists/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
+      "context_window": 131072,
+      "notes": "Single-pass 8B open-source decision model for fast lead triage, risk gating, and escalation."
+    }
+  }
+}

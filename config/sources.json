@@ -1,0 +1,84 @@
+{
+  "schema_version": 2,
+  "interests": {
+    "stocks": {
+      "label": "Stocks & ETFs (Equities)",
+      "default_venues": ["equities-public"],
+      "hn_query": "nvidia OR stocks OR earnings"
+    },
+    "commodities": {
+      "label": "Futures, Oil, Energy & Metals",
+      "default_venues": ["futures-energy"],
+      "hn_query": "oil OR energy OR natural gas"
+    },
+    "prediction-markets": {
+      "label": "Prediction Markets (Event Contracts)",
+      "default_venues": ["polymarket"],
+      "hn_query": "polymarket OR prediction market"
+    },
+    "crypto": {
+      "label": "Crypto & DeFi",
+      "default_venues": ["base-dex"],
+      "hn_query": "ethereum OR crypto"
+    }
+  },
+  "venues": {
+    "equities-public": {
+      "label": "Public Equities & Sector ETFs (Yahoo Finance public feed)",
+      "interest": "stocks",
+      "adapter": "yahoo_quotes",
+      "status": "active",
+      "fixed_universe": [
+        {"symbol": "NVDA", "name": "NVIDIA Corp"},
+        {"symbol": "AAPL", "name": "Apple Inc"},
+        {"symbol": "MSFT", "name": "Microsoft Corp"},
+        {"symbol": "SPY", "name": "S&P 500 ETF"},
+        {"symbol": "XLE", "name": "Energy Select Sector ETF"}
+      ],
+      "public_hosts": ["query1.finance.yahoo.com"]
+    },
+    "futures-energy": {
+      "label": "Commodities & Energy Futures (WTI Oil, Brent, NatGas, Gold, Copper)",
+      "interest": "commodities",
+      "adapter": "yahoo_quotes",
+      "status": "active",
+      "fixed_universe": [
+        {"symbol": "CL=F", "name": "WTI Crude Oil Futures"},
+        {"symbol": "BZ=F", "name": "Brent Crude Oil Futures"},
+        {"symbol": "NG=F", "name": "Henry Hub Natural Gas Futures"},
+        {"symbol": "GC=F", "name": "Gold Futures"},
+        {"symbol": "HG=F", "name": "Copper Futures"}
+      ],
+      "public_hosts": ["query1.finance.yahoo.com"]
+    },
+    "polymarket": {
+      "label": "Polymarket Public Prediction Markets (Gamma API)",
+      "interest": "prediction-markets",
+      "adapter": "polymarket",
+      "status": "active",
+      "limit": 6,
+      "public_hosts": ["gamma-api.polymarket.com"]
+    },
+    "base-dex": {
+      "label": "Base DEX (Uniswap v3 + PancakeSwap v3 WETH/USDC)",
+      "interest": "crypto",
+      "adapter": "base_dex",
+      "status": "active",
+      "fixed_sizes_weth": [0.07, 0.70],
+      "public_hosts": ["mainnet.base.org", "status.base.org"],
+      "archive_quotes": "dex-lab/quotes.jsonl",
+      "archive_follow": "dex-lab/follow.jsonl"
+    }
+  },
+  "social_feeds": {
+    "hackernews": {
+      "label": "Hacker News Public Discussions (Algolia Search API)",
+      "public_hosts": ["hn.algolia.com"]
+    },
+    "x": {
+      "label": "X / Twitter (via OpenClaw bundled 'x' plugin on host)",
+      "openclaw_plugin": "x",
+      "status": "plugin-ready"
+    }
+  }
+}

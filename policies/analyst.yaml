@@ -1,0 +1,23 @@
+version: 1
+# OpenShell B: Private Research Analyst
+# ZERO public internet egress. ZERO DNS to external hosts.
+# Can ONLY talk to the local host research/decision broker on 18890 if explicitly invoked.
+# Any attempt to reach public websites, messaging APIs, or external receivers is DENIED by OpenShell.
+filesystem_policy:
+  include_workdir: false
+  read_only: [/bin, /usr, /lib, /proc, /dev/urandom, /etc, /var/log, /sandbox, /sandbox/inputs]
+  read_write: [/sandbox/workspace, /sandbox/agent, /tmp, /dev/null]
+landlock:
+  compatibility: best_effort
+network_policies:
+  local_research_broker:
+    endpoints:
+      - host: host.openshell.internal
+        port: 18890
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /health}
+          - allow: {method: POST, path: /v1/decision/triage}
+    binaries:
+      - path: /usr/local/bin/python3.12

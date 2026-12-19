@@ -1,0 +1,45 @@
+version: 1
+# OpenShell A: Public Multi-Asset Data Collector
+# Can ONLY reach explicitly allowlisted public market, prediction-market, and discussion endpoints.
+# Has ZERO access to host services, private mandates, portfolio, or analyst outputs.
+filesystem_policy:
+  include_workdir: true
+  read_only: [/bin, /usr, /lib, /proc, /dev/urandom, /etc, /var/log]
+  read_write: [/tmp, /dev/null]
+landlock:
+  compatibility: best_effort
+network_policies:
+  public_market_feeds:
+    endpoints:
+      - host: query1.finance.yahoo.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /v8/finance/chart/*}
+      - host: gamma-api.polymarket.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /events}
+      - host: hn.algolia.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /api/v1/search_by_date}
+      - host: mainnet.base.org
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: POST, path: /}
+      - host: status.base.org
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /api/v2/summary.json}
+    binaries:
+      - path: /usr/local/bin/python3.12

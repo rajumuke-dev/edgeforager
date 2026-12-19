@@ -1,0 +1,274 @@
+"""OpenShell B (Private Analyst) + OpenClaw isolated profile management.
+
+- Configures a dedicated OpenClaw profile (`edgelock-analyst`) with:
+  * models.mode = "replace" pointing ONLY to the local host model broker (127.0.0.1:18890)
+  * fallbacks = [] (fail-closed, zero cloud fallback)
+  * sandbox = {mode: "all", backend: "openshell", scope: "agent"} using policies/analyst.yaml
+  * elevated = false, autoProviders = false, OPENAI_API_KEY/CODEX_API_KEY unset
+- Stages read-only inputs and narrow research tools into the OpenShell B microVM.
+- Independently verifies OpenShell supervisor logs for DENIED egress events.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+from .config import EDGELOCK_ROOT, POLICIES_DIR, get_model_spec
+
+ANALYST_PROFILE = "edgelock-analyst"
+ANALYST_HOME = Path.home() / f".openclaw-{ANALYST_PROFILE}"
+TOOLS_SRC = EDGELOCK_ROOT / "src" / "research_tools.py"
+
+
+def _clean_env() -> dict[str, str]:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"}
+    }
+    env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
+    return env
+
+
+def openshell_cmd(*args: str, timeout: int = 90) -> str:
+    return subprocess.check_output(
+        ["openshell", *args],
+        text=True,
+        timeout=timeout,
+        env=_clean_env(),
+    )
+
+
+def openclaw_cmd(*args: str, timeout: int = 240) -> str:
+    return subprocess.check_output(
+        ["openclaw", "--profile", ANALYST_PROFILE, *args],
+        text=True,
+        timeout=timeout,
+        env=_clean_env(),
+    )
+
+
+def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str) -> Path:
+    """Create or update the isolated OpenClaw analyst profile pointing ONLY to the local broker."""
+    spec = get_model_spec(model_id)
+    alias = spec["alias"]
+    ANALYST_HOME.mkdir(mode=0o700, exist_ok=True)
+    (ANALYST_HOME / "workspace").mkdir(exist_ok=True)
+
+    policy_dst = ANALYST_HOME / "analyst.yaml"
+    shutil.copyfile(POLICIES_DIR / "analyst.yaml", policy_dst)
+    policy_dst.chmod(0o600)
+
+    cfg = {
+        "models": {
+            "mode": "replace",
+            "providers": {
+                "edgelock-local": {
+                    "baseUrl": f"http://127.0.0.1:{broker_port}/v1",
+                    "apiKey": broker_token,
+                    "api": "openai-completions",
+                    "models": [
+                        {
+                            "id": alias,
+                            "name": spec["display_name"],
+                            "contextWindow": spec["context_window"],
+                            "maxTokens": spec.get("max_tokens", 2048),
+                            "input": ["text"],
+                            "reasoning": bool(spec.get("reasoning", False)),
+                        }
+                    ],
+                }
+            },
+        },
+        "agents": {
+            "defaults": {
+                "skipBootstrap": True,
+                "workspace": str(ANALYST_HOME / "workspace"),
+                "model": {
+                    "primary": f"edgelock-local/{alias}",
+                    "fallbacks": [],
+                },
+                "utilityModel": "",
+                "sandbox": {
+                    "mode": "all",
+                    "backend": "openshell",
+                    "scope": "agent",
+                    "workspaceAccess": "rw",
+                },
+            }
+        },
+        "gateway": {
+            "mode": "local",
+            "bind": "loopback",
+            "port": 18896,
+        },
+        "tools": {
+            "allow": ["exec"],
+            "exec": {"host": "sandbox"},
+            "elevated": {"enabled": False},
+        },
+        "plugins": {
+            "entries": {
+                "openshell": {
+                    "enabled": True,
+                    "config": {
+                        "from": "docker.io/library/python:3.12-slim",
+                        "mode": "remote",
+                        "gateway": "openshell",
+                        "policy": str(policy_dst),
+                        "autoProviders": False,
+                        "remoteWorkspaceDir": "/sandbox/workspace",
+                        "remoteAgentWorkspaceDir": "/sandbox/agent",
+                        "timeoutSeconds": 180,
+                    },
+                }
+            }
+        },
+    }
+
+    cfg_path = ANALYST_HOME / "openclaw.json"
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
+    cfg_path.chmod(0o600)
+
+    # Ensure the official OpenShell sandbox plugin is installed in this isolated profile
+    if not (ANALYST_HOME / "npm").exists():
+        openclaw_cmd("plugins", "install", "npm:@openclaw/openshell-sandbox", timeout=180)
+        # Re-write our exact least-privilege config in case plugin install added defaults
+        cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
+        cfg_path.chmod(0o600)
+
+    return cfg_path
+
+
+def get_analyst_sandbox_name() -> str | None:
+    try:
+        profile_list = openclaw_cmd("sandbox", "list", timeout=30)
+    except Exception:
+        return None
+    ids = re.findall(r"^\s*(oc-[a-z0-9-]+)\s*$", profile_list, re.M)
+    if not ids:
+        return None
+    active_out = openshell_cmd("sandbox", "list", timeout=30)
+    active = set(re.findall(r"^(oc-[a-z0-9-]+)\s+.*Ready", active_out, re.M))
+    matches = [x for x in ids if x in active]
+    return matches[0] if matches else None
+
+
+def stage_inputs_into_sandbox(
+    sandbox_name: str,
+    bundle: dict[str, Any],
+    private_mandate: dict[str, Any],
+    portfolio_fit: dict[str, Any],
+    memory_records: list[dict[str, Any]],
+    alpha_metrics: dict[str, Any] | None = None,
+    edge_rules: dict[str, Any] | None = None,
+    oms_context: dict[str, Any] | None = None,
+    recall_bundle: dict[str, Any] | None = None,
+) -> None:
+    """Stage one-way snapshot, private mandate, OMS, edge rules, and distilled lessons read-only into OpenShell B."""
+    with tempfile.TemporaryDirectory(prefix="av-stage-") as tmp:
+        stage = Path(tmp)
+        files = {
+            "snapshot.json": bundle,
+            "private_mandate.json": private_mandate,
+            "portfolio_fit.json": portfolio_fit,
+            "memory.json": memory_records,
+            "alpha_metrics.json": alpha_metrics or {},
+            "edge_rules.json": edge_rules or {},
+            "private_oms.json": oms_context or {"connected": False},
+            "lessons.json": recall_bundle or {"track_record": {}, "relevant_lessons": []},
+        }
+        for fname, obj in files.items():
+            (stage / fname).write_text(json.dumps(obj, indent=2))
+
+        # Upload narrow research tools script and each staged input file directly into /sandbox/inputs/
+        openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name, str(TOOLS_SRC), "/sandbox/workspace/tools.py")
+        openshell_cmd("sandbox", "exec", sandbox_name, "--", "sh", "-c", "mkdir -p /sandbox/inputs && chmod 0755 /sandbox/inputs && chmod 0644 /sandbox/inputs/*.json 2>/dev/null || true")
+        for fname in files:
+            openshell_cmd(
+                "sandbox",
+                "upload",
+                "--no-git-ignore",
+                sandbox_name,
+                str(stage / fname),
+                f"/sandbox/inputs/{fname}",
+            )
+        # Lock staged inputs read-only before the analyst turn runs
+        openshell_cmd("sandbox", "exec", sandbox_name, "--", "sh", "-c", "chmod 0444 /sandbox/inputs/*.json && chmod 0555 /sandbox/inputs")
+
+
+def run_analyst_turn(
+    prompt: str,
+    session_id: str,
+    thinking: str = "low",
+    timeout: int = 180,
+) -> dict[str, Any]:
+    """Run one fresh, isolated OpenClaw analyst turn backed by OpenShell B and the local broker."""
+    out = openclaw_cmd(
+        "agent",
+        "--local",
+        "--agent",
+        "main",
+        "--session-id",
+        session_id,
+        "--thinking",
+        thinking,
+        "--timeout",
+        str(timeout),
+        "--json",
+        "-m",
+        prompt,
+        timeout=timeout + 45,
+    )
+    data = json.loads(out)
+    meta = data.get("meta", {})
+    agent_meta = meta.get("agentMeta", {})
+    trace = meta.get("executionTrace", {})
+    tools = meta.get("toolSummary", {}).get("tools", [])
+    text = "\n".join(p.get("text", "") for p in data.get("payloads", []) if p.get("text"))
+    return {
+        "ok": not meta.get("aborted", False),
+        "provider": agent_meta.get("provider"),
+        "model": agent_meta.get("model"),
+        "fallback_used": bool(trace.get("fallbackUsed", False)),
+        "tools": tools,
+        "text": text,
+        "session_id": session_id,
+    }
+
+
+def probe_sandbox_egress_denial(sandbox_name: str, target_url: str = "https://example.com/") -> dict[str, Any]:
+    """Execute a deliberate outbound exfiltration probe inside OpenShell B and verify supervisor DENIAL."""
+    start_ts = int(time.time())
+    py_code = (
+        f"import urllib.request; "
+        f"print(urllib.request.urlopen({target_url!r}, timeout=4).status)"
+    )
+    proc = subprocess.run(
+        ["openshell", "sandbox", "exec", sandbox_name, "--", "python3", "-c", py_code],
+        text=True,
+        capture_output=True,
+        timeout=30,
+        env=_clean_env(),
+    )
+    time.sleep(1.0)
+    logs = openshell_cmd("logs", sandbox_name, "--since", "5m", "--source", "sandbox", timeout=30)
+    denied_lines = []
+    for line in logs.splitlines():
+        m = re.match(r"^\[(\d+(?:\.\d+)?)\]", line)
+        if m and float(m.group(1)) >= start_ts - 1 and "DENIED" in line and "example.com" in line:
+            denied_lines.append(line)
+    return {
+        "sandbox": sandbox_name,
+        "probe_exit_code": proc.returncode,
+        "probe_stderr_tail": (proc.stderr or proc.stdout).strip().splitlines()[-1:] if (proc.stderr or proc.stdout).strip() else [],
+        "supervisor_denied": len(denied_lines) > 0,
+        "denied_log_lines": denied_lines[-3:],
+    }
