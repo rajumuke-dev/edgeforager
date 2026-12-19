@@ -131,7 +131,7 @@ def render_dashboard_html() -> str:
     proof_html = (
         f"<pre>{esc(json.dumps(m2_proof, indent=2))}</pre>"
         if m2_proof
-        else "<p class='muted'>Run <code>./edgelock verify-m2</code> to generate the live security proof report.</p>"
+        else "<p class='muted'>Run <code>edgelock verify --suite m2</code> to generate the live security proof report.</p>"
     )
 
     return f"""<!doctype html>
@@ -189,7 +189,7 @@ def render_dashboard_html() -> str:
     <div class="panel">
       <h2>OpenClaw Learning Memory (Settled Outcomes)</h2>
       <p class="muted">Settled: <code>{esc(track.get('total_settled'))}</code> · Hits: <code>{esc(track.get('hits'))}</code> · False Positives: <code>{esc(track.get('false_positives'))}</code> · Mean Err: <code>{float(track.get('avg_prediction_error_bps', 0.0)):+.2f} bps</code></p>
-      <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No settled mistake lessons yet. Run <code>./edgelock settle</code>.</li>'}</ul>
+      <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No settled mistake lessons yet. Run <code>edgelock memory settle</code>.</li>'}</ul>
     </div>
   </div>
   <h2>Ranked Research Findings ({len(ranked_cards)})</h2>

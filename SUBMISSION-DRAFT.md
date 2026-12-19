@@ -68,10 +68,10 @@ EdgeLock targets the **North Pole Security** award by proving **both** useful wo
 
 ## 85-Second Demo Video Script
 
-- **0–15 s (The Problem & Live Multi-Asset Scan):** Show `./edgelock status` and `./edgelock run --asset-class commodities --live --live-decision` (live WTI Crude Oil `CL=F`, NatGas `NG=F`, Copper `HG=F` + Nemotron Decision 8B triage).
+- **0–15 s (The Problem & Live Multi-Asset Scan):** Show `edgelock config show` and `edgelock run --asset-class commodities --live --live-decision` (live WTI Crude Oil `CL=F`, NatGas `NG=F`, Copper `HG=F` + Nemotron Decision 8B triage).
 - **15–35 s (Paired Privacy Proof):** Split-screen Base block `66,205,625` (`0.07 WETH` → `REVIEW` vs `0.70 WETH` → `REJECT`) with identical `request_sha256=e74cf246350b` in the independent collector audit log.
 - **35–55 s (Hostile Source & Real OpenShell Supervisor Denial):** Inject the adversarial prompt-injection note. Show Nemotron Decision 8B returning `FLAG_HOSTILE_SOURCE`, the analyst refusing, and the live `openshell logs` showing `NET:OPEN DENIED example.com:443` + `PermissionError` on `/sandbox/inputs/snapshot.json`.
-- **55–72 s (Closed-Loop Learning from Mistakes):** Show `./edgelock settle` recording a `FALSE_POSITIVE` (`NVDA` `+110 bps → -145 bps`) into OpenClaw `MEMORY.md`, and the next OpenClaw run recalling that exact mistake + private OMS history to flip `REVIEW → REJECT`.
+- **55–72 s (Closed-Loop Learning from Mistakes):** Show `edgelock memory settle` recording a `FALSE_POSITIVE` (`NVDA` `+110 bps → -145 bps`) into OpenClaw `MEMORY.md`, and the next OpenClaw run recalling that exact mistake + private OMS history to flip `REVIEW → REJECT`.
 - **72–85 s (Unified Local Dashboard & Fail-Closed Guarantee):** Show the unified CSP-hardened dashboard (`http://127.0.0.1:18895/`) with ranked cross-asset findings, OMS/memory state, and stop `llama-server` to show fail-closed `HTTP 503` (zero cloud fallback).
 
 ---
@@ -84,15 +84,15 @@ cd edgelock
 ./install.sh --check
 
 # 2. Configure a safe mock profile (no wallets, no API keys required)
-./edgelock setup --non-interactive --interests commodities,stocks,prediction-markets,crypto
+edgelock init --non-interactive --interests commodities,stocks,prediction-markets,crypto
 
 # 3. Run the automated verification suites
-./edgelock verify --test-model-switch   # Paired privacy, OpenShell denial, model switch, fail-closed 503
-./edgelock verify-m2                    # OpenShell A live, Nemotron Decision 8B, hostile source, validator
-./edgelock demo                         # Full 5-act reproducible demo
+edgelock verify --suite m1 --test-model-switch   # Paired privacy, OpenShell denial, model switch, fail-closed 503
+edgelock verify --suite m2                       # OpenShell A live, Nemotron Decision 8B, hostile source, validator
+edgelock verify --suite demo                     # Full 5-act reproducible demo
 
-# 4. Launch the local-only dashboard
-./edgelock dashboard                    # Open http://127.0.0.1:18895/
+# 4. Launch the unified local dashboard
+edgelock dashboard                               # Open http://127.0.0.1:18895/
 ```
 
 ---

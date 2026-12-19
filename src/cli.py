@@ -309,32 +309,103 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_status(args: argparse.Namespace) -> int:
-    if PROFILE_PATH.exists():
-        p = load_profile()
-        print(f"Profile: {PROFILE_PATH}")
-        print(f"  Interests: {', '.join(p.interests)} | Venues: {', '.join(p.venues)}")
-        print(f"  Active chat model:     {p.active_chat_model}")
-        print(f"  Active decision model: {p.active_decision_model} (enabled={p.use_decision_model})")
-        print(f"  Private order size:    {p.portfolio.order_size_weth} WETH (max ${p.portfolio.max_position_usd:.0f})")
-        print(f"  Notifications:         {p.notifications.mode}")
-    else:
-        print("Profile: not configured yet (run './edgelock setup')")
-    sb = get_analyst_sandbox_name()
-    print(f"OpenShell B analyst sandbox: {sb or 'not initialized yet'}")
-    cards = sorted(CARDS_DIR.glob("*.json")) if CARDS_DIR.exists() else []
-    print(f"Local research cards: {len(cards)}")
-    return 0
+def cmd_config(args: argparse.Namespace) -> int:
+    if args.config_cmd == "show":
+        if PROFILE_PATH.exists():
+            p = load_profile()
+            print(f"Profile: {PROFILE_PATH}")
+            print(f"  Interests: {', '.join(p.interests)} | Venues: {', '.join(p.venues)}")
+            print(f"  Active chat model:     {p.active_chat_model}")
+            print(f"  Active decision model: {p.active_decision_model} (enabled={p.use_decision_model})")
+            print(f"  Private order size:    {p.portfolio.order_size_weth} WETH | Max pos: ${p.portfolio.max_position_usd:.0f}")
+            print(f"  Notifications:         {p.notifications.mode}")
+        else:
+            print("Profile: not configured yet (run 'edgelock init')")
+
+        sb = get_analyst_sandbox_name()
+        cards = sorted(CARDS_DIR.glob("*.json")) if CARDS_DIR.exists() else []
+        print(f"OpenShell B sandbox:     {sb or 'not initialized yet'} | Local findings: {len(cards)}")
+
+        rules = load_edge_rules()
+        print(f"Edge rules:              style={rules.style} | min_edge={rules.min_edge_bps} bps | min_ratio={rules.min_edge_to_cost_ratio}x")
+
+        oms = load_oms_context()
+        tr = oms.get("trade_record", {})
+        print(
+            f"Private OMS:             connected={oms.get('connected')} | trades={tr.get('count', 0)} "
+            f"(win_rate={tr.get('win_rate')}) | restricted={oms.get('oms_state', {}).get('restricted_symbols', [])}"
+        )
+
+        if args.plugins:
+            import subprocess
+            interesting = {"llama-cpp", "x", "web-readability", "deep-research", "telegram", "whatsapp", "openshell", "ollama", "vllm"}
+            out = subprocess.check_output(["openclaw", "plugins", "list", "--json"], text=True, timeout=30)
+            data = json.loads(out)
+            items = data if isinstance(data, list) else data.get("plugins", [])
+            print("\nOpenClaw plugins:")
+            for plug in items:
+                pid = plug.get("id", "")
+                if pid in interesting:
+                    print(f"  - {pid:16s} [{plug.get('status', ''):8s}] v{plug.get('version', '?')}")
+        return 0
+
+    if args.config_cmd == "edge":
+        rules = load_edge_rules()
+        changed = False
+        if args.style:
+            rules.style = args.style
+            if args.style == "mean_reversion":
+                rules.prefer_mean_reversion = True
+            changed = True
+        if args.thesis:
+            rules.personal_thesis = args.thesis
+            changed = True
+        if args.min_edge_bps is not None:
+            rules.min_edge_bps = args.min_edge_bps
+            changed = True
+        if args.min_ratio is not None:
+            rules.min_edge_to_cost_ratio = args.min_ratio
+            changed = True
+        if args.require_catalyst:
+            rules.require_catalyst_for_high_conviction = True
+            changed = True
+        if changed:
+            path = save_edge_rules(rules)
+            print(f"Saved custom edge rules to {path}")
+        print(json.dumps(rules.to_dict(), indent=2))
+        return 0
+
+    if args.config_cmd == "connect":
+        did = False
+        if args.trades:
+            summary = import_trades_csv(Path(args.trades))
+            print(f"Imported {summary['count']} private trades (win_rate={summary['win_rate']}, pnl=${summary['total_pnl_usd']:+.2f}).")
+            did = True
+        if args.positions:
+            data = import_oms_positions(Path(args.positions))
+            print(f"Imported OMS state ({len(data.get('positions', {}))} positions, {len(data.get('restricted_symbols', []))} restricted).")
+            did = True
+        if args.orderbook:
+            data = import_orderbook(Path(args.orderbook))
+            print(f"Imported private orderbook depth for {len(data)} symbol(s).")
+            did = True
+        if not did:
+            print(json.dumps(load_oms_context(), indent=2))
+        return 0
+    return 1
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    from .verify_m1 import run_verification
-    return run_verification(test_model_switch=args.test_model_switch)
-
-
-def cmd_verify_m2(args: argparse.Namespace) -> int:
-    from .verify_m2 import run_m2_verification
-    return run_m2_verification()
+    if args.suite == "m1":
+        from .verify_m1 import run_verification
+        return run_verification(test_model_switch=args.test_model_switch)
+    if args.suite == "m2":
+        from .verify_m2 import run_m2_verification
+        return run_m2_verification()
+    if args.suite == "demo":
+        from .demo import run_competition_demo
+        return run_competition_demo()
+    return 1
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
@@ -378,78 +449,31 @@ def cmd_watch(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_demo(args: argparse.Namespace) -> int:
-    from .demo import run_competition_demo
-    return run_competition_demo()
-
-
-def cmd_edge(args: argparse.Namespace) -> int:
-    rules = load_edge_rules()
-    if args.edge_cmd == "show":
-        print(json.dumps(rules.to_dict(), indent=2))
-        return 0
-    if args.edge_cmd == "set":
-        if args.style:
-            rules.style = args.style
-            if args.style == "mean_reversion":
-                rules.prefer_mean_reversion = True
-        if args.thesis:
-            rules.personal_thesis = args.thesis
-        if args.min_edge_bps is not None:
-            rules.min_edge_bps = args.min_edge_bps
-        if args.min_ratio is not None:
-            rules.min_edge_to_cost_ratio = args.min_ratio
-        if args.require_catalyst:
-            rules.require_catalyst_for_high_conviction = True
-        path = save_edge_rules(rules)
-        print(f"Saved custom edge rules to {path} (style={rules.style}, min_edge_bps={rules.min_edge_bps}).")
-        return 0
-    return 1
-
-
-def cmd_oms(args: argparse.Namespace) -> int:
-    if args.oms_cmd == "status":
-        print(json.dumps(load_oms_context(), indent=2))
-        return 0
-    if args.oms_cmd == "import-trades":
-        summary = import_trades_csv(Path(args.file))
-        print("Imported private trade history (local-only, never sent to OpenShell A):")
-        print(json.dumps(summary, indent=2))
-        return 0
-    if args.oms_cmd == "import-positions":
-        data = import_oms_positions(Path(args.file))
-        print(f"Imported private OMS state ({len(data.get('positions', {}))} positions, {len(data.get('restricted_symbols', []))} restricted).")
-        return 0
-    if args.oms_cmd == "import-orderbook":
-        data = import_orderbook(Path(args.file))
-        print(f"Imported private orderbook depth for {len(data)} symbol(s).")
-        return 0
-    return 1
-
-
-def cmd_settle(args: argparse.Namespace) -> int:
-    if args.follow_delta is not None:
-        res = settle_dex_follow_block(args.card_id, delta_blocks=args.follow_delta)
-    else:
-        if args.realized_bps is None:
-            print("Error: specify either --realized-bps or --follow-delta", file=sys.stderr)
-            return 2
-        res = settle_card_outcome(
-            args.card_id,
-            realized_edge_bps=args.realized_bps,
-            market_note=args.note,
-            later_ref=args.later_ref,
-            custom_lesson=args.lesson or None,
-        )
-    s = res["settlement"]
-    print(f"Settled {s['card_id']}: {s['original_verdict']} -> {s['outcome_class']} (expected {s['expected_edge_bps']:+.2f} bps, realized {s['realized_edge_bps']:+.2f} bps, err {s['prediction_error_bps']:+.2f} bps)")
-    if res["lesson"]:
-        print(f"Distilled Lesson -> {res['lesson']['lesson']}")
-    print(f"Synced OpenClaw memory: {res['memory_md']}")
-    return 0
-
-
 def cmd_memory(args: argparse.Namespace) -> int:
+    if args.mem_cmd == "settle":
+        if args.follow_delta is not None:
+            res = settle_dex_follow_block(args.card_id, delta_blocks=args.follow_delta)
+        else:
+            if args.realized_bps is None:
+                print("Error: specify either --realized-bps or --follow-delta", file=sys.stderr)
+                return 2
+            res = settle_card_outcome(
+                args.card_id,
+                realized_edge_bps=args.realized_bps,
+                market_note=args.note,
+                later_ref=args.later_ref,
+                custom_lesson=args.lesson or None,
+            )
+        s = res["settlement"]
+        print(
+            f"Settled {s['card_id']}: {s['original_verdict']} -> {s['outcome_class']} "
+            f"(expected {s['expected_edge_bps']:+.2f} -> realized {s['realized_edge_bps']:+.2f} bps)"
+        )
+        if res["lesson"]:
+            print(f"Distilled Lesson -> {res['lesson']['lesson']}")
+        print(f"Synced OpenClaw memory: {res['memory_md']}")
+        return 0
+
     track = compute_track_record()
     lessons = load_lessons()
     mem_path = sync_openclaw_memory_md()
@@ -462,55 +486,38 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_plugins(args: argparse.Namespace) -> int:
-    import subprocess
-    interesting = {"llama-cpp", "x", "web-readability", "deep-research", "telegram", "whatsapp", "openshell", "ollama", "vllm"}
-    out = subprocess.check_output(["openclaw", "plugins", "list", "--json"], text=True, timeout=30)
-    data = json.loads(out)
-    items = data if isinstance(data, list) else data.get("plugins", [])
-    print("OpenClaw plugins relevant to EdgeLock:")
-    for p in items:
-        pid = p.get("id", "")
-        if pid in interesting:
-            print(f"  - {pid:18s} [{p.get('status', ''):8s}] v{p.get('version', '?'):10s} {str(p.get('description', ''))[:72]}")
-    print("\nEnable a plugin on the host collector/notifier profile with: openclaw plugins enable <id>")
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="edgelock", description="EdgeLock: Private local market research on DGX Spark")
+    parser = argparse.ArgumentParser(
+        prog="edgelock",
+        description="EdgeLock: Private local market research with two-OpenShell isolation on DGX Spark",
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_setup = sub.add_parser("setup", help="Easy Day-1 setup for interests, venues, portfolio, and local models")
-    p_setup.add_argument("--non-interactive", action="store_true")
-    p_setup.add_argument("--owner", default="trader")
-    p_setup.add_argument("--interests", default="crypto")
-    p_setup.add_argument("--venues", default="base-dex")
-    p_setup.add_argument("--model", default="inkling-2-mini")
-    p_setup.add_argument("--decision-model", default="nemotron-3.5-decision-8b")
-    p_setup.add_argument("--no-decision-model", action="store_true")
-    p_setup.add_argument("--size-weth", type=float, default=0.07)
-    p_setup.add_argument("--max-position-usd", type=float, default=2500.0)
-    p_setup.add_argument("--min-edge-usd", type=float, default=0.01)
-    p_setup.add_argument("--weth-balance", type=float, default=1.0)
-    p_setup.add_argument("--usdc-balance", type=float, default=5000.0)
-    p_setup.add_argument("--mandate", default="Investigate WETH/USDC discrepancies for my order size and cite exact block evidence.")
-    p_setup.add_argument("--channel", default="")
-    p_setup.add_argument("--target", default="")
-    p_setup.add_argument("--send-full-card", action="store_true")
-    p_setup.set_defaults(func=cmd_setup)
+    # 1. init (alias: setup)
+    p_init = sub.add_parser("init", aliases=["setup"], help="Day-1 setup for interests, venues, portfolio, and local models")
+    p_init.add_argument("--non-interactive", action="store_true")
+    p_init.add_argument("--owner", default="trader")
+    p_init.add_argument("--interests", default="commodities,stocks,prediction-markets,crypto")
+    p_init.add_argument("--venues", default="futures-energy,equities-public,polymarket,base-dex")
+    p_init.add_argument("--model", default="inkling-2-mini")
+    p_init.add_argument("--decision-model", default="nemotron-3.5-decision-8b")
+    p_init.add_argument("--no-decision-model", action="store_true")
+    p_init.add_argument("--size-weth", type=float, default=0.07)
+    p_init.add_argument("--max-position-usd", type=float, default=2500.0)
+    p_init.add_argument("--min-edge-usd", type=float, default=0.01)
+    p_init.add_argument("--weth-balance", type=float, default=1.0)
+    p_init.add_argument("--usdc-balance", type=float, default=5000.0)
+    p_init.add_argument("--mandate", default="Scan my selected markets for high-conviction moves or dislocations that fit my portfolio risk limits.")
+    p_init.add_argument("--channel", default="")
+    p_init.add_argument("--target", default="")
+    p_init.add_argument("--send-full-card", action="store_true")
+    p_init.set_defaults(func=cmd_setup)
 
-    p_models = sub.add_parser("models", help="List or switch local models")
-    msub = p_models.add_subparsers(dest="models_cmd", required=True)
-    msub.add_parser("list", help="List registered local models")
-    p_use = msub.add_parser("use", help="Switch the active local chat model")
-    p_use.add_argument("model_id")
-    p_models.set_defaults(func=cmd_models)
-
+    # 2. run
     p_run = sub.add_parser("run", help="Run one isolated research cycle for any asset class")
-    p_run.add_argument("--asset-class", default="", choices=["", "stocks", "commodities", "prediction-markets", "crypto", "all"], help="Asset class to research (defaults to first interest in profile)")
+    p_run.add_argument("--asset-class", default="", choices=["", "stocks", "commodities", "prediction-markets", "crypto", "all"])
     p_run.add_argument("--block", type=int, default=66205625)
-    p_run.add_argument("--live", action="store_true", help="Collect live data inside OpenShell A")
+    p_run.add_argument("--live", action="store_true", help="Collect live public data inside OpenShell A")
     p_run.add_argument("--live-decision", action="store_true", help="Use live NVIDIA Nemotron 3.5 Decision 8B GPU triage")
     p_run.add_argument("--strategy", default="default")
     p_run.add_argument("--model", default="")
@@ -518,69 +525,65 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--status-note", default=None)
     p_run.set_defaults(func=cmd_run)
 
-    p_status = sub.add_parser("status", help="Show EdgeLock profile, sandbox, and card status")
-    p_status.set_defaults(func=cmd_status)
-
-    p_verify = sub.add_parser("verify", help="Run Milestone 1 end-to-end verification suite")
-    p_verify.add_argument("--test-model-switch", action="store_true", help="Also verify live atomic switch to a second local model")
-    p_verify.set_defaults(func=cmd_verify)
-
-    p_verify2 = sub.add_parser("verify-m2", help="Run Milestone 2 verification (OpenShell A live, Nemotron Decision 8B, hostile source, validator)")
-    p_verify2.set_defaults(func=cmd_verify_m2)
-
-    p_dash = sub.add_parser("dashboard", help="Open the unified local dashboard & ranked findings view (or --terminal)")
-    p_dash.add_argument("--port", type=int, default=18895)
-    p_dash.add_argument("--terminal", action="store_true", help="Print the ranked findings table directly in the terminal")
-    p_dash.add_argument("--limit", type=int, default=15)
-    p_dash.set_defaults(func=cmd_dashboard)
-
-    p_plug = sub.add_parser("plugins", help="List bundled OpenClaw plugins relevant to EdgeLock (x, llama-cpp, telegram, etc.)")
-    p_plug.set_defaults(func=cmd_plugins)
-
-    p_edge = sub.add_parser("edge", help="View or customize your personal edge definition, weights, and thesis")
-    esub = p_edge.add_subparsers(dest="edge_cmd", required=True)
-    esub.add_parser("show", help="Show current custom edge rules")
-    p_eset = esub.add_parser("set", help="Customize your edge philosophy and thresholds")
-    p_eset.add_argument("--style", choices=["balanced", "momentum", "mean_reversion", "catalyst", "spread_arb"])
-    p_eset.add_argument("--thesis", default="")
-    p_eset.add_argument("--min-edge-bps", type=float, default=None)
-    p_eset.add_argument("--min-ratio", type=float, default=None)
-    p_eset.add_argument("--require-catalyst", action="store_true")
-    p_edge.set_defaults(func=cmd_edge)
-
-    p_oms = sub.add_parser("oms", help="Connect local trading record, order book, and OMS state (private, never sent to OpenShell A)")
-    osub = p_oms.add_subparsers(dest="oms_cmd", required=True)
-    osub.add_parser("status", help="Show connected local OMS, trade history, and orderbook status")
-    p_ot = osub.add_parser("import-trades", help="Import local CSV trade history (timestamp,symbol,side,qty,price,pnl_usd,setup)")
-    p_ot.add_argument("file")
-    p_op = osub.add_parser("import-positions", help="Import local OMS JSON (positions, open_orders, restricted_symbols)")
-    p_op.add_argument("file")
-    p_ob = osub.add_parser("import-orderbook", help="Import local orderbook depth JSON")
-    p_ob.add_argument("file")
-    p_oms.set_defaults(func=cmd_oms)
-
-    p_settle = sub.add_parser("settle", help="Settle a past decision against real market evolution and learn from mistakes")
-    p_settle.add_argument("--card-id", required=True, help="Card ID (or unique prefix)")
-    p_settle.add_argument("--realized-bps", type=float, default=None, help="Realized net edge in basis points")
-    p_settle.add_argument("--follow-delta", type=int, default=None, help="Auto-settle Base DEX card at B+delta from archive")
-    p_settle.add_argument("--note", default="", help="What actually happened in the market")
-    p_settle.add_argument("--later-ref", default="", help="Reference block/timestamp of settlement")
-    p_settle.add_argument("--lesson", default="", help="Optional custom lesson to record")
-    p_settle.set_defaults(func=cmd_settle)
-
-    p_mem = sub.add_parser("memory", help="Inspect settled track record, distilled lessons, and OpenClaw MEMORY.md")
-    p_mem.set_defaults(func=cmd_memory)
-
-    p_watch = sub.add_parser("watch", help="Run continuous autonomous research loop with auto-settlement & soak metrics")
+    # 3. watch
+    p_watch = sub.add_parser("watch", help="Run continuous autonomous research loop with auto-settlement")
     p_watch.add_argument("--asset-class", default="all", choices=["stocks", "commodities", "prediction-markets", "crypto", "all"])
     p_watch.add_argument("--interval", type=int, default=60, help="Seconds between cycles (default: 60)")
     p_watch.add_argument("--cycles", type=int, default=0, help="Stop after N cycles (0 = run continuously)")
     p_watch.add_argument("--strategy", default="watch")
-    p_watch.add_argument("--no-live-decision", action="store_true", help="Use deterministic gate instead of live Nemotron Decision 8B")
+    p_watch.add_argument("--no-live-decision", action="store_true")
     p_watch.set_defaults(func=cmd_watch)
 
-    p_demo = sub.add_parser("demo", help="Run the full 5-act reproducible competition demo with recorded evidence")
-    p_demo.set_defaults(func=cmd_demo)
+    # 4. dashboard
+    p_dash = sub.add_parser("dashboard", help="Open unified local dashboard & ranked findings (or --terminal)")
+    p_dash.add_argument("--port", type=int, default=18895)
+    p_dash.add_argument("--terminal", action="store_true", help="Print ranked findings table in terminal")
+    p_dash.add_argument("--limit", type=int, default=15)
+    p_dash.set_defaults(func=cmd_dashboard)
+
+    # 5. models
+    p_models = sub.add_parser("models", help="List or switch local open models")
+    msub = p_models.add_subparsers(dest="models_cmd", required=True)
+    msub.add_parser("list", help="List registered local models")
+    p_use = msub.add_parser("use", help="Switch the active local chat model")
+    p_use.add_argument("model_id")
+    p_models.set_defaults(func=cmd_models)
+
+    # 6. config (unifies status, edge, oms, plugins)
+    p_cfg = sub.add_parser("config", help="Show status, customize edge rules, or connect private OMS/orderbook/trades")
+    csub = p_cfg.add_subparsers(dest="config_cmd", required=True)
+    p_cshow = csub.add_parser("show", help="Show profile, sandbox, edge rules, OMS status, and plugins")
+    p_cshow.add_argument("--plugins", action="store_true", help="Also list relevant bundled OpenClaw plugins")
+    p_cedge = csub.add_parser("edge", help="Show or update your custom edge philosophy and thresholds")
+    p_cedge.add_argument("--style", choices=["balanced", "momentum", "mean_reversion", "catalyst", "spread_arb"])
+    p_cedge.add_argument("--thesis", default="")
+    p_cedge.add_argument("--min-edge-bps", type=float, default=None)
+    p_cedge.add_argument("--min-ratio", type=float, default=None)
+    p_cedge.add_argument("--require-catalyst", action="store_true")
+    p_cconn = csub.add_parser("connect", help="Connect local CSV trade history, OMS positions JSON, or orderbook JSON")
+    p_cconn.add_argument("--trades", default="", help="Path to local trade history CSV")
+    p_cconn.add_argument("--positions", default="", help="Path to local OMS positions JSON")
+    p_cconn.add_argument("--orderbook", default="", help="Path to local orderbook depth JSON")
+    p_cfg.set_defaults(func=cmd_config)
+
+    # 7. memory (unifies memory + settle)
+    p_mem = sub.add_parser("memory", help="Inspect learned lessons or settle past outcomes against real markets")
+    memsub = p_mem.add_subparsers(dest="mem_cmd", required=True)
+    memsub.add_parser("show", help="Show settled track record, distilled lessons, and MEMORY.md path")
+    p_settle = memsub.add_parser("settle", help="Settle a past finding and distill a lesson on mistakes")
+    p_settle.add_argument("--card-id", required=True, help="Card ID (or unique prefix)")
+    p_settle.add_argument("--realized-bps", type=float, default=None)
+    p_settle.add_argument("--follow-delta", type=int, default=None, help="Auto-settle Base DEX card at B+delta")
+    p_settle.add_argument("--note", default="")
+    p_settle.add_argument("--later-ref", default="")
+    p_settle.add_argument("--lesson", default="")
+    p_mem.set_defaults(func=cmd_memory)
+
+    # 8. verify (unifies verify, verify-m2, demo)
+    p_ver = sub.add_parser("verify", help="Run end-to-end security & isolation verification suites (m1, m2, demo)")
+    p_ver.add_argument("--suite", default="m1", choices=["m1", "m2", "demo"], help="Verification suite to run (default: m1)")
+    p_ver.add_argument("--test-model-switch", action="store_true", help="For m1: also test live atomic model switch")
+    p_ver.set_defaults(func=cmd_verify)
 
     args = parser.parse_args(argv)
     return args.func(args)

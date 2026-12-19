@@ -35,9 +35,9 @@ echo "Linked CLI -> $HOME/.local/bin/edgelock"
 
 if [[ ! -f "$HOME/.edgelock/profile.json" ]]; then
   echo "No private profile found yet. Launching interactive setup..."
-  "$ROOT/edgelock" setup
+  "$ROOT/edgelock" init
 else
   echo "Existing private profile preserved at $HOME/.edgelock/profile.json"
 fi
 
-echo "Done! Try: edgelock status | edgelock run --asset-class commodities --live | edgelock dashboard"
+echo "Done! Try: edgelock config show | edgelock run --asset-class commodities --live | edgelock dashboard"
