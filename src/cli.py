@@ -201,6 +201,7 @@ def run_single_cycle(
     broker_port: int = DEFAULT_BROKER_PORT,
     manager: LocalLlamaManager | None = None,
     broker: LocalModelBroker | None = None,
+    edge_rules: EdgeRules | None = None,
 ) -> dict[str, Any]:
     """Execute one full end-to-end cycle: Collector -> Handoff -> OpenShell B Analyst -> Validator -> Card."""
     if live:
@@ -212,7 +213,7 @@ def run_single_cycle(
     else:
         bundle = collect_public_bundle(block=block or 66205625, status_note=status_note)
 
-    rules = load_edge_rules()
+    rules = edge_rules or load_edge_rules()
     oms_ctx = load_oms_context()
     if bundle.get("deterministic_calc") and asset_class == "crypto":
         fit = evaluate_portfolio_fit(bundle["deterministic_calc"], profile.to_dict()["portfolio"])

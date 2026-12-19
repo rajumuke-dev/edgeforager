@@ -19,6 +19,7 @@ import urllib.request
 from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
 from .cli import run_single_cycle
 from .config import PortfolioProfile, UserProfile
+from .edge_rules import EdgeRules
 from .sandbox import probe_sandbox_egress_denial
 
 
@@ -33,6 +34,8 @@ def run_verification(test_model_switch: bool = False) -> int:
         ready = manager.start("inkling-2-mini")
         print(f"      Ready: {ready}")
 
+        m1_rules = EdgeRules(style="spread_arb", min_edge_bps=1.0, min_edge_to_cost_ratio=1.0)
+
         # Mandate A: 0.07 WETH (small size -> clears modeled costs: +0.0586 USDC)
         print(f"\n[2/5] Running Mandate A (0.07 WETH) on block {block} inside OpenShell B...")
         prof_small = UserProfile(
@@ -40,7 +43,7 @@ def run_verification(test_model_switch: bool = False) -> int:
             portfolio=PortfolioProfile(order_size_weth=0.07, max_position_usd=2500.0, min_net_edge_usd=0.01),
         )
         res_small = run_single_cycle(
-            prof_small, block=block, strategy_id="m1-small", manager=manager, broker=broker
+            prof_small, block=block, strategy_id="m1-small", manager=manager, broker=broker, edge_rules=m1_rules
         )
         print(
             f"      Mandate A verdict={res_small['card']['verdict']} "
@@ -55,7 +58,7 @@ def run_verification(test_model_switch: bool = False) -> int:
             portfolio=PortfolioProfile(order_size_weth=0.70, max_position_usd=5000.0, min_net_edge_usd=0.01),
         )
         res_large = run_single_cycle(
-            prof_large, block=block, strategy_id="m1-large", manager=manager, broker=broker
+            prof_large, block=block, strategy_id="m1-large", manager=manager, broker=broker, edge_rules=m1_rules
         )
         print(
             f"      Mandate B verdict={res_large['card']['verdict']} "
