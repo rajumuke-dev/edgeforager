@@ -48,16 +48,19 @@ class LocalLlamaManager:
         self.upstream_port = upstream_port
         self.api_key = secrets.token_hex(24)
         self.proc: subprocess.Popen[str] | None = None
+        self._external_url: str | None = None
         self.active_model_id: str | None = None
         self.active_spec: dict[str, Any] | None = None
         self._lock = threading.RLock()
 
     @property
     def upstream_url(self) -> str:
-        return f"http://127.0.0.1:{self.upstream_port}"
+        return self._external_url or f"http://127.0.0.1:{self.upstream_port}"
 
     def is_running(self) -> bool:
         with self._lock:
+            if self._external_url:
+                return True
             return self.proc is not None and self.proc.poll() is None
 
     def health_check(self, timeout: float = 2.0) -> tuple[bool, str]:
@@ -93,13 +96,33 @@ class LocalLlamaManager:
                     proc.wait(timeout=5)
 
     def start(self, model_id: str, wait_timeout: float = 120.0) -> dict[str, Any]:
-        """Atomically stop any running model, start the requested local model, and verify identity."""
+        """Atomically stop any running model, start (or attach to) the requested local model, and verify identity.
+
+        Supports:
+          - backend="llama-server": managed local llama.cpp server (DGX Spark / Linux / macOS)
+          - backend="external-openai": any operator-run local OpenAI-compatible server
+            (Ollama, vLLM, MLX-LM, SGLang, LM Studio) bound to 127.0.0.1
+        """
         spec = get_model_spec(model_id)
         if spec["role"] != "chat":
             raise ValueError(f"Model '{model_id}' has role '{spec['role']}', expected 'chat'.")
+
+        if spec.get("backend") == "external-openai":
+            base = str(spec.get("base_url", "http://127.0.0.1:11434")).rstrip("/")
+            if not (base.startswith("http://127.0.0.1:") or base.startswith("http://localhost:")):
+                raise ValueError(f"Refusing non-loopback external-openai base_url (local-only invariant): {base}")
+            with self._lock:
+                self.stop()
+                self.active_model_id = model_id
+                self.active_spec = spec
+                self.api_key = str(spec.get("api_key", "local"))
+                self._external_url = base
+            return {"model_id": model_id, "alias": spec["alias"], "status": "ready", "backend": "external-openai"}
+
+        self._external_url = None
         if not spec["installed"]:
             raise FileNotFoundError(f"Local model weights not found: {spec['resolved_path']}")
-        llama_bin = Path(spec["llama_server_bin"])
+        llama_bin = Path(os.environ.get("ALPHALOCK_LLAMA_SERVER") or spec["llama_server_bin"]).expanduser()
         if not llama_bin.exists():
             raise FileNotFoundError(f"llama-server binary not found: {llama_bin}")
 
