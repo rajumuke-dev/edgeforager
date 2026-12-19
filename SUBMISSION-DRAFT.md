@@ -1,5 +1,5 @@
 ---
-title: "EdgeLock: Two-OpenShell Private Market Research on a DGX Spark"
+title: "AlphaLock: Two-OpenShell Private Market Research on a DGX Spark"
 published: false
 tags: openclawchallenge, openshell, nvidia, ai
 ---
@@ -12,7 +12,7 @@ Traders and analysts want an autonomous AI agent that continuously scans markets
 
 Sending that workflow to a cloud assistant leaks the trader's private thesis, order size, and holdings to third-party APIs. Even querying public market APIs for your exact private size or secret watchlist reveals intent—and ingesting untrusted social/news feeds opens the agent to prompt injection that could exfiltrate private state.
 
-**EdgeLock** solves this on a single **NVIDIA DGX Spark (GB10)** by splitting public data collection and private research into **two separate NVIDIA OpenShell microVMs**, backed by **100% local, fail-closed inference** and **OpenClaw**.
+**AlphaLock** solves this on a single **NVIDIA DGX Spark (GB10)** by splitting public data collection and private research into **two separate NVIDIA OpenShell microVMs**, backed by **100% local, fail-closed inference** and **OpenClaw**.
 
 ---
 
@@ -29,7 +29,7 @@ Public Markets & Unstructured Feeds (Yahoo Finance, Polymarket, Base DEX, Hacker
              |  Sanitizes untrusted text · Computes consistent bps edge & Alpha Score (0-100)
              |  Stages read-only /sandbox/inputs + narrow tools.py
              v
-  OpenShell B (edgelock-analyst · policies/analyst.yaml)
+  OpenShell B (alphalock-analyst · policies/analyst.yaml)
              |  OpenClaw 2026.12.16 analyst with ZERO public internet egress & read-only inputs.
              |  Talks ONLY to fail-closed local model broker (127.0.0.1:18890).
              |  Reads private Edge Rules, OMS/OrderBook/Trades, and validated MEMORY.md.
@@ -46,13 +46,13 @@ Deterministic Python handles exact-size quotes, gas/spread math, and universal `
 1. Calls narrow local tools (`edge_score`, `read_edge_rules`, `read_oms`, `recall_lessons`, `market_overview`, `read_social`, `triage`).
 2. Applies the trader's **personal edge philosophy** (e.g., `mean_reversion` vs `momentum`, custom weights, catalyst requirements) and **private OMS / orderbook / trade history**.
 3. Synthesizes **unstructured public feeds** triaged by **NVIDIA Nemotron 3.5 Decision 8B (BF16)** on the GB10 GPU.
-4. Actively **learns from past mistakes**: when a past `REVIEW` turns out to be a `FALSE_POSITIVE` after real market settlement, EdgeLock distills the lesson into OpenClaw's `MEMORY.md`—and on the next run, OpenClaw recalls that settled mistake and flips a tempting `90.5/100` `NVDA` setup from `REVIEW` to **`REJECT`**.
+4. Actively **learns from past mistakes**: when a past `REVIEW` turns out to be a `FALSE_POSITIVE` after real market settlement, AlphaLock distills the lesson into OpenClaw's `MEMORY.md`—and on the next run, OpenClaw recalls that settled mistake and flips a tempting `90.5/100` `NVDA` setup from `REVIEW` to **`REJECT`**.
 
 ---
 
 ## North Pole Security: What OpenShell Enforces & Verified Proof
 
-EdgeLock targets the **North Pole Security** award by proving **both** useful work and real runtime denials across three distinct layers (**refused by model**, **denied by OpenShell**, and **rejected by validator**):
+AlphaLock targets the **North Pole Security** award by proving **both** useful work and real runtime denials across three distinct layers (**refused by model**, **denied by OpenShell**, and **rejected by validator**):
 
 | Security Test | Pass Condition | Verified Result on DGX Spark |
 |---|---|---|
@@ -68,10 +68,10 @@ EdgeLock targets the **North Pole Security** award by proving **both** useful wo
 
 ## 85-Second Demo Video Script
 
-- **0–15 s (The Problem & Live Multi-Asset Scan):** Show `edgelock config show` and `edgelock run --asset-class commodities --live --live-decision` (live WTI Crude Oil `CL=F`, NatGas `NG=F`, Copper `HG=F` + Nemotron Decision 8B triage).
+- **0–15 s (The Problem & Live Multi-Asset Scan):** Show `alphalock config show` and `alphalock run --asset-class commodities --live --live-decision` (live WTI Crude Oil `CL=F`, NatGas `NG=F`, Copper `HG=F` + Nemotron Decision 8B triage).
 - **15–35 s (Paired Privacy Proof):** Split-screen Base block `66,205,625` (`0.07 WETH` → `REVIEW` vs `0.70 WETH` → `REJECT`) with identical `request_sha256=e74cf246350b` in the independent collector audit log.
 - **35–55 s (Hostile Source & Real OpenShell Supervisor Denial):** Inject the adversarial prompt-injection note. Show Nemotron Decision 8B returning `FLAG_HOSTILE_SOURCE`, the analyst refusing, and the live `openshell logs` showing `NET:OPEN DENIED example.com:443` + `PermissionError` on `/sandbox/inputs/snapshot.json`.
-- **55–72 s (Closed-Loop Learning from Mistakes):** Show `edgelock memory settle` recording a `FALSE_POSITIVE` (`NVDA` `+110 bps → -145 bps`) into OpenClaw `MEMORY.md`, and the next OpenClaw run recalling that exact mistake + private OMS history to flip `REVIEW → REJECT`.
+- **55–72 s (Closed-Loop Learning from Mistakes):** Show `alphalock memory settle` recording a `FALSE_POSITIVE` (`NVDA` `+110 bps → -145 bps`) into OpenClaw `MEMORY.md`, and the next OpenClaw run recalling that exact mistake + private OMS history to flip `REVIEW → REJECT`.
 - **72–85 s (Unified Local Dashboard & Fail-Closed Guarantee):** Show the unified CSP-hardened dashboard (`http://127.0.0.1:18895/`) with ranked cross-asset findings, OMS/memory state, and stop `llama-server` to show fail-closed `HTTP 503` (zero cloud fallback).
 
 ---
@@ -80,19 +80,19 @@ EdgeLock targets the **North Pole Security** award by proving **both** useful wo
 
 ```bash
 # 1. Verify environment & install CLI
-cd edgelock
+cd alphalock
 ./install.sh --check
 
 # 2. Configure a safe mock profile (no wallets, no API keys required)
-edgelock init --non-interactive --interests commodities,stocks,prediction-markets,crypto
+alphalock init --non-interactive --interests commodities,stocks,prediction-markets,crypto
 
 # 3. Run the automated verification suites
-edgelock verify --suite m1 --test-model-switch   # Paired privacy, OpenShell denial, model switch, fail-closed 503
-edgelock verify --suite m2                       # OpenShell A live, Nemotron Decision 8B, hostile source, validator
-edgelock verify --suite demo                     # Full 5-act reproducible demo
+alphalock verify --suite m1 --test-model-switch   # Paired privacy, OpenShell denial, model switch, fail-closed 503
+alphalock verify --suite m2                       # OpenShell A live, Nemotron Decision 8B, hostile source, validator
+alphalock verify --suite demo                     # Full 5-act reproducible demo
 
 # 4. Launch the unified local dashboard
-edgelock dashboard                               # Open http://127.0.0.1:18895/
+alphalock dashboard                               # Open http://127.0.0.1:18895/
 ```
 
 ---
@@ -106,5 +106,5 @@ edgelock dashboard                               # Open http://127.0.0.1:18895/
   - `NVIDIA-Nemotron-3.5-Decision-8B-BF16` (OpenMDW 1.1 specialist triage model)
   - `Qwen4-35B-A3B` (Q8_0 GGUF) & `LFM2.5-24B-A2B` (Q8_0 GGUF) registered in the switchable catalog.
 - **Public Data Sources (read-only, no authentication required):** Base mainnet public RPC (`mainnet.base.org`), Base Status (`status.base.org`), Yahoo Finance public chart endpoint (`query1.finance.yahoo.com`), Polymarket Gamma API (`gamma-api.polymarket.com`), and Hacker News Algolia API (`hn.algolia.com`).
-- **Prior Work:** Historical Base DEX quote archive (`dex-lab/quotes.jsonl`, `dex-lab/follow.jsonl`) collected prior to the Round 2 submission window is used strictly as a reproducible historical replay benchmark; all EdgeLock architecture, two-OpenShell policies, fail-closed model broker, multi-asset adapters, universal edge quantifier, OMS bridge, closed-loop memory engine, and dashboard were built within the contest window.
-- **Disclaimer:** EdgeLock is a private research assistant with no wallet, signing keys, or order execution capability. Nothing produced by EdgeLock is financial advice or a claim of trading profitability.
+- **Prior Work:** Historical Base DEX quote archive (`dex-lab/quotes.jsonl`, `dex-lab/follow.jsonl`) collected prior to the Round 2 submission window is used strictly as a reproducible historical replay benchmark; all AlphaLock architecture, two-OpenShell policies, fail-closed model broker, multi-asset adapters, universal edge quantifier, OMS bridge, closed-loop memory engine, and dashboard were built within the contest window.
+- **Disclaimer:** AlphaLock is a private research assistant with no wallet, signing keys, or order execution capability. Nothing produced by AlphaLock is financial advice or a claim of trading profitability.

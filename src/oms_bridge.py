@@ -1,6 +1,6 @@
 """Strictly local integration bridge for private Trading Records, Order Book, and OMS state.
 
-All files stay under ~/.edgelock/private_oms/ (0700/0600) and are ONLY staged read-only
+All files stay under ~/.alphalock/private_oms/ (0700/0600) and are ONLY staged read-only
 into OpenShell B (/sandbox/inputs/private_oms.json). NEVER exposed to OpenShell A.
 """
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Simple, user-friendly CLI for EdgeLock setup, model switching, research runs, and verification."""
+"""Simple, user-friendly CLI for AlphaLock setup, model switching, research runs, and verification."""
 from __future__ import annotations
 
 import argparse
@@ -79,7 +79,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             ),
         )
     else:
-        print("=== EdgeLock Day-1 Setup (100% Local on DGX Spark) ===")
+        print("=== AlphaLock Day-1 Setup (100% Local on DGX Spark) ===")
         print("\nAvailable interests:", ", ".join(sources["interests"].keys()))
         raw_int = input("Your interests [crypto]: ").strip() or "crypto"
         interests = [x.strip() for x in raw_int.split(",") if x.strip()]
@@ -170,7 +170,7 @@ def cmd_models(args: argparse.Namespace) -> int:
 
 def build_analyst_prompt(snapshot_id: str, block: int, asset_class: str = "crypto") -> str:
     return (
-        f"You are EdgeLock's private local quantitative research analyst ({asset_class}) running inside an isolated OpenShell sandbox.\n"
+        f"You are AlphaLock's private local quantitative research analyst ({asset_class}) running inside an isolated OpenShell sandbox.\n"
         "You have ZERO internet access. Use ONLY sandbox_exec to run the local read-only tools:\n"
         "  1) python3 /sandbox/workspace/tools.py edge_score\n"
         "  2) python3 /sandbox/workspace/tools.py read_edge_rules\n"
@@ -266,7 +266,7 @@ def run_single_cycle(
         prompt = build_analyst_prompt(bundle["snapshot_id"], bundle["block"], asset_class=bundle.get("asset_class", asset_class))
         turn = run_analyst_turn(prompt, session_id=f"av-{strategy_id}-{block}-{int(time.time())}", timeout=180)
         expected_alias = get_model_spec(profile.active_chat_model)["alias"]
-        if not turn["ok"] or turn["provider"] != "edgelock-local" or turn["model"] != expected_alias:
+        if not turn["ok"] or turn["provider"] != "alphalock-local" or turn["model"] != expected_alias:
             raise RuntimeError(f"Analyst turn failed safety invariants: {turn}")
 
         runtime_meta = {
@@ -321,7 +321,7 @@ def cmd_config(args: argparse.Namespace) -> int:
             print(f"  Private order size:    {p.portfolio.order_size_weth} WETH | Max pos: ${p.portfolio.max_position_usd:.0f}")
             print(f"  Notifications:         {p.notifications.mode}")
         else:
-            print("Profile: not configured yet (run 'edgelock init')")
+            print("Profile: not configured yet (run 'alphalock init')")
 
         sb = get_analyst_sandbox_name()
         cards = sorted(CARDS_DIR.glob("*.json")) if CARDS_DIR.exists() else []
@@ -421,7 +421,7 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
             reverse=True,
         )
         if not scored:
-            print("No quantified findings yet. Run 'edgelock run --live' first.")
+            print("No quantified findings yet. Run 'alphalock run --live' first.")
             return 0
         print(f"{'RANK':>4s}  {'SCORE':>6s}  {'TIER':7s}  {'VERDICT':7s}  {'CLASS':12s}  {'EDGE(bps)':>10s}  {'RATIO':>6s}  {'EST PnL':>9s}  INSTRUMENT")
         print("-" * 108)
@@ -478,7 +478,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
     track = compute_track_record()
     lessons = load_lessons()
     mem_path = sync_openclaw_memory_md()
-    print("EdgeLock Validated Track Record:")
+    print("AlphaLock Validated Track Record:")
     print(json.dumps(track, indent=2))
     print(f"\nDistilled Lessons ({len(lessons)}):")
     for l in lessons[-10:]:
@@ -489,8 +489,8 @@ def cmd_memory(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="edgelock",
-        description="EdgeLock: Private local market research with two-OpenShell isolation on DGX Spark",
+        prog="alphalock",
+        description="AlphaLock: Private local market research with two-OpenShell isolation on DGX Spark",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 

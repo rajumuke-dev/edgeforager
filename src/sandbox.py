@@ -1,6 +1,6 @@
 """OpenShell B (Private Analyst) + OpenClaw isolated profile management.
 
-- Configures a dedicated OpenClaw profile (`edgelock-analyst`) with:
+- Configures a dedicated OpenClaw profile (`alphalock-analyst`) with:
   * models.mode = "replace" pointing ONLY to the local host model broker (127.0.0.1:18890)
   * fallbacks = [] (fail-closed, zero cloud fallback)
   * sandbox = {mode: "all", backend: "openshell", scope: "agent"} using policies/analyst.yaml
@@ -20,11 +20,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .config import EDGELOCK_ROOT, POLICIES_DIR, get_model_spec
+from .config import ALPHALOCK_ROOT, POLICIES_DIR, get_model_spec
 
-ANALYST_PROFILE = "edgelock-analyst"
+ANALYST_PROFILE = "alphalock-analyst"
 ANALYST_HOME = Path.home() / f".openclaw-{ANALYST_PROFILE}"
-TOOLS_SRC = EDGELOCK_ROOT / "src" / "research_tools.py"
+TOOLS_SRC = ALPHALOCK_ROOT / "src" / "research_tools.py"
 
 
 def _clean_env() -> dict[str, str]:
@@ -70,7 +70,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str) -
         "models": {
             "mode": "replace",
             "providers": {
-                "edgelock-local": {
+                "alphalock-local": {
                     "baseUrl": f"http://127.0.0.1:{broker_port}/v1",
                     "apiKey": broker_token,
                     "api": "openai-completions",
@@ -92,7 +92,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str) -
                 "skipBootstrap": True,
                 "workspace": str(ANALYST_HOME / "workspace"),
                 "model": {
-                    "primary": f"edgelock-local/{alias}",
+                    "primary": f"alphalock-local/{alias}",
                     "fallbacks": [],
                 },
                 "utilityModel": "",

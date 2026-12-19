@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from .calculator import evaluate_snapshot
-from .config import EDGELOCK_ROOT, AUDIT_DIR, POLICIES_DIR, REPO_ROOT, STAGED_DIR, ensure_dirs, load_sources_catalog
+from .config import ALPHALOCK_ROOT, AUDIT_DIR, POLICIES_DIR, REPO_ROOT, STAGED_DIR, ensure_dirs, load_sources_catalog
 
 COLLECTOR_SANDBOX = "av-collector"
-COLLECTOR_WORKER = EDGELOCK_ROOT / "src" / "collector_worker.py"
+COLLECTOR_WORKER = ALPHALOCK_ROOT / "src" / "collector_worker.py"
 
 STRIP_HTML_RE = re.compile(r"<[^>]+>")
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)

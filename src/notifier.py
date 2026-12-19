@@ -34,7 +34,7 @@ def format_card_summary(card: dict[str, Any]) -> str:
             f"Size: {nums.get('matched_size_weth')} WETH | Net: {nums.get('net_usdc', 0.0):+.4f} USDC"
         )
     lines = [
-        f"[EdgeLock · {ac} · {card['verdict']}] Snapshot {card['snapshot_id']} ({card['observed_utc']})",
+        f"[AlphaLock · {ac} · {card['verdict']}] Snapshot {card['snapshot_id']} ({card['observed_utc']})",
         alpha_line,
         f"  Summary: {card['analyst_summary']}",
         f"  Objection: {card['strongest_objection']}",
@@ -52,7 +52,7 @@ def deliver_card(card: dict[str, Any], notif: NotificationConfig) -> dict[str, A
 
     # In scheduled_only mode, send only a fixed, leak-free reminder literal
     if notif.scheduled_only:
-        message = "EdgeLock: Time to review your local research dashboard on the Spark."
+        message = "AlphaLock: Time to review your local research dashboard on the Spark."
     else:
         message = format_card_summary(card)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command installer for EdgeLock on a fresh DGX Spark or Linux workstation.
+# One-command installer for AlphaLock on a fresh DGX Spark or Linux workstation.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -8,7 +8,7 @@ if [[ "${1:-}" == "--check" ]]; then
   CHECK_ONLY=1
 fi
 
-echo "=== EdgeLock Installer & Environment Check ==="
+echo "=== AlphaLock Installer & Environment Check ==="
 python3 --version
 command -v openclaw >/dev/null || { echo "Error: openclaw CLI not found on PATH." >&2; exit 1; }
 command -v openshell >/dev/null || { echo "Error: openshell CLI not found on PATH." >&2; exit 1; }
@@ -21,8 +21,8 @@ else
   echo "Warning: OpenShell gateway is not running. Start it with: systemctl --user start openshell-gateway.service"
 fi
 
-chmod +x "$ROOT/edgelock"
-"$ROOT/edgelock" models list
+chmod +x "$ROOT/alphalock"
+"$ROOT/alphalock" models list
 
 if [[ "$CHECK_ONLY" == "1" ]]; then
   echo "=== Environment check passed ==="
@@ -30,14 +30,14 @@ if [[ "$CHECK_ONLY" == "1" ]]; then
 fi
 
 mkdir -p "$HOME/.local/bin"
-ln -sf "$ROOT/edgelock" "$HOME/.local/bin/edgelock"
-echo "Linked CLI -> $HOME/.local/bin/edgelock"
+ln -sf "$ROOT/alphalock" "$HOME/.local/bin/alphalock"
+echo "Linked CLI -> $HOME/.local/bin/alphalock"
 
-if [[ ! -f "$HOME/.edgelock/profile.json" ]]; then
+if [[ ! -f "$HOME/.alphalock/profile.json" ]]; then
   echo "No private profile found yet. Launching interactive setup..."
-  "$ROOT/edgelock" init
+  "$ROOT/alphalock" init
 else
-  echo "Existing private profile preserved at $HOME/.edgelock/profile.json"
+  echo "Existing private profile preserved at $HOME/.alphalock/profile.json"
 fi
 
-echo "Done! Try: edgelock config show | edgelock run --asset-class commodities --live | edgelock dashboard"
+echo "Done! Try: alphalock config show | alphalock run --asset-class commodities --live | alphalock dashboard"

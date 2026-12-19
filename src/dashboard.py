@@ -1,4 +1,4 @@
-"""Local-only, zero-external-asset dashboard for EdgeLock (127.0.0.1:18895).
+"""Local-only, zero-external-asset dashboard for AlphaLock (127.0.0.1:18895).
 
 Strict CSP: no external scripts, fonts, images, or telemetry ever leave the Spark.
 """
@@ -131,14 +131,14 @@ def render_dashboard_html() -> str:
     proof_html = (
         f"<pre>{esc(json.dumps(m2_proof, indent=2))}</pre>"
         if m2_proof
-        else "<p class='muted'>Run <code>edgelock verify --suite m2</code> to generate the live security proof report.</p>"
+        else "<p class='muted'>Run <code>alphalock verify --suite m2</code> to generate the live security proof report.</p>"
     )
 
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>EdgeLock · Private Local Research</title>
+<title>AlphaLock · Private Local Research</title>
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; background: #0b0f14; color: #e6edf3; margin: 0; padding: 24px; line-height: 1.5; }}
   h1, h2 {{ margin: 0 0 12px 0; }}
@@ -166,7 +166,7 @@ def render_dashboard_html() -> str:
 <body>
 <div class="wrap">
   <div class="banner">
-    <h1>EdgeLock · Private Research Dashboard</h1>
+    <h1>AlphaLock · Private Research Dashboard</h1>
     <div class="muted">100% Local on DGX Spark · Strict CSP (zero external scripts/fonts/telemetry) · Active chat model: <code>{esc(profile.get('active_chat_model', 'unset'))}</code> · Decision specialist: <code>{esc(profile.get('active_decision_model', 'unset'))}</code></div>
   </div>
   <div class="grid">
@@ -189,11 +189,11 @@ def render_dashboard_html() -> str:
     <div class="panel">
       <h2>OpenClaw Learning Memory (Settled Outcomes)</h2>
       <p class="muted">Settled: <code>{esc(track.get('total_settled'))}</code> · Hits: <code>{esc(track.get('hits'))}</code> · False Positives: <code>{esc(track.get('false_positives'))}</code> · Mean Err: <code>{float(track.get('avg_prediction_error_bps', 0.0)):+.2f} bps</code></p>
-      <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No settled mistake lessons yet. Run <code>edgelock memory settle</code>.</li>'}</ul>
+      <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No settled mistake lessons yet. Run <code>alphalock memory settle</code>.</li>'}</ul>
     </div>
   </div>
   <h2>Ranked Research Findings ({len(ranked_cards)})</h2>
-  {''.join(findings_html) or '<p class="muted">No findings yet. Run <code>./edgelock run --live</code>.</p>'}
+  {''.join(findings_html) or '<p class="muted">No findings yet. Run <code>./alphalock run --live</code>.</p>'}
   <div class="panel" style="margin-top:20px;">
     <h2>Security & Isolation Proof (OpenShell A + B + Nemotron Decision 8B + Validator)</h2>
     {proof_html}
@@ -223,7 +223,7 @@ def serve_dashboard(port: int = DEFAULT_DASHBOARD_PORT) -> None:
             self.wfile.write(body)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"EdgeLock local dashboard listening on http://127.0.0.1:{port}/ (Ctrl-C to stop)")
+    print(f"AlphaLock local dashboard listening on http://127.0.0.1:{port}/ (Ctrl-C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

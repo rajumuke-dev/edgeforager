@@ -91,7 +91,7 @@ def sync_openclaw_memory_md() -> Path:
     lessons = load_lessons()
 
     lines = [
-        "# EdgeLock Validated Research Memory",
+        "# AlphaLock Validated Research Memory",
         "",
         "This file is maintained ONLY by the trusted host validator from settled, verified market outcomes.",
         "Raw untrusted external text is never written here.",

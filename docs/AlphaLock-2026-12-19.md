@@ -1,8 +1,8 @@
-# EdgeLock | Private market research on a DGX Spark
+# AlphaLock | Private market research on a DGX Spark
 
 **Decision record · 19 December 2026 · OpenClaw Challenge Round 2**
 
-**Product goal.** A trader gives a local agent a private research question. The agent keeps scanning public market data, investigates leads and remembers why past ideas failed. The trader decides whether to act. EdgeLock is the working name.
+**Product goal.** A trader gives a local agent a private research question. The agent keeps scanning public market data, investigates leads and remembers why past ideas failed. The trader decides whether to act. AlphaLock is the working name.
 
 **Status.** The historical replay uses real archived quotes and hypothetical trades. These figures demonstrate why size and timing matter. The autonomous private deployment, disclosure tests and delivery controls still need end-to-end verification.
 

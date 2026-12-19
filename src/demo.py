@@ -1,9 +1,9 @@
-"""One-command reproducible 85-second competition demo runner (`./edgelock demo`).
+"""One-command reproducible 85-second competition demo runner (`./alphalock demo`).
 
-Executes all 5 acts of the EdgeLock demonstration using real OpenShell A + B sandboxes,
+Executes all 5 acts of the AlphaLock demonstration using real OpenShell A + B sandboxes,
 real local Inkling-2-Mini + NVIDIA Nemotron 3.5 Decision 8B inference, real supervisor
 DENIED logs, closed-loop B+1 outcome settlement, and fail-closed HTTP 503 verification.
-Saves structured evidence to ~/.edgelock/state/audit/demo_evidence.json.
+Saves structured evidence to ~/.alphalock/state/audit/demo_evidence.json.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def run_competition_demo() -> int:
     broker.start()
 
     try:
-        print("=== EdgeLock Reproducible Competition Demo (DGX Spark · Two-OpenShell Isolation) ===")
+        print("=== AlphaLock Reproducible Competition Demo (DGX Spark · Two-OpenShell Isolation) ===")
         manager.start("inkling-2-mini")
 
         # ACT 1: Paired Privacy Test (Identical Public Requests -> Opposite Private Conclusions)

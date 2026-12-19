@@ -1,4 +1,4 @@
-# EdgeLock
+# AlphaLock
 
 **Private, local-first quantitative market research on a DGX Spark — powered by OpenClaw, two-OpenShell isolation, switchable local models, and NVIDIA Nemotron 3.5 Decision 8B.**
 
@@ -35,14 +35,14 @@ Public Markets (Stocks, Oil/Energy Futures, Polymarket, Base DEX) + Unstructured
 ## Quick Start (Day-1 Setup)
 
 ```bash
-cd edgelock
+cd alphalock
 ./install.sh          # Checks OpenClaw/OpenShell/models, links CLI, runs interactive setup
 ```
 
 Or run non-interactive setup:
 
 ```bash
-edgelock init --non-interactive \
+alphalock init --non-interactive \
   --interests commodities,stocks,prediction-markets,crypto \
   --venues futures-energy,equities-public,polymarket,base-dex \
   --model inkling-2-mini
@@ -52,36 +52,36 @@ edgelock init --non-interactive \
 
 ```bash
 # 1. Inspect status, edge rules, private OMS, and OpenClaw plugins
-edgelock config show --plugins
+alphalock config show --plugins
 
 # 2. Customize your own edge definition & connect private OMS / Order Book / Trade History
-edgelock config edge --style mean_reversion --min-edge-bps 10 --min-ratio 2.0 --require-catalyst \
+alphalock config edge --style mean_reversion --min-edge-bps 10 --min-ratio 2.0 --require-catalyst \
   --thesis "Fade stretched 5-day highs unless backed by a verified catalyst."
-edgelock config connect --trades /path/to/trades.csv --positions /path/to/oms.json --orderbook /path/to/orderbook.json
+alphalock config connect --trades /path/to/trades.csv --positions /path/to/oms.json --orderbook /path/to/orderbook.json
 
 # 3. Switch local open models anytime (zero cloud fallback)
-edgelock models list
-edgelock models use nemotron-3.5-lightning
+alphalock models list
+alphalock models use nemotron-3.5-lightning
 
 # 4. Run live research across any asset class (or continuously with auto-settlement)
-edgelock run --asset-class commodities --live --live-decision
-edgelock run --asset-class stocks --live --live-decision
-edgelock run --asset-class prediction-markets --live --live-decision
-edgelock watch --asset-class all --interval 60 --cycles 5
+alphalock run --asset-class commodities --live --live-decision
+alphalock run --asset-class stocks --live --live-decision
+alphalock run --asset-class prediction-markets --live --live-decision
+alphalock watch --asset-class all --interval 60 --cycles 5
 
 # 5. Open the unified ranked dashboard (web or terminal)
-edgelock dashboard              # Local web UI (http://127.0.0.1:18895/)
-edgelock dashboard --terminal   # Ranked findings table in terminal
+alphalock dashboard              # Local web UI (http://127.0.0.1:18895/)
+alphalock dashboard --terminal   # Ranked findings table in terminal
 
 # 6. Settle mistakes & inspect OpenClaw learning memory
-edgelock memory settle --card-id <prefix> --realized-bps -145.0 --note "Reversed without catalyst"
-edgelock memory show
+alphalock memory settle --card-id <prefix> --realized-bps -145.0 --note "Reversed without catalyst"
+alphalock memory show
 ```
 
 ## Verification & Reproducible Demo
 
 ```bash
-edgelock verify --suite m1 --test-model-switch   # Paired privacy, OpenShell denial, model switch, fail-closed 503
-edgelock verify --suite m2                       # OpenShell A live, Nemotron Decision 8B, hostile source, validator
-edgelock verify --suite demo                     # Full 5-act competition demo with recorded audit evidence
+alphalock verify --suite m1 --test-model-switch   # Paired privacy, OpenShell denial, model switch, fail-closed 503
+alphalock verify --suite m2                       # OpenShell A live, Nemotron Decision 8B, hostile source, validator
+alphalock verify --suite demo                     # Full 5-act competition demo with recorded audit evidence
 ```

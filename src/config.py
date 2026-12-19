@@ -1,4 +1,4 @@
-"""Configuration, user profile, portfolio, and pluggable model registry for EdgeLock."""
+"""Configuration, user profile, portfolio, and pluggable model registry for AlphaLock."""
 from __future__ import annotations
 
 import json
@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-EDGELOCK_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_DIR = EDGELOCK_ROOT / "config"
-POLICIES_DIR = EDGELOCK_ROOT / "policies"
+ALPHALOCK_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_DIR = ALPHALOCK_ROOT / "config"
+POLICIES_DIR = ALPHALOCK_ROOT / "policies"
 
-USER_HOME = Path(os.environ.get("EDGELOCK_HOME", Path.home() / ".edgelock")).expanduser()
+USER_HOME = Path(os.environ.get("ALPHALOCK_HOME", Path.home() / ".alphalock")).expanduser()
 PROFILE_PATH = USER_HOME / "profile.json"
 STATE_DIR = USER_HOME / "state"
 STAGED_DIR = STATE_DIR / "staged"
@@ -94,7 +94,7 @@ class NotificationConfig:
 
 @dataclass
 class UserProfile:
-    """Private user configuration stored locally under ~/.edgelock/profile.json."""
+    """Private user configuration stored locally under ~/.alphalock/profile.json."""
     owner_name: str = "trader"
     interests: list[str] = field(default_factory=lambda: ["commodities", "stocks", "prediction-markets", "crypto"])
     venues: list[str] = field(default_factory=lambda: ["futures-energy", "equities-public", "polymarket", "base-dex"])
@@ -146,6 +146,6 @@ def save_profile(profile: UserProfile, path: Path = PROFILE_PATH) -> Path:
 def load_profile(path: Path = PROFILE_PATH) -> UserProfile:
     if not path.exists():
         raise FileNotFoundError(
-            f"No EdgeLock profile found at {path}. Run './edgelock setup' first."
+            f"No AlphaLock profile found at {path}. Run './alphalock setup' first."
         )
     return UserProfile.from_dict(json.loads(path.read_text()))
