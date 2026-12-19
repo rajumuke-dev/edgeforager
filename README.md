@@ -71,11 +71,11 @@ Or run non-interactive setup:
 # 4. Run continuously with automatic forward outcome settlement & soak metrics
 ./edgelock watch --asset-class all --interval 60 --cycles 5
 
-# 5. Quantify, settle mistakes, and inspect OpenClaw learning memory
-./edgelock leaderboard
+# 5. View unified ranked dashboard (web or terminal), settle mistakes, and inspect memory
+./edgelock dashboard              # Unified local web dashboard (http://127.0.0.1:18895/)
+./edgelock dashboard --terminal   # Ranked findings table in terminal
 ./edgelock settle --card-id <prefix> --realized-bps -145.0 --note "Reversed without catalyst"
 ./edgelock memory
-./edgelock dashboard        # http://127.0.0.1:18895/
 
 # 6. Inspect bundled OpenClaw plugins (x, llama-cpp, telegram, web-readability, deep-research)
 ./edgelock plugins

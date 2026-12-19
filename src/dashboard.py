@@ -47,24 +47,18 @@ def render_dashboard_html() -> str:
     def esc(v: Any) -> str:
         return html.escape(str(v))
 
-    scored_cards = [c for c in cards if c.get("alpha_metrics")]
-    scored_cards.sort(
-        key=lambda c: (c["alpha_metrics"].get("alpha_score", 0.0), c["alpha_metrics"].get("expected_edge_bps", -9999.0)),
+    # Unified ranked findings: sort all cards by alpha_score & expected_edge_bps
+    ranked_cards = sorted(
+        cards,
+        key=lambda c: (
+            float((c.get("alpha_metrics") or {}).get("alpha_score", -1.0)),
+            float((c.get("alpha_metrics") or {}).get("expected_edge_bps", -9999.0)),
+        ),
         reverse=True,
     )
-    lb_rows = "".join(
-        f"<tr><td><strong>{float(c['alpha_metrics'].get('alpha_score', 0.0)):.1f}</strong></td>"
-        f"<td><code>{esc(c['alpha_metrics'].get('conviction_tier', ''))}</code></td>"
-        f"<td>{esc(c.get('verdict', ''))}</td>"
-        f"<td>{esc(c['alpha_metrics'].get('asset_class', ''))}</td>"
-        f"<td><code>{float(c['alpha_metrics'].get('expected_edge_bps', 0.0)):+.2f} bps</code></td>"
-        f"<td><code>${float(c['alpha_metrics'].get('expected_pnl_usd', 0.0)):+.2f}</code></td>"
-        f"<td>{esc(c['alpha_metrics'].get('instrument', ''))}</td></tr>"
-        for c in scored_cards[:10]
-    )
 
-    cards_html = []
-    for c in cards:
+    findings_html = []
+    for idx, c in enumerate(ranked_cards, start=1):
         nums = c.get("authoritative_numbers", {})
         am = c.get("alpha_metrics") or {}
         ac = c.get("asset_class", "crypto")
@@ -72,8 +66,10 @@ def render_dashboard_html() -> str:
         badge_cls = "ok" if verdict == "REVIEW" else "rej"
         flags = "".join(f"<div class='flag'>Validator: {esc(f)}</div>" for f in c.get("validator_flags", []))
         if am:
+            score_badge = f"<span class='score'>{float(am.get('alpha_score', 0.0)):.1f}/100 · {esc(am.get('conviction_tier', ''))}</span>"
+            title_str = esc(am.get("instrument") or c.get("snapshot_id"))
             metrics_str = (
-                f"Alpha Score: <strong>{float(am.get('alpha_score', 0.0)):.1f}/100 ({esc(am.get('conviction_tier', ''))})</strong> · "
+                f"Class: <code>{esc(ac)}</code> · "
                 f"Net Edge: <code>{float(am.get('expected_edge_bps', 0.0)):+.2f} bps</code> "
                 f"(cost <code>{float(am.get('modeled_cost_bps', 0.0)):.2f} bps</code>, "
                 f"<code>{float(am.get('edge_to_cost_ratio', 0.0)):.2f}x</code>) · "
@@ -81,26 +77,30 @@ def render_dashboard_html() -> str:
                 f"Model: <code>{esc(c.get('runtime', {}).get('model_id'))}</code>"
             )
         elif nums.get("mode") == "multi-asset":
+            score_badge = "<span class='score muted'>UNSCORED</span>"
             top = nums.get("top_mover") or {}
+            title_str = f"{esc(ac)} · {esc(top.get('symbol', c.get('snapshot_id')))}"
             metrics_str = (
-                f"Asset class: <code>{esc(ac)}</code> · "
                 f"Instruments: <code>{esc(nums.get('instrument_count'))}</code> · "
                 f"Top mover: <code>{esc(top.get('symbol', 'n/a'))} ({esc(top.get('price'))} / {float(top.get('change_pct') or 0.0):+.2f}%)</code> · "
                 f"Model: <code>{esc(c.get('runtime', {}).get('model_id'))}</code>"
             )
         else:
+            score_badge = "<span class='score muted'>UNSCORED</span>"
             route = nums.get("route", {})
+            title_str = f"WETH/USDC ({esc(route.get('buy_pool'))} → {esc(route.get('sell_pool'))})"
             metrics_str = (
-                f"Route: <code>{esc(route.get('buy_pool'))} → {esc(route.get('sell_pool'))}</code> · "
                 f"Size: <code>{esc(nums.get('matched_size_weth'))} WETH</code> · "
                 f"Net: <code>{nums.get('net_usdc', 0.0):+.4f} USDC</code> · "
                 f"Model: <code>{esc(c.get('runtime', {}).get('model_id'))}</code>"
             )
-        cards_html.append(f"""
+        findings_html.append(f"""
         <div class="card">
           <div class="card-head">
+            <span class="rank">#{idx}</span>
+            {score_badge}
             <span class="badge {badge_cls}">{esc(verdict)}</span>
-            <strong>{esc(ac)} · {esc(c.get('snapshot_id'))}</strong>
+            <strong>{title_str}</strong>
             <span class="muted">{esc(c.get('strategy_id'))} · {esc(c.get('observed_utc'))}</span>
           </div>
           <div class="metrics">{metrics_str}</div>
@@ -147,7 +147,9 @@ def render_dashboard_html() -> str:
   .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }}
   .panel {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 16px; }}
   .card {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }}
-  .card-head {{ display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }}
+  .card-head {{ display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }}
+  .rank {{ font-weight: 700; color: #58a6ff; font-family: ui-monospace, monospace; font-size: 13px; }}
+  .score {{ background: #1a2636; border: 1px solid #2f435c; color: #79c0ff; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 12px; font-family: ui-monospace, monospace; }}
   .badge {{ padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 12px; }}
   .badge.ok {{ background: #123b26; color: #56d364; }}
   .badge.rej {{ background: #3d161a; color: #ff7b72; }}
@@ -190,12 +192,8 @@ def render_dashboard_html() -> str:
       <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No settled mistake lessons yet. Run <code>./edgelock settle</code>.</li>'}</ul>
     </div>
   </div>
-  <div class="panel" style="margin-bottom:20px;">
-    <h2>Cross-Asset Alpha Leaderboard (Consistent Edge Quantification)</h2>
-    <table><tr><th>Score</th><th>Tier</th><th>Verdict</th><th>Class</th><th>Net Edge</th><th>Est PnL</th><th>Instrument</th></tr>{lb_rows or '<tr><td colspan="7" class="muted">No quantified cards yet.</td></tr>'}</table>
-  </div>
-  <h2>Local Research Cards ({len(cards)})</h2>
-  {''.join(cards_html) or '<p class="muted">No cards yet. Run <code>./edgelock run</code>.</p>'}
+  <h2>Ranked Research Findings ({len(ranked_cards)})</h2>
+  {''.join(findings_html) or '<p class="muted">No findings yet. Run <code>./edgelock run --live</code>.</p>'}
   <div class="panel" style="margin-top:20px;">
     <h2>Security & Isolation Proof (OpenShell A + B + Nemotron Decision 8B + Validator)</h2>
     {proof_html}

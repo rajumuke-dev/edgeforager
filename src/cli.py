@@ -338,6 +338,29 @@ def cmd_verify_m2(args: argparse.Namespace) -> int:
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
+    if args.terminal:
+        if not CARDS_DIR.exists():
+            print("No research findings yet.")
+            return 0
+        cards = [json.loads(p.read_text()) for p in CARDS_DIR.glob("*.json")]
+        scored = [c for c in cards if c.get("alpha_metrics")]
+        scored.sort(
+            key=lambda c: (c["alpha_metrics"].get("alpha_score", 0.0), c["alpha_metrics"].get("expected_edge_bps", -9999.0)),
+            reverse=True,
+        )
+        if not scored:
+            print("No quantified findings yet. Run 'edgelock run --live' first.")
+            return 0
+        print(f"{'RANK':>4s}  {'SCORE':>6s}  {'TIER':7s}  {'VERDICT':7s}  {'CLASS':12s}  {'EDGE(bps)':>10s}  {'RATIO':>6s}  {'EST PnL':>9s}  INSTRUMENT")
+        print("-" * 108)
+        for idx, c in enumerate(scored[: args.limit], start=1):
+            am = c["alpha_metrics"]
+            print(
+                f"#{idx:<3d}  {am.get('alpha_score', 0.0):6.1f}  {am.get('conviction_tier', ''):7s}  {c.get('verdict', ''):7s}  "
+                f"{str(am.get('asset_class', ''))[:12]:12s}  {am.get('expected_edge_bps', 0.0):+10.2f}  "
+                f"{am.get('edge_to_cost_ratio', 0.0):5.2f}x  ${am.get('expected_pnl_usd', 0.0):+8.2f}  {am.get('instrument', '')}"
+            )
+        return 0
     from .dashboard import serve_dashboard
     serve_dashboard(port=args.port)
     return 0
@@ -439,28 +462,6 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_leaderboard(args: argparse.Namespace) -> int:
-    if not CARDS_DIR.exists():
-        print("No research cards yet.")
-        return 0
-    cards = [json.loads(p.read_text()) for p in CARDS_DIR.glob("*.json")]
-    scored = [c for c in cards if c.get("alpha_metrics")]
-    scored.sort(key=lambda c: (c["alpha_metrics"].get("alpha_score", 0.0), c["alpha_metrics"].get("expected_edge_bps", -9999.0)), reverse=True)
-    if not scored:
-        print("No quantified cards yet. Run './edgelock run --live' to generate quantified findings.")
-        return 0
-    print(f"{'SCORE':>6s}  {'TIER':7s}  {'VERDICT':7s}  {'CLASS':12s}  {'EDGE(bps)':>10s}  {'RATIO':>6s}  {'EST PnL':>9s}  INSTRUMENT")
-    print("-" * 102)
-    for c in scored[: args.limit]:
-        am = c["alpha_metrics"]
-        print(
-            f"{am.get('alpha_score', 0.0):6.1f}  {am.get('conviction_tier', ''):7s}  {c.get('verdict', ''):7s}  "
-            f"{str(am.get('asset_class', ''))[:12]:12s}  {am.get('expected_edge_bps', 0.0):+10.2f}  "
-            f"{am.get('edge_to_cost_ratio', 0.0):5.2f}x  ${am.get('expected_pnl_usd', 0.0):+8.2f}  {am.get('instrument', '')}"
-        )
-    return 0
-
-
 def cmd_plugins(args: argparse.Namespace) -> int:
     import subprocess
     interesting = {"llama-cpp", "x", "web-readability", "deep-research", "telegram", "whatsapp", "openshell", "ollama", "vllm"}
@@ -527,16 +528,14 @@ def main(argv: list[str] | None = None) -> int:
     p_verify2 = sub.add_parser("verify-m2", help="Run Milestone 2 verification (OpenShell A live, Nemotron Decision 8B, hostile source, validator)")
     p_verify2.set_defaults(func=cmd_verify_m2)
 
-    p_dash = sub.add_parser("dashboard", help="Start the local-only research dashboard on 127.0.0.1")
+    p_dash = sub.add_parser("dashboard", help="Open the unified local dashboard & ranked findings view (or --terminal)")
     p_dash.add_argument("--port", type=int, default=18895)
+    p_dash.add_argument("--terminal", action="store_true", help="Print the ranked findings table directly in the terminal")
+    p_dash.add_argument("--limit", type=int, default=15)
     p_dash.set_defaults(func=cmd_dashboard)
 
     p_plug = sub.add_parser("plugins", help="List bundled OpenClaw plugins relevant to EdgeLock (x, llama-cpp, telegram, etc.)")
     p_plug.set_defaults(func=cmd_plugins)
-
-    p_lb = sub.add_parser("leaderboard", help="Show cross-asset Alpha Score leaderboard across all findings")
-    p_lb.add_argument("--limit", type=int, default=15)
-    p_lb.set_defaults(func=cmd_leaderboard)
 
     p_edge = sub.add_parser("edge", help="View or customize your personal edge definition, weights, and thesis")
     esub = p_edge.add_subparsers(dest="edge_cmd", required=True)
