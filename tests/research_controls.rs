@@ -11,8 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct Server(Child);
-impl Drop for Server {
+struct Process(Child);
+impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -96,7 +96,7 @@ exit 1
     fs::write(&card, "{}")?;
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let url = format!("http://127.0.0.1:{port}");
-    let _server = Server(
+    let _server = Process(
         cli()
             .args(["dashboard", "--port", &port.to_string()])
             .stdout(Stdio::null())
@@ -123,10 +123,12 @@ exit 1
             .json(&json!({"action":action,"previous":previous}))
             .send()
     };
-    let change = |action, previous| {
-        post(action, previous, token)?
-            .error_for_status()?
-            .json::<Value>()
+    let change = |action, previous| -> Result<Value> {
+        let response = post(action, previous, token)?;
+        let status = response.status();
+        let body = response.json::<Value>()?;
+        anyhow::ensure!(status.is_success(), "{action} failed ({status}): {body}");
+        Ok(body)
     };
     let status = || {
         client
@@ -148,9 +150,31 @@ exit 1
     assert_eq!(post("unknown", "enabled", token)?.status(), 400);
     assert_eq!(status()["mode"], "enabled");
     fs::write(&hold, "")?;
-    assert_eq!(change("start", "enabled")?["research"]["watching"], true);
-    assert_eq!(post("start", "enabled", token)?.status(), 400);
+    // Exercise the real watcher even on runners below the local model's
+    // memory floor. The mock collector always fails before any inference.
+    // The synthetic region has no provider and PATH contains no AWS CLI.
+    let resources: Value = serde_json::from_slice(&cli().arg("resources").output()?.stdout)?;
+    let local = resources["safe_to_start"] == true;
+    let _watcher = if local {
+        assert_eq!(change("start", "enabled")?["research"]["watching"], true);
+        None
+    } else {
+        assert!(
+            cli()
+                .args(["models", "use", "bedrock-oss-20b"])
+                .output()?
+                .status
+                .success()
+        );
+        Some(Process(
+            cli()
+                .args(["watch", "--bedrock-region", "zz-offline-1"])
+                .stdout(Stdio::null())
+                .spawn()?,
+        ))
+    };
     wait_for(|| attempts() == 1);
+    assert_eq!(post("start", "enabled", token)?.status(), 400);
     assert_eq!(change("pause", "enabled")?["research"]["mode"], "paused");
     assert_eq!(post("stop", "enabled", token)?.status(), 400);
     fs::remove_file(&hold)?;
@@ -170,10 +194,20 @@ exit 1
     fs::remove_file(&hold)?;
     wait_for(|| status()["workers"] == false);
     assert_eq!(status()["mode"], "stopped");
-    change("restart", "stopped")?;
-    wait_for(|| attempts() == 3);
-    change("stop", "enabled")?;
-    wait_for(|| status()["workers"] == false);
+    if local {
+        change("restart", "stopped")?;
+        wait_for(|| attempts() == 3);
+        change("stop", "enabled")?;
+        wait_for(|| status()["workers"] == false);
+    } else {
+        assert!(
+            cli()
+                .args(["models", "use", "test"])
+                .output()?
+                .status
+                .success()
+        );
+    }
     fs::write(dir.path().join("timer"), "")?;
     assert_eq!(status()["scheduled"], true);
     fs::write(dir.path().join("fail"), "")?;
@@ -182,7 +216,7 @@ exit 1
     fs::remove_file(dir.path().join("fail"))?;
     change("restart", "stopped")?;
     assert_eq!(fs::read_to_string(dir.path().join("starts"))?, "scan\n");
-    assert_eq!(attempts(), 3);
+    assert_eq!(attempts(), if local { 3 } else { 2 });
     assert_eq!(fs::read(home.join("profile.json"))?, profile);
     assert_eq!(fs::read(home.join("collection.json"))?, collection);
     assert_eq!(fs::read_to_string(card)?, "{}");
