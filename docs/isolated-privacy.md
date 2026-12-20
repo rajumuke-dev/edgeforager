@@ -54,7 +54,9 @@ python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.jso
 python3 -B -m unittest discover -s tests -p 'test_isolated_privacy.py' -v
 ```
 
-The [checker](../scripts/check_isolated_report.py) tests coverage and internal consistency. It cannot authenticate the host. The archived hashes describe the files used at measurement time. The broker subsequently moved its proxy and redirect handling into [a shared transport](../src/model_http.py), so the archived broker digest differs from this checkout. The archived report includes extra observations sampled from the host during this run.
+The [checker](../scripts/check_isolated_report.py) tests coverage and internal consistency. It cannot authenticate the host. The archived hashes identify the versions used at measurement time. Later changes moved the broker’s proxy and redirect handling into [a shared transport](../src/model_http.py) and tightened the launcher, observer and report checks. The original results remain unchanged.
+
+The original observer checked tool results for other sessions’ markers. New runs scan the entire model request for carryover and still require the intended markers in tool results. The launcher now allocates dedicated temporary directories for the profile and application state. It cleans up only those directories. The checker requires chronological supervisor denials and, for the archived report, compares searchable verdict counts with the session outcomes. A fresh run produces the core report without the independent host samples.
 
 To repeat the main experiment on a similarly configured DGX Spark, use an installed local Inkling 2 Mini model, llama-server, working NVIDIA devices, Bubblewrap with unprivileged user namespaces, socat, the OpenClaw Git install under `~/.openclaw/git-install/openclaw`, Node under `~/.local/node/current`, a local OpenShell gateway on port 17670 and the existing OpenShell plugin in the dedicated analyst profile. Only the public phase requires Base RPC access. Keep diagnostic output private.
 

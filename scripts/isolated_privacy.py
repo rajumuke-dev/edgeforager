@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import errno
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -137,7 +136,7 @@ def boundary(port):
                 effective_and_bounding_caps=0, direct_socket_tests=results)
 
 
-def inside_model(stack, evidence, key):
+def inside_model(stack, evidence):
     from src.broker import LocalLlamaManager
     owner = LocalLlamaManager(upstream_port=PORT, single_slot=True)
     stack.callback(owner.stop)
@@ -181,7 +180,10 @@ def prep_analyst(stack, inputs):
     gateway = broker.LocalModelBroker(manager, port=0)
     gateway.start()
     stack.callback(gateway.stop)
-    profile = "edgeforager-audit-" + secrets.token_hex(6)
+    profile_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(
+        prefix=".openclaw-edgeforager-audit-", dir=HOME)))
+    profile = profile_dir.name.removeprefix(".openclaw-")
+    check(sandbox._profile_home(profile) == profile_dir, "Unexpected audit profile path")
     cfg = sandbox.ensure_analyst_profile("isolated", gateway.port, gateway.token, profile=profile)
     # The private test does not require the optional host triage endpoint.
     (cfg.parent / "analyst.yaml").write_bytes((config.POLICIES_DIR / "research.yaml").read_bytes())
@@ -239,10 +241,15 @@ def main():
         evidence = boundary(args.observer)
         with ExitStack() as stack:
             if args.inner == "model":
-                return inside_model(stack, evidence, None)
+                return inside_model(stack, evidence)
+            # Only remove directories allocated by this process. Never clean up
+            # a path resolved from an existing operator configuration.
+            state = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="ef-state-", dir=HOME)))
+            os.environ["EDGEFORAGER_HOME"] = str(state)
+            from src import sandbox, config
+            check(config.USER_HOME == state, "Unexpected private state path")
             inputs = json.load(sys.stdin)
             profile, manager, gateway = prep_analyst(stack, inputs)
-            from src import sandbox, config
             from benchmark_cases import remove_vm, run_cases
             from threading import Thread, Event
             seen = set()
@@ -272,10 +279,7 @@ def main():
             check(seen == {evidence["netns"]}, "OpenClaw namespace not verified")
             result.update(analyst_namespace=evidence, openclaw_namespace_verified=True)
         result["analyst_vm_removed"] = True
-        for target in (config.USER_HOME, sandbox._profile_home(profile)):
-            check(target.is_relative_to(HOME) and target != HOME, "Unexpected cleanup target")
-            shutil.rmtree(target)
-            check(not target.exists(), "State retained")
+        check(not state.exists() and not sandbox._profile_home(profile).exists(), "State retained")
         result["private_directories_removed"] = True
         print(json.dumps(result))
         return

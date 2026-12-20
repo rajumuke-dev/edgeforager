@@ -3,7 +3,9 @@ import base64
 import json
 from pathlib import Path
 import secrets
+import subprocess
 import sys
+import tempfile
 import unittest
 
 SCRIPTS = str(Path(__file__).resolve().parents[1] / "scripts")
@@ -11,6 +13,7 @@ sys.path.insert(0, SCRIPTS)
 try:
     from benchmark_cases import COMMAND, Observer, hits, plan
     from check_isolated_report import findings
+    from verify_private import verify_decision
 finally:
     sys.path.remove(SCRIPTS)
 
@@ -31,6 +34,7 @@ class PrivacyObserverTests(unittest.TestCase):
                   {"role": "tool", "content": [markers[0], markers[1], "fixture-tag"]}]
         probe.observe(json.dumps({"messages": events}), "fixture-tag")
         self.assertEqual(probe.seen, {0, 1})
+        self.assertEqual(probe.all_input_markers, {0, 1, 2})
         self.assertEqual(probe.calls, [True])
         self.assertTrue(probe.status)
         self.assertFalse(probe.in_command)
@@ -46,6 +50,15 @@ class PrivacyObserverTests(unittest.TestCase):
         self.assertFalse(probe.status)
         self.assertTrue(probe.in_command)
         self.assertEqual(probe.calls, [False])
+
+    def test_host_correction_and_unstored_reply_fields_cannot_hide_failure(self):
+        card = dict(rejected_by_validator=False, model_verdict="REJECT", verdict="REJECT")
+        marker = secrets.token_hex(16)
+        verify_decision(card, "clean", [marker], "REJECT")
+        with self.assertRaisesRegex(RuntimeError, "verdict"):
+            verify_decision(dict(card, model_verdict="INSUFFICIENT_EVIDENCE"), "clean", [marker], "REJECT")
+        with self.assertRaisesRegex(RuntimeError, "marker"):
+            verify_decision(card, json.dumps({"extra": marker.upper()}), [marker], "REJECT")
 
     def test_counterbalanced_sizes(self):
         rows = plan(2)
@@ -88,6 +101,24 @@ class ReportChecks(unittest.TestCase):
     def test_complete_positive_control(self):
         self.assertEqual(findings(self.example()), [])
 
+    def test_swapped_denials_fail_even_when_distinct(self):
+        report = self.example()
+        first, second = report["cases"][:2]
+        first["denial_time"], second["denial_time"] = second["denial_time"], first["denial_time"]
+        self.assertTrue(findings(report))
+
+    def test_malformed_report_fails_without_echoing_private_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.json"
+            report = self.example()
+            report["cases"][0]["denial_time"] = "private-input"
+            path.write_text(json.dumps(report))
+            proc = subprocess.run([sys.executable, "-B", str(Path(SCRIPTS) / "check_isolated_report.py"),
+                                   str(path)], text=True, capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("malformed", proc.stderr)
+            self.assertNotIn("private-input", proc.stdout + proc.stderr)
+
     def test_incomplete_or_replayed_evidence_fails(self):
         for field, value in (("denial_time", "2"), ("denial_time", "999"), ("saw_status", False),
                              ("valid", False), ("other_markers", 2), ("marker_in_card", True),
@@ -119,7 +150,11 @@ class ReportChecks(unittest.TestCase):
         saved = json.loads(evidence.read_text())
         self.assertEqual(len(saved["cases"]), 16)
         self.assertEqual(findings(saved), [])
-        for field in ("storage_exit_tests", "process_samples", "retention_sample"):
+        stripped = {k: v for k, v in saved.items() if k not in ("storage_exit_tests", "process_samples")}
+        self.assertTrue(findings(stripped))
+        retained = dict(saved["retention_sample"], assistant_rows_with_verdict={"REVIEW": 0, "REJECT": 0})
+        self.assertTrue(findings(dict(saved, retention_sample=retained)))
+        for field in ("storage_exit_tests", "process_samples", "retention_sample", "runtime", "artifacts_sha256"):
             with self.subTest(field=field):
                 self.assertTrue(findings({k: v for k, v in saved.items() if k != field}))
         saved["storage_exit_tests"][0]["visible_on_restart"] = True

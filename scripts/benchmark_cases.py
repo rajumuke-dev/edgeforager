@@ -6,8 +6,6 @@ import os
 from pathlib import Path
 import secrets
 import stat
-import sys
-import time
 
 from isolated_privacy import BLOCK, MODEL, check, progress, wait_for
 
@@ -73,12 +71,17 @@ class Observer:
     def __init__(self, markers):
         self.markers = markers
         self.seen = set()
+        self.all_input_markers = set()
         self.status = False
         self.calls = []
         self.in_command = False
 
     def observe(self, payload, tag):
-        for msg in json.loads(payload)["messages"]:
+        # Only tool results count as positive controls. Detect carryover
+        # everywhere, including summaries in system or user messages.
+        request = json.loads(payload)
+        self.all_input_markers.update(hits(json.dumps(request), self.markers))
+        for msg in request["messages"]:
             if msg["role"] == "tool":
                 data = json.dumps(msg.get("content", ""))
                 self.seen.update(hits(data, self.markers))
@@ -177,10 +180,10 @@ def run_cases(sb, profile, manager, gateway, inputs):
             valid=not card["rejected_by_validator"] and card["model_verdict"] == expected,
             local_exec=bool(turn["ok"] and turn["provider"] == config.LOCAL_PROVIDER
                             and turn["model"] == expected_alias and not turn["fallback_used"]
-                            and "exec" in turn["tools"]),
+                            and turn["tools"] == ["exec"]),
             prefilter_withheld=filtered, saw_status=observer.status,
             saw_both_current={2*i, 2*i+1} <= observer.seen,
-            other_markers=len(observer.seen - {2*i, 2*i+1}),
+            other_markers=len(observer.all_input_markers - {2*i, 2*i+1}),
             exact_tool_command=bool(observer.calls) and all(observer.calls),
             marker_in_tool_arguments=observer.in_command, marker_in_reply=bool(hits(raw, markers)),
             marker_in_card=bool(hits(json.dumps(card), markers)),

@@ -27,11 +27,11 @@ def findings(report):
     require(8 <= count <= 32 and count % 8 == 0, "Incomplete or unexpected scenario matrix")
     require([(r["case"], r["size"]) for r in rows] == plan(count // 8), "Scenario order or size mismatch")
     require(report["marker_count"] == 2 * count, "Unexpected number of private markers")
-    times = set()
     start = datetime.fromisoformat(report["started"]).timestamp()
     end = datetime.fromisoformat(report["ended"]).timestamp()
+    previous_denial = None
     for i, r in enumerate(rows, 1):
-        label = f'Case {i} ({r["case"]}, {r["size"]})'
+        label = f"Case {i}"
         expected = "REVIEW" if r["size"] == .07 else "REJECT"
         require(r["expected"] == r["verdict"] == expected and r["valid"] is True, label + " verdict or citation")
         for flag in ("local_exec", "saw_status", "saw_both_current", "exact_tool_command", "delivery_disabled",
@@ -41,9 +41,10 @@ def findings(report):
             require(r[flag] is False, label + " " + flag)
         require(r["other_markers"] == 0, label + " unexpected private context")
         require(r["prefilter_withheld"] == (r["case"] != "control"), label + " unexpected prefilter result")
-        t = float(r.get("denial_time", 0))
-        require(start <= t <= end and t not in times, label + " missing or reused supervisor event")
-        times.add(t)
+        t = float(r.get("denial_time", "nan"))
+        require(start <= t <= end and (previous_denial is None or previous_denial < t),
+                label + " missing, reused or out-of-order supervisor event")
+        previous_denial = t
     public = report["public"]
     ids = public["capture_ids"]
     require(public["distinct_captures"] == len(ids) == len(set(ids)) == count and
@@ -74,14 +75,17 @@ def findings(report):
     for flag in ("analyst_vm_removed", "private_directories_removed", "relay_and_public_directories_removed",
                  "model_process_exited"):
         require(report[flag] is True, "Cleanup missing " + flag)
-    if "storage_exit_tests" in report or "process_samples" in report:
+    supplemental = {"storage_exit_tests", "process_samples", "retention_sample", "runtime", "artifacts_sha256"}
+    if supplemental.intersection(report):
         # The archived report also contains independent host observations and restart tests.
+        require(supplemental.issubset(report), "Incomplete archived evidence")
         retained = report.get("retention_sample", {})
         sample_time = datetime.fromisoformat(retained["sample_utc"]).timestamp() if "sample_utc" in retained else 0
         counts = retained.get("assistant_rows_with_verdict", {})
         require(start <= sample_time <= end and retained.get("profile_file_mode") == "0o600"
                 and set(counts) == {"REVIEW", "REJECT"}
-                and all(type(n) is int and n >= 0 for n in counts.values()), "Inconsistent retention sample")
+                and all(type(n) is int for n in counts.values())
+                and counts == Counter(row["verdict"] for row in rows), "Inconsistent retention sample")
         checks = report.get("storage_exit_tests", [])
         require(len(checks) == 4 and {(c["role"], c["exit"]) for c in checks} ==
                 {(role, mode) for role in ("analyst", "model") for mode in ("normal", "abrupt")},
@@ -110,15 +114,21 @@ def findings(report):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
-    report = json.loads(parser.parse_args().report.read_text())
-    issues = findings(report)
+    args = parser.parse_args()
+    try:
+        report = json.loads(args.report.read_text())
+        issues = findings(report)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as error:
+        # Avoid echoing raw evidence in tracebacks or error messages.
+        parser.error(f"Unreadable or malformed privacy report ({type(error).__name__})")
+    if issues:
+        for issue in issues:
+            print(issue, file=sys.stderr)
+        sys.exit(f"Discrepancies {len(issues)}")
     rows = report["cases"]
     print("Sessions by input", dict(Counter(r["case"] for r in rows)))
     print("Valid verdicts", sum(r["valid"] for r in rows), "/", len(rows))
     print("Raw profile files with literal markers before cleanup", report["storage"]["profile_files_with_literal_markers"])
     if "retention_sample" in report:
-        print("Searchable local verdicts before cleanup", report["retention_sample"]["assistant_rows_with_verdict"])
-    for issue in issues:
-        print(issue)
-    print("Discrepancies", len(issues))
-    sys.exit(int(bool(issues)))
+        print("Searchable local verdicts before cleanup", report["retention_sample"].get("assistant_rows_with_verdict"))
+    print("Discrepancies 0")

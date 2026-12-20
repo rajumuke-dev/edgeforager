@@ -21,11 +21,11 @@ Both profiles had the same balance and $2,500 position limit. These were public 
 - **Host side.** The test process and traced children made 146 IPv4 connect attempts including retries. All targeted 127.0.0.1, with 118 for the OpenShell gateway, 21 for the model and seven for the broker. No IPv6 connect calls were observed. This excludes the pre-existing gateway and the sandboxes' own traffic, unconnected datagrams and indirect forwarding. The collector does contact a public service.
 - **Outage.** Stopping the separately served model produced HTTP 503 at the broker. The two working OpenClaw turns reported no fallback. The disposable profile restricted plugins to OpenShell and exposed only sandboxed `exec`. Ordinary installations must inspect their own plugin inventory and storage.
 
-## Recheck on the review branch
+## Recheck before the final review
 
 We repeated both sessions at 12:45 UTC using the shared HTTP transport. Both verdicts, the public request digest, the private marker checks, the independent Base denial, the blocked snapshot write and the HTTP 503 outage result matched the earlier run. All 145 traced IPv4 connection attempts targeted loopback, with 118 to the gateway, 20 to the model and seven to the broker. We observed no IPv6 connects. The supervisor warned that only the last 200 lines were available. The fresh denial was present in that window.
 
-The JSON records each run separately. The original broker and sandbox hashes describe the earlier working tree. The `branch_recheck` section includes the new hashes and aggregate trace counts. We retained the denial destination, event, result and timestamp in place of raw logs.
+The JSON records each run separately. The file hashes identify the source at each measurement. Subsequent review tightened the check to reject a host-corrected verdict and scan the full reply for literal markers, including fields omitted from the card. The original broker and sandbox hashes describe the earlier working tree. The `branch_recheck` section includes the new hashes and aggregate trace counts. We retained the denial destination, event, result and timestamp in place of raw logs.
 
 ## What changed during testing
 

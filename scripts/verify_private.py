@@ -19,6 +19,13 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def verify_decision(card, reply, markers, expected):
+    require(not card["rejected_by_validator"] and card["model_verdict"] == card["verdict"] == expected,
+            "Unexpected model verdict or citation")
+    # Validation stores only selected fields. Inspect the complete response too.
+    require(not any(marker in reply.lower() for marker in markers), "Private marker in model reply")
+
+
 def run(stack, root, selected):
     # Import only after isolating the data directory. Never use a live mandate or sender.
     from src import broker, collector, config, sandbox
@@ -126,8 +133,7 @@ def run(stack, root, selected):
         card = validate_and_build_card(bundle, fit, result["text"], {
             "provider": result["provider"], "tools": result["tools"], "fallback_used": result["fallback_used"]
         }, strategy_id="demo-private", alpha_metrics=metrics)
-        require(not card["rejected_by_validator"] and card["verdict"] == ("REVIEW", "REJECT")[i],
-                "Unexpected verdict or citation")
+        verify_decision(card, result["text"], markers, ("REVIEW", "REJECT")[i])
         require(deliver_card(card, mandate.notifications)["reason"] == "disabled", "Delivery enabled")
         checks.append(dict(size=size, verdict=card["verdict"], net_usdc=fit["net_usdc"],
                            model_saw_current_marker_only=True, **card["runtime"]))
