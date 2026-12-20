@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from src import agent, agent_worker, cli, config, decision_checks, research_tools, sandbox, validator
+from src.resources import ResourceLimitError
 
 
 class AgentTests(unittest.TestCase):
@@ -132,6 +133,16 @@ class AgentTests(unittest.TestCase):
             with patch.object(agent, "run_turn", return_value={**turn, **bad}), \
                     patch.object(cli.uuid, "uuid4", return_value="x"), self.assertRaises(RuntimeError):
                 cli._scan_turn("b", Mock(request_log=[]), spec, "prompt", None)
+
+    def test_resource_stop_takes_priority_over_a_broker_failure(self):
+        broker = Mock(request_log=[])
+        broker.manager.check_resources.side_effect = [None, ResourceLimitError("Temperature limit")]
+        with patch.object(agent, "run_turn", side_effect=OSError("HTTP 503")):
+            with self.assertRaisesRegex(ResourceLimitError, "Temperature limit"):
+                cli._scan_turn("b", broker, {}, "prompt", None)
+            broker.manager.check_resources.side_effect = None
+            with self.assertRaisesRegex(OSError, "HTTP 503"):
+                cli._scan_turn("b", broker, {}, "prompt", None)
 
     def test_one_turn_per_scan(self):
         profile = config.UserProfile(active_chat_model="inkling-2-mini")

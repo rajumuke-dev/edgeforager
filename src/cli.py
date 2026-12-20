@@ -363,9 +363,12 @@ def _scan_turn(sb: str, broker: LocalModelBroker, spec: dict, prompt: str,
     start = len(broker.request_log)
     started = time.monotonic()
     broker.manager.check_resources()
-    turn = agent.run_turn(sb, broker, prompt, session, role="analyst",
-                          observe=observe if probes is not None else None)
-    broker.manager.check_resources()
+    try:
+        turn = agent.run_turn(sb, broker, prompt, session, role="analyst",
+                              observe=observe if probes is not None else None)
+    finally:
+        # A resource stop unloads the model and can surface as a secondary HTTP 503.
+        broker.manager.check_resources()
     if probes is not None:
         probes["analyst"]["seconds"] = round(time.monotonic() - started, 2)
     if isinstance(broker.manager, BedrockManager):
