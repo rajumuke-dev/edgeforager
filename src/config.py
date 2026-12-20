@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
+
+from .model_http import local_origin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGEFORAGER_ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +79,7 @@ def load_model_catalog() -> dict[str, Any]:
                         for k in ("alias", "display_name", "base_url"))
                     or type(spec.get("context_window")) is not int or spec["context_window"] <= 0):
                 raise ValueError("Check alias, display_name, base_url and context_window in models.local.json")
+            spec["base_url"] = local_origin(spec["base_url"])
             catalog["models"][name] = spec
     return catalog
 
@@ -95,6 +100,30 @@ def llama_server_path() -> Path:
     return configured if configured.is_file() else Path(shutil.which("llama-server") or configured)
 
 
+def gguf_parts(model: Path) -> Iterator[Path]:
+    """Enumerate the files llama.cpp loads from the configured first shard."""
+    shards = re.fullmatch(r"(.+)-00001-of-([0-9]{5})\.gguf", model.name)
+    if not shards:
+        yield model
+        return
+    count = int(shards[2])
+    if not count:
+        raise ValueError(f"Invalid GGUF shard count in {model.name}")
+    for i in range(1, count + 1):
+        yield model.with_name(f"{shards[1]}-{i:05d}-of-{count:05d}.gguf")
+
+
+def _weights_present(backend: str, path: Path | None) -> bool:
+    if path is None:
+        return False
+    if backend == "transformers-decision":
+        return path.is_dir()
+    try:
+        return all(part.is_file() and part.stat().st_size > 0 for part in gguf_parts(path))
+    except OSError:
+        return False
+
+
 def list_models(role: str | None = None) -> list[dict[str, Any]]:
     """List registered models and whether their weights exist on disk."""
     catalog = load_model_catalog()
@@ -110,7 +139,7 @@ def list_models(role: str | None = None) -> list[dict[str, Any]]:
             "display_name": spec["display_name"],
             "alias": spec["alias"],
             "model_path": str(weight_path) if weight_path else None,
-            "installed": bool(weight_path and weight_path.exists()),
+            "installed": _weights_present(spec["backend"], weight_path),
             "notes": spec.get("notes", ""),
         })
     return out
@@ -125,8 +154,9 @@ def get_model_spec(model_id: str) -> dict[str, Any]:
     spec["id"] = model_id
     if spec["backend"] in ("external-openai", "bedrock"):
         return dict(spec, resolved_path=None, installed=False)
-    spec["resolved_path"] = str(expand_path(spec["model_path"]))
-    spec["installed"] = expand_path(spec["model_path"]).exists()
+    weight_path = expand_path(spec["model_path"])
+    spec["resolved_path"] = str(weight_path)
+    spec["installed"] = _weights_present(spec["backend"], weight_path)
     spec["llama_server_bin"] = str(expand_path(catalog["llama_server_bin"]))
     return spec
 

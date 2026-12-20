@@ -22,6 +22,15 @@ def validate_region(region: str | None) -> str:
     return region
 
 
+def stream_lines(response):
+    """Yield Bedrock SSE lines up to the completion marker. Early EOF is a failed request."""
+    for line in response:
+        if line.startswith(b"data:") and line[5:].strip() == b"[DONE]":
+            return
+        yield line
+    raise BedrockError("Bedrock stream ended before completion.")
+
+
 class BedrockChat:
     def __init__(self, region: str, alias: str):
         self.region = validate_region(region)
@@ -61,12 +70,10 @@ class BedrockChat:
         name = arguments = ""
         try:
             with self.open(json.dumps(payload).encode()) as response:
-                for line in response:
+                for line in stream_lines(response):
                     if not line.startswith(b"data:"):
                         continue
                     data = line[5:].strip()
-                    if data == b"[DONE]":
-                        break
                     for choice in json.loads(data)["choices"]:
                         for call in choice["delta"].get("tool_calls") or []:
                             function = call.get("function", {})
@@ -74,6 +81,8 @@ class BedrockChat:
                             arguments += function.get("arguments") or ""
             if name == "check" and json.loads(arguments) == {"value": 42}:
                 return
+        except BedrockError:
+            raise
         except urllib.error.HTTPError as exc:
             exc.close()
             raise BedrockError(f"Bedrock HTTP {exc.code}. Check region, model availability and IAM access.") from None
