@@ -12,6 +12,7 @@
     <script defer src="/mo.js"></script>
     <script defer src="/timeline.js"></script>
     <script defer src="/reports.js"></script>
+    <script defer src="/validation.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -23,7 +24,8 @@
         /></a>
         <nav>
           <button data-view="findings" class="on">Findings <span id="count"></span></button
-          ><button data-view="reports">Reports</button><button data-view="collection">Collection</button
+          ><button data-view="validation">Validation</button><button data-view="reports">Reports</button
+          ><button data-view="collection">Collection</button
           ><button data-view="private">Private instructions</button
           ><button data-view="system">Activity</button>
         </nav>
@@ -83,6 +85,146 @@
             <span id="markets"></span>
           </div>
           <div id="cards"></div>
+        </section>
+        <section id="validation" hidden>
+          <div class="line">
+            <h2>Validate an idea</h2>
+            <span class="tag">OpenShell C · Private</span>
+          </div>
+          <p>
+            Test whether a Base WETH/USDC spread survives on the same route and size. No new market requests
+            or orders.
+          </p>
+          <form id="validation-form">
+            <article>
+              <div class="line">
+                <label for="v-question">Ask the local validator</label>
+                <button type="button" id="v-example">Load recorded example</button>
+              </div>
+              <input
+                type="search"
+                id="v-question"
+                maxlength="2048"
+                autocomplete="off"
+                placeholder="Do positive 0.07 WETH gaps still cover costs after 60 seconds?"
+                required
+              />
+              <div hidden id="v-proposal">
+                <label>Exact hypothesis from research</label>
+                <pre id="v-rule"></pre>
+                <button type="button" id="v-clear">Use a question instead</button>
+              </div>
+              <div class="v-fields">
+                <label
+                  >Holdout start · UTC<input type="datetime-local" step="1" id="v-from" required
+                /></label>
+                <label
+                  >Exclusive end · UTC (blank for now)<input type="datetime-local" step="1" id="v-end"
+                /></label>
+              </div>
+              <details id="v-mandate">
+                <summary>Validation mandate</summary>
+                <p>
+                  Changes apply to this test. Save to use them for future studies and live Base reviews too.
+                </p>
+                <div class="v-fields">
+                  <label
+                    >Minimum horizon · seconds<input
+                      name="min_seconds"
+                      type="number"
+                      min="1"
+                      max="1209600"
+                      required
+                  /></label>
+                  <label
+                    >Maximum horizon · seconds<input
+                      name="max_seconds"
+                      type="number"
+                      min="1"
+                      max="1209600"
+                      required
+                  /></label>
+                  <label
+                    >Venue<select name="venue">
+                      <option value="base-dex">Base DEX</option>
+                      <option value="hyperliquid">Hyperliquid · unavailable</option>
+                      <option value="polymarket">Polymarket · unavailable</option>
+                    </select></label
+                  >
+                  <label
+                    >Minimum quoted size · WETH<select name="min_depth_weth">
+                      <option>0.07</option>
+                      <option>0.7</option>
+                    </select></label
+                  >
+                  <label
+                    >Minimum daily volume · USD<input
+                      name="min_daily_volume_usd"
+                      type="number"
+                      min="0"
+                      required
+                  /></label>
+                  <label
+                    >Payoff target<select name="payoff">
+                      <option value="balanced">At least 50% hits</option>
+                      <option value="high_hit">At least 65% hits</option>
+                      <option value="asymmetric">Average win ≥ 5× average loss</option>
+                    </select></label
+                  >
+                  <label
+                    >Minimum outcomes<input name="min_samples" type="number" min="2" max="10000" required
+                  /></label>
+                  <label
+                    >Baseline · days<select name="baseline_days">
+                      <option>30</option>
+                      <option>90</option>
+                    </select></label
+                  >
+                  <label
+                    >Required cost multiple<input
+                      name="cost_multiple"
+                      type="number"
+                      min="2"
+                      max="3"
+                      step="any"
+                      required
+                  /></label>
+                  <label
+                    >Extra slippage · bps<input
+                      name="slippage_bps"
+                      type="number"
+                      min="0"
+                      max="10000"
+                      step="any"
+                      required
+                  /></label>
+                  <label
+                    >Invalid at or below · net bps<input
+                      name="invalidate_bps"
+                      type="number"
+                      min="0"
+                      max="10000"
+                      step="any"
+                      required
+                  /></label>
+                </div>
+                <p>
+                  Only Base pool quotes are available. A daily volume requirement or a different venue blocks
+                  qualification.
+                </p>
+                <button type="button" id="v-save">Save mandate</button>
+              </details>
+              <div class="line">
+                <button class="primary" id="v-submit" disabled>Run validation</button>
+                <small id="v-state" role="status"></small>
+              </div>
+            </article>
+          </form>
+          <div class="line">
+            <h3>Validation history</h3>
+            <select id="v-history" aria-label="Saved validation"></select>
+          </div>
+          <div id="v-result" aria-live="polite"></div>
         </section>
         <section id="collection" hidden>
           <div class="line">

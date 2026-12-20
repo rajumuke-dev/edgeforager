@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="552" viewBox="0 0 840 552" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="734" viewBox="0 0 840 734" role="img" aria-labelledby="title desc">
   <title id="title">EdgeForager live Base scan</title>
-  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. An OpenClaw lead runs inside OpenShell B. It chooses its tools, can ask local helpers and validates its findings. The host serves local inference. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
+  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. An OpenClaw lead runs inside OpenShell B. It proposes a finding. A separate OpenShell C checks the proposal and evaluates eligible Base ideas on held-out quotes. The host serves local inference. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
   <style>
     text { font-family: "Liberation Sans", Arial, sans-serif; fill: #132e46 }
     .label { font-size: 15px; font-weight: 700; letter-spacing: 1.25px }
@@ -17,14 +17,14 @@
     .arrow { fill: none; stroke: #42647c; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
     .icon { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
   </style>
-  <rect width="840" height="552" rx="18" fill="#f4f7fa"/>
+  <rect width="840" height="734" rx="18" fill="#f4f7fa"/>
   <!-- The left column is the scan. The right column shows each interaction. -->
   <g class="arrow">
-    <path d="M216 164v39m-7-8 7 8 7-8M216 346v39m-7-8 7 8 7-8"/>
+    <path d="M216 164v39m-7-8 7 8 7-8M216 346v39m-7-8 7 8 7-8M216 528v39m-7-8 7 8 7-8M476 458h-63m8-7-8 7 8 7"/>
     <path d="M476 94h-63m8-7-8 7 8 7"/>
     <path d="M413 259h63m-8-7 8 7-8 7M476 293h-63m8-7-8 7 8 7"/>
-    <path d="M413 458h63" stroke-dasharray="6 7"/>
-    <path d="m468 451 8 7-8 7"/>
+    <path d="M413 640h63" stroke-dasharray="6 7"/>
+    <path d="m468 633 8 7-8 7"/>
   </g>
   <g transform="translate(24 24)">
     <rect class="sandbox" width="382" height="140" rx="13"/>
@@ -50,7 +50,7 @@
     </g>
     <text x="56" y="33" class="label teal">02   /   OPENSHELL B</text>
     <text x="22" y="68" class="name">OpenClaw lead agent</text>
-    <text x="22" y="98" class="detail">Investigate and validate findings.</text>
+    <text x="22" y="98" class="detail">Investigate and propose a finding.</text>
     <text x="22" y="122" class="detail">Ask local helpers as needed.</text>
   </g>
   <g transform="translate(484 206)">
@@ -61,13 +61,27 @@
     <text x="22" y="122" class="detail light">through a local broker.</text>
   </g>
   <g transform="translate(24 388)">
+    <rect class="sandbox" width="382" height="140" rx="13"/>
+    <text x="22" y="32" class="label teal">03   /   OPENSHELL C</text>
+    <text x="22" y="68" class="name">Independent validation</text>
+    <text x="22" y="98" class="detail">Check the draft in a clean worker.</text>
+    <text x="22" y="122" class="detail">Replay eligible Base hypotheses.</text>
+  </g>
+  <g transform="translate(484 388)">
+    <rect class="host" width="332" height="140" rx="13"/>
+    <text x="22" y="32" class="label mint">TRUSTED HOST</text>
+    <text x="22" y="68" class="name white">Frozen test</text>
+    <text x="22" y="98" class="detail light">Apply the private mandate.</text>
+    <text x="22" y="122" class="detail light">Supply held-out observations.</text>
+  </g>
+  <g transform="translate(24 570)">
     <rect class="host" width="382" height="140" rx="13"/>
     <text x="22" y="32" class="label mint">LOCAL OUTPUT</text>
     <text x="22" y="68" class="name white">Research card</text>
     <text x="22" y="98" class="detail light">The host enforces hard limits and</text>
     <text x="22" y="122" class="detail light">saves the card to your dashboard.</text>
   </g>
-  <g transform="translate(484 388)">
+  <g transform="translate(484 570)">
     <rect class="outside" width="332" height="140" rx="13"/>
     <g class="icon" stroke="#305779" transform="translate(33 28)">
       <path d="M-8-9H8Q11-9 11-6V5Q11 8 8 8H-2L-8 12V8Q-11 8-11 5V-6Q-11-9-8-9Z"/><path d="M-5-3H5M-5 2h6"/>

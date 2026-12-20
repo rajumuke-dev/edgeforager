@@ -15,7 +15,7 @@ Meet [Mo](docs/mascot.md), your market scout. Choose the public data Mo should g
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Chat alerts are off by default.
 
-[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
+[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
 
 [![EdgeForager local dashboard with tabs for findings, public collection, private instructions and activity](docs/dashboard.png)](docs/dashboard.png)
 
@@ -42,6 +42,14 @@ Under `strategy`, expect **one signal**, one observed follow-up and zero positiv
 | One minute later | −0.1208 USDC |
 
 See the [recorded study](docs/base-calibration.md#a-real-example) for assumptions and limitations. These are simulated quotes. No trade took place.
+
+## Validate an idea
+
+Use **Validation** to ask the local test designer a question or select **Validate this hypothesis** in a study report. OpenShell C measures the proposed rule against a separate period. Set your horizon, venue, minimum quoted size, payoff target and friction assumptions under **Validation mandate**. A saved mandate also applies to future live Base reviews.
+
+The historical verifier currently measures Base WETH/USDC quote persistence. For the [recorded four-week sample](docs/validation.md#what-the-recorded-data-showed), nine of 14 positive small quotes passed the dislocation filter. None of those nine stayed positive for one minute. The default ten-outcome minimum kept the result at **insufficient evidence**.
+
+[Validation guide and CLI](docs/validation.md) · [Before and after](docs/validation.md#before-and-after)
 
 ## Choose what to collect
 
@@ -104,9 +112,9 @@ Reports are private. Study tool arguments and results can contain research text.
 
 ## Architecture
 
-[![Public data moves from OpenShell A through the host to the analyst in OpenShell B. The host checks and saves results and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
+[![OpenShell A collects quotes, B proposes findings and C checks them. The host recomputes the results and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
 
-The Rust CLI runs the collector, dashboard, model relay, calculations, validation and historical replay. OpenClaw runs inside a fresh OpenShell B sandbox for each scan. It can investigate the staged evidence and ask local helpers. The host checks the result against its own calculations before saving a card or sending an alert.
+The Rust CLI runs the collector, dashboard, model relay, calculations, validation and historical replay. OpenClaw runs inside a fresh OpenShell B sandbox for each scan. It can investigate the staged evidence and ask local helpers. A separate OpenShell C checks the draft. The host independently recomputes the checks before saving a card or sending an alert.
 
 For a dedicated live crypto scan, OpenShell A requests **both 0.07 and 0.70 WETH**. The host chooses the relevant size privately and requests both sizes again after the decision, at least a minute from the first observation, within a five-minute window for every verdict. It checks the same route and size before a Base alert. Combined market scans use general ranking. Choose `crypto` alone for dedicated Base checks.
 

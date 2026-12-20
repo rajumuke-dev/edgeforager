@@ -488,6 +488,8 @@ const reports = (() => {
         add(gates, "span", yes(passed, "✓ ", "✕ ") + label, passed ? "pass" : "fail");
       }
     }
+    if (c.validator_sandbox) add(verdict, "p", "Independent check · OpenShell C · " + c.validator_sandbox);
+    if (c.validation) disclosure(verdict, "Base validation · " + c.validation.report.status, c.validation);
     const checks = add(verdict, "div", null, "checks");
     for (const [key, value] of [
       ["Portfolio", !e?.review_checks && yes(n.fits_portfolio, "Passed", "Failed")],
@@ -699,8 +701,24 @@ const reports = (() => {
     const tests = r.contributions.filter((n) => n.discovery);
     if (tests.length) {
       add(detail, "h4", "Replay results", "report-heading");
-      for (const note of tests)
+      for (const [i, note] of tests.entries()) {
         replay(detail, note.discovery, "Discovery · Round " + note.round + " · Researcher " + note.worker);
+        if (r.validation?.reports[i])
+          disclosure(
+            detail,
+            "Independent validation · " + r.validation.reports[i].status,
+            r.validation.reports[i],
+          );
+        if (note.discovery.idea) {
+          const button = add(detail, "button", "Validate this hypothesis →");
+          button.onclick = () =>
+            validation.idea(
+              note.discovery.idea,
+              r.holdout_from || r.exclusive_end,
+              r.holdout_from ? r.exclusive_end : null,
+            );
+        }
+      }
       for (const [i, test] of (r.holdout || []).entries())
         replay(
           detail,

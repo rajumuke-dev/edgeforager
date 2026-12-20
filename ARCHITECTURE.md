@@ -1,6 +1,8 @@
 # EdgeForager architecture
 
-EdgeForager runs the same Rust binary in three places. On the trusted host it manages the workflow. Inside OpenShell A it collects a public snapshot. Inside OpenShell B it runs OpenClaw and checks the analyst's answer. Only the host can start the next collection.
+The trusted Rust host coordinates three independent OpenShell roles. A collects public observations. B runs the OpenClaw researcher. C checks the resulting proposal in a fresh sandbox. All handoffs go through the host, which alone can start the next collection.
+
+[Before and after](docs/validation.md#before-and-after) · [Worked examples](docs/validation.md#what-the-recorded-data-showed)
 
 [![Public collection, private analysis and optional delivery on the local inference path](docs/architecture.svg)](docs/architecture.png)
 
@@ -19,13 +21,23 @@ The [collector](rust/collection.rs) creates a disposable Debian sandbox, checks 
 1. The [host](rust/scan.rs) calculates portfolio fit, scores the evidence and selects earlier settled lessons. It stages the snapshot, private mandate, rules, portfolio, relevant history, order management data and triage output. It excludes notification settings.
 2. The [launcher](rust/analyst/sandbox.rs) creates a fresh OpenShell B and checks for an effective [policy with no outbound destinations](policies/agent.yaml) before uploading private data. The [guest](rust/analyst/guest.rs) starts `openclaw agent --local` with a temporary profile, one provider, no fallback and no host plugins.
 3. The lead chooses among `read`, `write`, `edit`, `exec` and `process`. Inside B, `/sandbox/agent agent-worker tools --help` lists research operations and `/sandbox/agent agent-worker tools --limits` previews review eligibility. Local helpers share the workspace, model and time budget. The scan allows 180 seconds and at most 32 model requests.
-4. The guest checks the final JSON card even if the lead skipped the preview. The [host](rust/decisions.rs) repeats the checks against its own originals. A `REVIEW` requires a matching snapshot ID, integer block, valid verdict, positive modeled edge, recognized conviction tier and portfolio fit. Missing or mismatched guest checks block approval. Free-form commentary remains unverified.
+4. The host takes the draft text and runtime metadata, then requests deletion of B. The preview has no authority over the final decision. Free-form commentary remains unverified.
 
 The workspace is writable. Staged input files start with read-only permissions, but the analyst can run general shell commands. Treat guest output as untrusted. The host checks the reported model, provider, session, fallback and tool use. It requests deletion of B after the turn. Deletion alone cannot establish secure erasure.
 
+## Independent validation in OpenShell C
+
+For a scan, the [host](rust/research/validation.rs) extracts the proposed citation and verdict, drops commentary and supplies the original snapshot ID, block, fit flag, expected edge and conviction tier. A fresh `ef-c-*` sandbox uses the same offline policy as B, its own filesystem and a Rust worker with no model. It checks the citation, integer block, verdict, positive modeled edge, recognized conviction tier and portfolio fit. Every scan requires this step. The [host](rust/decisions.rs) repeats the checks against the originals. A failed launch, disagreement or missing answer cannot approve a review.
+
+A qualifying live Base recommendation additionally requires the [historical gate](docs/validation.md#what-passes). A study with a reserved period closes B and freezes its rules before the host supplies quotes to C. Only the independent replay receives the held-out inputs inside OpenShell. The host recomputes the answer from the same evidence. The original discovery and exploratory replay summaries remain available for comparison.
+
+The Validation tab also accepts direct questions. A separate disposable C sandbox runs a local OpenClaw test designer with only the read tool, the question, supported market parameters and private validation constraints. This session cannot see holdout data, B's workspace, portfolio, raw researcher notes or notification settings. It returns a bounded rule and objection. The host freezes the rule, window and mandate before loading the evaluation evidence into a clean C worker. A saved structured proposal skips the designer entirely. No agent-supplied program runs on the host.
+
+The [validation ledger](rust/research/validation/runs.rs) stores private results and calculates forward checkpoints from retained observations. Historical replays and forward reports are research records. They cannot dispatch messages. See [storage and follow-up](docs/validation.md#storage-and-follow-up).
+
 ## Where prompts go
 
-The agent calls a loopback adapter inside B. The adapter passes bounded text chat requests over the standard input and output of `openshell sandbox exec`. The [host transport](rust/analyst/model.rs) pins the model and destination, supplies credentials and checks response completion. It records request metadata separately from prompts.
+Each agent calls a loopback adapter inside its sandbox. The adapter passes bounded text chat requests over the standard input and output of `openshell sandbox exec`. The [host transport](rust/analyst/model.rs) pins the model and destination, supplies credentials and checks response completion. It records request metadata separately from prompts.
 
 - **Local inference** uses a managed `llama-server` on an ephemeral loopback port or a [trusted operator endpoint](docs/private-model.md). A watcher reuses the model across cycles. The resource guard monitors memory and temperature and can stop the managed child.
 - **Amazon Bedrock** requires a Bedrock model and `--bedrock-region` on each run or watcher. AWS CLI v2 resolves credentials on the host. Rust signs HTTPS requests to the regional Bedrock Runtime endpoint. **Prompts and tool results can include private portfolio data, history and instructions. AWS charges can apply.**

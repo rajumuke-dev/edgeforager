@@ -143,16 +143,13 @@ fn relay(server: Server) -> Result<()> {
 fn staged(name: &str) -> Result<V> {
     crate::read_json(Path::new(INPUTS).join(format!("{name}.json")))
 }
-fn checks(draft: Option<&str>) -> Result<V> {
+fn limits() -> Result<V> {
     let (bundle, fit, alpha) = (
         staged("snapshot")?,
         staged("portfolio_fit")?,
         staged("alpha_metrics")?,
     );
-    Ok(match draft {
-        Some(text) => crate::decisions::check(&bundle, &fit, text, &alpha),
-        None => crate::decisions::limits(&bundle, &fit, &alpha),
-    })
+    Ok(crate::decisions::limits(&bundle, &fit, &alpha))
 }
 
 fn run() -> Result<()> {
@@ -178,8 +175,11 @@ fn run() -> Result<()> {
     let cfg = cfg.take();
     let timeout = job["timeout"].as_u64().context("Missing timeout")?;
     let role = job["role"].as_str().context("Unknown agent role")?;
-    ensure!(matches!(role, "analyst" | "research"), "Unexpected role");
-    if local {
+    ensure!(
+        matches!(role, "analyst" | "research" | "validator"),
+        "Unexpected role"
+    );
+    if local && role != "validator" {
         fs::write(
             HELPER_FILE,
             serde_json::to_vec(&json!({"config":cfg,"deadline":crate::now()+timeout as i64}))?,
@@ -196,10 +196,7 @@ fn run() -> Result<()> {
         timeout,
     );
     let _ = fs::remove_file(HELPER_FILE);
-    let mut raw = output?;
-    if role == "analyst" {
-        raw["decisionChecks"] = checks(Some(&draft(&raw)))?;
-    }
+    let raw = output?;
     send_frame(
         &mut std::io::stdout().lock(),
         "result",
@@ -248,7 +245,7 @@ fn tools(args: &[String]) -> Result<()> {
             "read_status" => snap["status_feed"].clone(),
             "read_social" => snap["social_feed"].clone(),
             "triage" => staged("triage")?,
-            "--limits" => checks(None)?,
+            "--limits" => limits()?,
             "--help" => json!([
                 "market_overview",
                 "edge_score",
@@ -281,6 +278,10 @@ pub fn worker(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         None => run(),
         Some("ask") if args.len() == 2 => helper(&args[1]),
+        Some("validate") => {
+            println!("{}", crate::research::validation::worker(&staged("job")?)?);
+            Ok(())
+        }
         Some("tools") => tools(&args[1..]),
         Some("process") => {
             let pids: Vec<_> = fs::read_dir("/proc")?

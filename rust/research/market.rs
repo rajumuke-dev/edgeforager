@@ -144,7 +144,7 @@ impl Quote {
         let (buy, _, net) = self.amounts(route, index);
         usd(net) / usd(buy) * 10_000.
     }
-    fn leg(&self, (a, z): (usize, usize), index: usize) -> V {
+    pub(super) fn leg(&self, (a, z): (usize, usize), index: usize) -> V {
         let (buy, sell, net) = self.amounts((a, z), index);
         json!({
             "size_weth":([0.07,0.70][index]),"buy_pool":POOLS[a],"sell_pool":POOLS[z],

@@ -121,6 +121,7 @@ pub fn examine(
     let mut turn = manager.analyze(&input, live_decision, probe)?;
     turn["trace"]["scored_utc"] = json!(scored.to_rfc3339());
     turn["trace"]["returned_utc"] = turn["returned_utc"].take();
+    research::validation::check_scan(&input, &mut turn)?;
     let card = decisions::validate(&input, &turn, strategy)?;
     Ok(json!({"card":card,"probes":turn["probes"],"rules":rules}))
 }
@@ -190,6 +191,8 @@ fn cycle(
     let card = &result["card"];
     ensure!(!crate::stopping(), "Scan cancelled before delivery");
     let delivery = decisions::deliver(card, later.as_ref(), &settled, &current, &result["rules"])?;
+    // Checkpoints can involve several replays, outside the alert deadline.
+    research::validation::after_collection(&b);
     let id = card["card_id"].as_str().context("Missing card ID")?;
     // Delivery has already happened. A report write failure must not make
     // this cycle look like a failed scan that should be retried.

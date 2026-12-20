@@ -1,5 +1,5 @@
-//! Host-side validation and outcome tracking. The same decision check is
-//! compiled into the isolated analyst's tools and repeated by the host.
+//! Host validation and outcome tracking. The isolated C worker checks citations
+//! and eligibility independently of the research workspace.
 mod alerts;
 mod channels;
 mod memory;
@@ -136,6 +136,12 @@ fn parse(text: &str) -> Value {
         .unwrap_or_default()
 }
 
+pub(crate) fn citation(text: &str) -> String {
+    let parsed = parse(text);
+    json!({"snapshot_id":parsed["snapshot_id"],"block":parsed["block"],"verdict":parsed["verdict"]})
+        .to_string()
+}
+
 fn review_checks(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Value {
     json!({
         "snapshot":!strval(&p["snapshot_id"]).is_empty() && p["snapshot_id"]==bundle["snapshot_id"],
@@ -247,6 +253,25 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
             result["verdict"] = json!("REJECT");
         }
     }
+    let historical = bundle["source_mode"] == LIVE
+        && bundle["asset_class"] == "crypto"
+        && input["verification"] != true;
+    if historical
+        && result["verdict"] == "REVIEW"
+        && turn["validation"]["report"]["status"] != "PASS"
+    {
+        let status = turn["validation"]["report"]["status"]
+            .as_str()
+            .unwrap_or("MISSING");
+        result["flags"].as_array_mut().unwrap().push(json!(format!(
+            "Independent Base replay did not pass ({status})."
+        )));
+        result["verdict"] = json!(if status == "INSUFFICIENT_EVIDENCE" {
+            "INSUFFICIENT_EVIDENCE"
+        } else {
+            "REJECT"
+        });
+    }
     let comment = |field: &str, fallback: &str| {
         parsed[field]
             .as_str()
@@ -264,7 +289,7 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
     "source_mode":bundle["source_mode"],"first_seen_utc":bundle["first_seen_utc"],
     "verdict":result["verdict"],"model_verdict":result["model_verdict"],
     "rejected_by_validator":!rows(&result["flags"]).is_empty(),"validator_flags":result["flags"],
-    "sandbox_checks_matched":matched,"alpha_metrics":metrics,"authoritative_numbers":authoritative(bundle,fit),
+    "sandbox_checks_matched":matched,"validator_sandbox":turn["validator_sandbox"],"validation":turn["validation"],"alpha_metrics":metrics,"authoritative_numbers":authoritative(bundle,fit),
     "analyst_summary":comment("summary",&text.chars().take(500).collect::<String>()),
     "strongest_objection":comment("strongest_objection","Not provided by model."),
     "next_check":comment("next_check","Re-check on subsequent settled snapshot."),"runtime":turn["runtime"]}))
@@ -323,6 +348,33 @@ fn round2(n: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_base_requires_independent_replay_even_when_model_and_limits_agree() {
+        let b = json!({"asset_class":"crypto","block":123,"snapshot_id":"test","source_mode":LIVE});
+        let fit = json!({"fits_portfolio":true});
+        let a = json!({"expected_edge_bps":20,"conviction_tier":"HIGH"});
+        let text=json!({"block":123,"snapshot_id":"test","verdict":"REVIEW","summary":"private","validation":{"report":{"status":"PASS"}}}).to_string();
+        assert!(!citation(&text).contains("private"));
+        assert!(!citation(&text).contains("PASS"));
+        let input = json!({"bundle":b,"fit":fit,"alpha_metrics":a});
+        let mut turn = json!({"text":text,"decision_checks":check(&b,&fit,&text,&a)});
+        assert_eq!(
+            build_card(&input, &turn, "watch").unwrap()["verdict"],
+            "REJECT"
+        );
+        for (status, expected) in [
+            ("PASS", "REVIEW"),
+            ("INSUFFICIENT_EVIDENCE", "INSUFFICIENT_EVIDENCE"),
+            ("FAIL", "REJECT"),
+            ("OUTSIDE_MANDATE", "REJECT"),
+        ] {
+            turn["validation"]["report"]["status"] = json!(status);
+            assert_eq!(
+                build_card(&input, &turn, "watch").unwrap()["verdict"],
+                expected
+            );
+        }
+    }
     #[test]
     fn citations_and_independent_checks() {
         let b = json!({"block":123,"snapshot_id":"test"});

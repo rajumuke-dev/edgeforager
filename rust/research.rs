@@ -3,6 +3,7 @@
 mod market;
 mod replay;
 mod study;
+pub(crate) mod validation;
 
 pub use market::{alpha, fit, snapshot};
 pub use replay::{BacktestArgs, backtest};

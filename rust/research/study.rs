@@ -257,7 +257,9 @@ fn execute(
     let digest = hex::encode(Sha256::digest(fs::read(frozen)?));
     let frozen_utc = Utc::now().to_rfc3339();
     let mut later = vec![];
+    let mut validation = V::Null;
     if cutoff < end && !rules.is_empty() {
+        validation = super::validation::holdout(&rules, cutoff, end)?;
         let data = History::load(cutoff, end)?;
         for rule in rules {
             let mut test = data.test(&rule)?;
@@ -268,7 +270,7 @@ fn execute(
     let report = json!({"frozen_utc":frozen_utc,"completed_utc":Utc::now().to_rfc3339(),"question":args.question,"discovery":manifest,"contributions":notes,"runtime":{"model":model,"provider":"edgeforager-local",
         "sessions":notes.len(),"resources":resources},"frozen_sha256":digest,
         "tests_requested":notes.iter().filter(|n|n.get("discovery").is_some()).count(),
-        "holdout":later,"holdout_from":args.window.holdout_from,"exclusive_end":end,
+        "validation":validation,"holdout":later,"holdout_from":args.window.holdout_from,"exclusive_end":end,
         "exploratory":true,"sent":false,"learned":false,"automated":trigger.is_some(),"trigger_block":trigger.as_ref().map(|t|t.block),"trigger_card_id":trigger.map(|t|t.card_id)});
     ensure!(!crate::stopping(), "Study cancelled");
     save_json(dir.join("report.json"), &report)?;

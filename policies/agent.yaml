@@ -1,6 +1,6 @@
 version: 1
-# OpenShell B runs the whole analyst. Model requests travel over sandbox exec
-# stdio to a host-controlled broker. B needs no outbound network destinations.
+# OpenShell B and C use separate sandboxes. Model requests travel over sandbox exec
+# stdio to a host-controlled broker. Neither needs any outbound network destinations.
 filesystem_policy:
   include_workdir: true
   read_only: [/app, /bin, /usr, /lib, /proc, /dev/urandom, /etc, /var/log]
