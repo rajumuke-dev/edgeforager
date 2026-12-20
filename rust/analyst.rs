@@ -13,6 +13,7 @@ use model::Model;
 pub use model::{model_reserve_bytes, models, probe, validate_route};
 pub use resources::resources;
 use sandbox::Sandbox;
+pub(crate) use sandbox::StudyWindowEnded;
 use serde_json::{Value as V, json};
 use std::{
     env, fs,
@@ -155,7 +156,7 @@ impl Study {
 {"idea":{"name":"Small gaps","size_weth":0.07,"min_net_bps":0.5,"news_terms":[],"lookback_seconds":3600,"horizon_seconds":60},"objection":"Latency may consume the gap.","probability":null}"#;
         sb.turn(&self.0, prompt, "validator", 180, false)
     }
-    pub fn turn(&self, dir: &Path, prompt: &str, timeout: u64) -> Result<V> {
+    pub fn turn(&self, dir: &Path, prompt: &str, timeout: u64, automatic: bool) -> Result<V> {
         let start = Instant::now();
         self.0.check()?;
         ensure!(timeout > 0, "No research time remaining");
@@ -185,13 +186,12 @@ impl Study {
             elapsed < timeout,
             "Study setup exceeded the remaining research time"
         );
-        let raw = sb.turn(
-            &self.0,
-            &format!("{prompt}\n{HELPER}"),
-            "research",
-            timeout - elapsed,
-            false,
-        )?;
+        let prompt = if automatic {
+            prompt.to_owned()
+        } else {
+            format!("{prompt}\n{HELPER}")
+        };
+        let raw = sb.turn(&self.0, &prompt, "research", timeout - elapsed, false)?;
         let text = raw["text"].as_str().context("Missing research result")?;
         ensure!(!text.trim().is_empty(), "Empty research result");
         Ok(
