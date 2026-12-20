@@ -1,134 +1,199 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1160" viewBox="0 0 1040 1160" role="img" aria-labelledby="title desc">
-  <title id="title">EdgeForager data flow from market feeds to a research card</title>
-  <desc id="desc">Public prices, odds and news enter the collector in OpenShell A. The host combines a timestamped snapshot with private instructions for the research agent in B. A separate worker in C checks the cited evidence and tests eligible Base ideas on reserved quotes. The host verifies the result and saves a research card in Findings on the local dashboard.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1120" height="1000" viewBox="0 0 1120 1000" role="img" aria-labelledby="title desc">
+  <title id="title">How EdgeForager uses OpenClaw and NVIDIA OpenShell</title>
+  <desc id="desc">OpenClaw runs the agents. OpenShell keeps the three workspaces separate. A collects prices and news from data feeds. In B an OpenClaw agent looks for a price difference. In C OpenClaw can design a test for a typed question. A separate program checks the numbers against your rules. EdgeForager verifies the result and saves the scan as a research card on your local dashboard.</desc>
   <defs>
-    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#171836"/><stop offset=".52" stop-color="#0d1024"/><stop offset="1" stop-color="#11132b"/>
-    </linearGradient>
-    <radialGradient id="sky">
-      <stop stop-color="#7560eb" stop-opacity=".26"/><stop offset="1" stop-color="#7560eb" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="1" y2=".25">
-      <stop stop-color="#163539"/><stop offset="1" stop-color="#162039"/>
-    </linearGradient>
     <style>
-      text { font-family: "Liberation Sans", Arial, sans-serif; fill: #f6f6ff }
-      .title { font-size: 41px; font-weight: 700; letter-spacing: -1.25px }
-      .heading { font-size: 29px; font-weight: 700; letter-spacing: -.6px }
-      .label { font-size: 15px; font-weight: 700; letter-spacing: 1.65px }
-      .side { font-size: 22px; font-weight: 700; letter-spacing: -.25px }
-      .body { font-size: 20px; fill: #d3d7e9 }
-      .data { font-size: 19px; font-weight: 700; fill: #85f1d6 }
-      .mint { fill: #85f1d6 }
-      .lilac { fill: #c7b0ff }
-      .num { font-size: 19px; font-weight: 700; fill: #10162a; text-anchor: middle }
-      .icon, .line { stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; fill: none }
-      .icon { stroke: #c7b0ff }
-      .line { stroke: #71dec8 }
-      .rule { stroke: #383e5b; stroke-width: 1.25 }
+      text { font-family: "Liberation Sans", Arial, sans-serif; fill: #202143 }
+      .title { font-size: 43px; font-weight: 700; letter-spacing: -1.4px }
+      .name { font-size: 29px; font-weight: 700; letter-spacing: -.65px }
+      .head { font-size: 25px; font-weight: 700; letter-spacing: -.5px }
+      .copy { font-size: 21px; fill: #454966 }
+      .small { font-size: 18px; fill: #515879 }
+      .key { font-size: 18px; font-weight: 700 }
+      .tag { font-size: 17px; font-weight: 700; letter-spacing: 1.3px }
+      .green { fill: #086451 }
+      .coral { fill: #bd3845 }
+      .white { fill: #fafaff }
+      .muted { fill: #d2d4ed }
+      .center { text-anchor: middle }
+      .drawing { fill: none; stroke: #302d57; stroke-width: 3.3; stroke-linejoin: round; stroke-linecap: round }
+      .wire { fill: none; stroke: #6760b7; stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round }
     </style>
-    <g id="in" class="icon"><path d="M0 0h53m-8-8 8 8-8 8"/><circle r="3" fill="#c7b0ff"/></g>
-    <g id="down" class="line"><path d="M0 0v54m-7-8 7 8 7-8"/></g>
-    <g id="stage"><circle r="22" fill="#85f1d6"/></g>
-    <g id="spark"><path fill="#b9a8ff" d="M0-8Q1-1 7 0 1 1 0 8-1 1-7 0-1-1 0-8Z"/></g>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#ebeaff"/>
+    </linearGradient>
+    <linearGradient id="robot" x2=".4" y2="1">
+      <stop stop-color="#ff9983"/><stop offset="1" stop-color="#ff5867"/>
+    </linearGradient>
+    <g id="shield" class="drawing" stroke-width="3">
+      <path fill="#9fecd3" stroke="#086451" d="M0-28Q11-20 24-19V-2Q23 16 0 29Q-23 16-24-2V-19Q-11-20 0-28Z"/>
+      <path stroke="#086451" d="M-7-3v-4a7 7 0 1 1 14 0v4"/>
+      <rect x="-11" y="-4" width="22" height="16" rx="4" fill="#086451" stroke="#086451"/>
+      <path d="M0 2v4" stroke="#fff"/>
+    </g>
+    <!-- The same coral agent and green shield recur inside the flow. -->
+    <g id="agent" class="drawing">
+      <path d="M-17-24Q-20-40-33-41M17-24Q20-40 33-41"/>
+      <circle cx="-34" cy="-41" r="4" fill="#ff7b70"/><circle cx="34" cy="-41" r="4" fill="#ff7b70"/>
+      <path fill="#ee5869" d="M-24 18l-5 15q9 7 19-4L0 18 10 29q10 11 19 4l-5-15"/>
+      <path fill="url(#robot)" d="M-40 0C-40-23-23-32 0-32S40-23 40 0Q40 28 0 28T-40 0Z"/>
+      <rect x="-29" y="-16" width="58" height="32" rx="16" fill="#282746"/>
+      <path stroke="#fff" stroke-width="6.5" d="M-12-4v8M12-4v8"/>
+      <path stroke="#ffd1be" stroke-width="3" d="M-21-22q7-4 15-4"/>
+      <path fill="#ff796f" d="M-38 13Q-59 16-55-5l8 6 5-10q11 8 4 22ZM38 13Q59 16 55-5l-8 6-5-10q-11 8-4 22Z"/>
+    </g>
+    <g id="star"><path d="M0-12Q2-2 11 0 2 2 0 12-2 2-11 0-2-2 0-12Z" fill="#ffc54a" stroke="#9c6025" stroke-width="1.5"/></g>
+    <g id="input">
+      <path class="wire" d="M0 0v37m-7-8 7 8 7-8"/>
+      <circle r="4.5" fill="#6760b7"/>
+    </g>
+    <g id="bridge">
+      <path class="wire" d="M-29 0h57m-10-10 10 10-10 10"/>
+      <circle cx="-29" r="4.5" fill="#6760b7"/>
+    </g>
+    <g id="room">
+      <rect x="-151" y="7" width="302" height="341" rx="24" fill="#d7dfe8"/>
+      <rect x="-151" width="302" height="341" rx="24" fill="white" stroke="#339f87" stroke-width="2.5"/>
+      <path d="M-150 49V24a23 23 0 0 1 23-23H127a23 23 0 0 1 23 23v25Z" fill="#d9f7ed"/>
+      <use xlink:href="#shield" transform="translate(-77 25) scale(.5)"/>
+      <ellipse cy="193" rx="100" ry="10" fill="#ecebfa"/>
+    </g>
   </defs>
-  <rect width="1040" height="1160" rx="24" fill="url(#night)"/>
-  <ellipse cx="800" cy="101" rx="236" ry="100" fill="url(#sky)"/>
-  <g aria-hidden="true">
-    <use href="#spark" x="955" y="75"/><use href="#spark" x="871" y="111"/>
-    <path d="M801 49h4m121 78h2m-152-25h2m83-44h1m113 47h1" stroke="#9b9ac4" stroke-width="3" stroke-linecap="round"/>
-  </g>
-  <text x="46" y="46" class="label mint">EDGEFORAGER   /   DATA FLOW</text>
-  <text x="44" y="100" class="title">From market feeds to a research card</text>
-  <text x="46" y="141" class="body">The host moves data between three isolated sandboxes and checks what each one returns.</text>
-  <path class="rule" d="M46 170H994"/>
-  <text x="46" y="209" class="label lilac">WHAT GOES IN</text>
-  <text x="423" y="209" class="label mint">HOW THE DATA CHANGES</text>
 
-  <!-- Each row introduces only the data needed at this stage. -->
-  <g transform="translate(46 257)">
-    <g class="icon" transform="translate(13 -5)">
-      <circle r="12"/><ellipse rx="5" ry="12"/><path d="M-12 0h24"/>
-    </g>
-    <text x="39" y="2" class="side">Public feeds</text>
-    <text class="body" y="44">Base DEX quotes</text>
-    <text class="body" y="74">Yahoo Finance prices</text>
-    <text class="body" y="104">Polymarket odds</text>
-    <text class="body" y="134">Fed releases and Hacker News</text>
-    <use href="#in" x="294" y="-6"/>
-  </g>
-  <g transform="translate(423 230)">
-    <rect width="571" height="174" rx="18" fill="#1b2040" stroke="#41476b"/>
-    <use href="#stage" x="40" y="40"/><text x="40" y="47" class="num">01</text>
-    <text x="82" y="34" class="label mint">OPENSHELL A   /   COLLECTOR</text>
-    <text x="81" y="72" class="heading">Collect market data</text>
-    <text x="25" y="113" class="body">The collector fetches the selected feeds. The host</text>
-    <text x="25" y="142" class="body">checks the sources and saves what was visible then.</text>
-  </g>
-  <use href="#down" x="463" y="409"/>
-  <text x="505" y="443" class="data">Timestamped snapshot and feed status</text>
-  <path class="rule" d="M46 435H362"/>
+  <rect width="1120" height="1000" rx="26" fill="#f5f5fe"/>
+  <text x="560" y="63" class="title center">How EdgeForager checks an idea</text>
 
-  <g transform="translate(46 495)">
-    <g class="icon" transform="translate(1 -20)">
-      <rect x="1" y="10" width="22" height="16" rx="3"/><path d="M6 10V7a6 6 0 0 1 12 0v3m-6 6v4"/>
-    </g>
-    <text x="39" y="2" class="side">Private context</text>
-    <text class="body" y="44">Your research question</text>
-    <text class="body" y="74">Holdings and position limits</text>
-    <text class="body" y="104">Costs and portfolio fit</text>
-    <text class="body" y="134">Earlier paper outcomes</text>
-    <use href="#in" x="294" y="-6"/>
+  <!-- Two roles. The pictures below use these same symbols. -->
+  <g transform="translate(39 93)">
+    <rect width="509" height="138" rx="19" fill="#ffebe8"/>
+    <use xlink:href="#agent" transform="translate(73 73) scale(.9)"/>
+    <text x="143" y="46" class="name coral">OpenClaw</text>
+    <text x="143" y="82" class="copy">Runs the AI agents that explore</text>
+    <text x="143" y="110" class="copy">ideas and design tests.</text>
   </g>
-  <g transform="translate(423 468)">
-    <rect width="571" height="174" rx="18" fill="#1b2040" stroke="#41476b"/>
-    <use href="#stage" x="40" y="40"/><text x="40" y="47" class="num">02</text>
-    <text x="82" y="34" class="label mint">OPENSHELL B   /   OPENCLAW RESEARCHER</text>
-    <text x="81" y="72" class="heading">Research a signal</text>
-    <text x="25" y="113" class="body">The researcher weighs the signal against your limits</text>
-    <text x="25" y="142" class="body">and can ask local helpers to challenge the idea.</text>
+  <g transform="translate(572 93)">
+    <rect width="509" height="138" rx="19" fill="#d9f7ed"/>
+    <use xlink:href="#shield" transform="translate(63 69) scale(1.42)"/>
+    <text x="126" y="46" class="name green">NVIDIA OpenShell</text>
+    <text x="126" y="82" class="copy">Keeps each step in a separate</text>
+    <text x="126" y="110" class="copy">workspace and limits its access.</text>
   </g>
-  <use href="#down" x="463" y="647"/>
-  <text x="505" y="681" class="data">Proposed verdict and snapshot citation</text>
-  <path class="rule" d="M46 673H362"/>
 
-  <g transform="translate(46 733)">
-    <g class="icon" transform="translate(1 -19)">
-      <path d="M0 4h14m5 0h5M0 13h5m5 0h14M0 22h12m5 0h7"/>
-      <circle cx="16.5" cy="4" r="2.5"/><circle cx="7.5" cy="13" r="2.5"/><circle cx="14.5" cy="22" r="2.5"/>
-    </g>
-    <text x="39" y="2" class="side">Validation inputs</text>
-    <text class="body" y="44">Original snapshot ID and block</text>
-    <text class="body" y="74">Host calculations</text>
-    <text class="body" y="104">Your validation mandate</text>
-    <text class="body" y="134">Prior quotes for Base reviews</text>
-    <use href="#in" x="294" y="-6"/>
+  <g class="center">
+    <text x="190" y="284" class="head">Data feeds</text>
+    <text x="190" y="317" class="copy">Prices, news and reports</text>
+    <text x="560" y="284" class="head">Your question</text>
+    <text x="560" y="317" class="copy">“Do the prices differ?”</text>
+    <text x="930" y="284" class="head">Your rules</text>
+    <text x="930" y="317" class="copy">“Include fees and other costs.”</text>
+    <use xlink:href="#input" x="190" y="338"/>
+    <use xlink:href="#input" x="560" y="338"/>
+    <use xlink:href="#input" x="930" y="338"/>
   </g>
-  <g transform="translate(423 706)">
-    <rect width="571" height="174" rx="18" fill="#1b2040" stroke="#41476b"/>
-    <use href="#stage" x="40" y="40"/><text x="40" y="47" class="num">03</text>
-    <text x="82" y="34" class="label mint">OPENSHELL C   /   VALIDATION WORKER</text>
-    <text x="81" y="72" class="heading">Validate the proposal</text>
-    <text x="25" y="113" class="body">A separate worker checks the citation and limits.</text>
-    <text x="25" y="142" class="body">For Base reviews, it tests if gaps lasted after costs.</text>
-  </g>
-  <use href="#down" x="463" y="885"/>
-  <text x="505" y="919" class="data">Check results and any replay metrics</text>
 
-  <!-- Final destination for the live scan. -->
-  <g transform="translate(46 944)">
-    <rect width="948" height="174" rx="18" fill="url(#card)" stroke="#4a998e" stroke-width="1.5"/>
-    <g class="line" transform="translate(29 26)">
-      <rect width="29" height="21" rx="3"/><path d="M14.5 21v6m-7 0h14M1 6h27"/>
+  <!-- A collects the data. Only this workspace can contact feed providers. -->
+  <g transform="translate(190 386)" class="center">
+    <use xlink:href="#room"/>
+    <text x="16" y="32" class="key green">OpenShell A</text>
+    <g class="drawing" transform="translate(0 132)">
+      <g transform="rotate(-10)">
+        <rect x="-84" y="-54" width="111" height="97" rx="9" fill="#ada4ff"/>
+        <rect x="-75" y="-63" width="111" height="98" rx="9" fill="url(#paper)"/>
+        <path d="M-59-45h47m-47 13h76m-76 13h60" stroke="#7470aa" stroke-width="5"/>
+        <rect x="-59" y="-3" width="25" height="21" rx="3" fill="#ffc56d"/>
+      </g>
+      <rect x="-37" y="-25" width="110" height="81" rx="9" fill="#cecaff"/>
+      <rect x="-37" y="-31" width="110" height="80" rx="9" fill="#fff"/>
+      <path d="M-23 34h77m-77-49v49" stroke="#a8a4d9"/>
+      <path d="M-17 20 2 3l16 8 25-27" stroke="#6052b0" stroke-width="5"/>
+      <circle cx="43" cy="-16" r="5" fill="#b7a8ff"/>
+      <circle cx="69" cy="31" r="27" fill="#72dfbf"/>
+      <circle cx="69" cy="31" r="20" fill="white" stroke-width="2"/>
+      <path d="M69 18v13l10 4"/>
     </g>
-    <text x="74" y="46" class="label mint">LOCAL DASHBOARD   /   FINDINGS</text>
-    <text x="28" y="89" class="heading">Research card</text>
-    <text x="28" y="125" class="body">The host repeats the checks and</text>
-    <text x="28" y="151" class="body">saves the verdict with its evidence.</text>
-    <path d="M404 25V149" stroke="#37606b"/>
-    <text x="434" y="49" class="data">What you can inspect</text>
-    <text x="434" y="84" class="body">Market, source, observation time and estimated costs</text>
-    <text x="434" y="115" class="body">Strongest objection and suggested next check</text>
-    <text x="434" y="146" class="body">Decision report with supporting evidence</text>
+    <text y="237" class="head">1. Collect the data</text>
+    <text y="272" class="copy">The collector gets prices</text>
+    <text y="298" class="copy">and news from approved</text>
+    <text y="324" class="copy">sources and notes the time.</text>
+  </g>
+
+  <!-- B adds the private question. The helpers share B's workspace. -->
+  <g transform="translate(560 386)" class="center">
+    <use xlink:href="#room"/>
+    <text x="16" y="32" class="key green">OpenShell B</text>
+    <g transform="translate(-12 134)">
+      <use xlink:href="#agent" transform="translate(79 -27) scale(.58)"/>
+      <use xlink:href="#agent" transform="translate(-16 5) scale(1.34)"/>
+      <g class="drawing" transform="translate(35 14) rotate(-43)">
+        <rect x="-6" y="24" width="12" height="40" rx="5" fill="#ffcb6f"/>
+        <circle r="33" fill="#9791ec"/>
+        <circle r="26" fill="#edfaff"/>
+        <path d="M-17 1q1-14 16-18" stroke="white" stroke-width="7"/>
+        <path d="M-14 8h5m5 0V-1m9 9V-9m9 17V-4" stroke="#595498" stroke-width="4" transform="rotate(43)"/>
+      </g>
+      <use xlink:href="#star" x="-90" y="-40"/>
+      <use xlink:href="#star" transform="translate(111 2) scale(.65)"/>
+    </g>
+    <text y="237" class="head">2. Explore the idea</text>
+    <text y="272" class="copy">An OpenClaw agent looks</text>
+    <text y="298" class="copy">for a price gap. A helper can</text>
+    <text y="324" class="copy">check its reasoning.</text>
+  </g>
+
+  <!-- C can use OpenClaw to design a test. A fresh C workspace checks the numbers. -->
+  <g transform="translate(930 386)" class="center">
+    <use xlink:href="#room"/>
+    <text x="16" y="32" class="key green">OpenShell C</text>
+    <g class="drawing" transform="translate(48 132) scale(.90)">
+      <g transform="translate(23 -6) rotate(10)">
+        <rect x="-32" y="-57" width="84" height="106" rx="9" fill="url(#paper)"/>
+        <path d="M-15-35h46m-46 16h53m-53 16h37" stroke="#8c86c0" stroke-width="5"/>
+      </g>
+      <g transform="translate(-38 2) rotate(-6)">
+        <rect x="-40" y="-56" width="83" height="115" rx="10" fill="#7772bb"/>
+        <rect x="-40" y="-60" width="83" height="113" rx="10" fill="#bbb6ff"/>
+        <rect x="-28" y="-47" width="59" height="26" rx="4" fill="#fff"/>
+        <path d="M9-33h12" stroke-width="5"/>
+        <path d="M-22-5h2m19 0h2m19 0h2m-44 20h2m19 0h2m-23 20h2m19 0h2" stroke-width="10"/>
+        <rect x="15" y="10" width="14" height="32" rx="5" fill="#ffcd72" stroke-width="2"/>
+      </g>
+      <circle cx="50" cy="25" r="34" fill="#79e4bf"/>
+      <path d="M34 25l11 11 22-25" stroke-width="7"/>
+    </g>
+    <use xlink:href="#star" transform="translate(-106 82) scale(.7)"/>
+    <use xlink:href="#agent" transform="translate(-67 140) scale(1.10)"/>
+    <text y="237" class="head">3. Check the idea</text>
+    <text y="272" class="copy">For questions you type,</text>
+    <text y="298" class="copy">OpenClaw designs the test.</text>
+    <text y="324" class="copy">A program checks the math.</text>
+  </g>
+
+  <text x="375" y="505" class="center" style="font-size:17px;font-weight:bold;fill:#565294">Data</text>
+  <text x="745" y="505" class="center" style="font-size:17px;font-weight:bold;fill:#565294">Idea</text>
+  <use xlink:href="#bridge" x="375" y="527"/>
+  <use xlink:href="#bridge" x="745" y="527"/>
+  <path class="wire" d="M930 735v47m-8-9 8 9 8-9"/>
+  <text x="908" y="767" text-anchor="end" class="key">EdgeForager double-checks the numbers and saves a research card.</text>
+
+  <!-- A plain-language illustration of the recorded December 5 replay. -->
+  <g transform="translate(39 792)">
+    <rect width="1042" height="179" rx="21" fill="#1c1e42"/>
+    <g class="drawing" transform="translate(29 23)" style="stroke:#87ebce; stroke-width:2.5">
+      <rect width="28" height="19" rx="3"/><path d="M14 19v6m-7 0h14"/>
+    </g>
+    <text x="72" y="43" class="tag" style="fill:#87ebce">LOCAL DASHBOARD  /  FINDINGS</text>
+    <text x="28" y="85" class="name white">Did the price gap last?</text>
+    <text x="28" y="119" class="copy white">A minute later, it no longer covered costs.</text>
+    <text x="28" y="153" class="small muted">Example research card  ·  5 Dec 2026  ·  No trade placed</text>
+    <path d="M502 22v135" stroke="#4c4e72" stroke-width="1.5"/>
+    <text x="532" y="44" class="key muted">Estimated gain or loss after costs</text>
+    <text x="532" y="91" class="copy white">At first</text>
+    <text x="532" y="139" class="copy white">1 minute later</text>
+    <path d="M845 59v99" stroke="#a4a7cc" stroke-width="2"/>
+    <path d="M846 72h51q5 0 5 5v14q0 5-5 5h-51Z" fill="#7defc8"/>
+    <path d="M844 120H734q-5 0-5 5v14q0 5 5 5h110Z" fill="#ff9b9e"/>
+    <text x="1009" y="92" text-anchor="end" class="head" style="fill:#7defc8">+5.9¢</text>
+    <text x="1009" y="140" text-anchor="end" class="head" style="fill:#ffb3b9">−12.1¢</text>
   </g>
 </svg>

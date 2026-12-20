@@ -4,7 +4,7 @@
 
 | Step | Previously | With independent validation |
 |---|---|---|
-| A · Public data | Fetch approved feeds and archive both Base sizes | Unchanged. No validation questions or thresholds enter the plan. |
+| A · Data feeds | Fetch approved feeds and archive both Base sizes | Unchanged. No validation questions or thresholds enter the plan. |
 | B · Research | OpenClaw proposed a card and its guest checked the final draft. The host repeated the check. | B proposes a card or a bounded study idea. It can preview limits but has no authority over the final checks. |
 | C · Validation | Historical studies could request a host replay. There was no separate validation workspace. | A clean offline worker checks every scan. A local OpenClaw agent can design a test from a question in a separate, disposable C session. Only the clean worker sees the reserved quotes. |
 | Host · Decision | Eligibility checks, portfolio limits and an extra live Base quote | The host recomputes C's answer. A live dedicated Base review also requires a passing historical test. The host saves a research card in Findings on the local dashboard. |
@@ -16,7 +16,7 @@
 
 [![Validation of a recorded Base hypothesis with the local validator and a separate worker](validation.png)](validation.png)
 
-Open **Validation** on the [dashboard](http://127.0.0.1:18895/#/validation). Enter a question, choose a UTC window and expand **Validation mandate**. A local model turns the question into a rule and identifies a possible confounder. Inspect the frozen rule to check that it captures your intent. **Save mandate** also changes the defaults for future studies and live Base reviews. Running a single test keeps edits local to that test.
+Open **Validation** on the [dashboard](http://127.0.0.1:18895/#/validation). Enter a question, choose a UTC window and expand **Validation mandate**. A local OpenClaw agent in OpenShell C turns your question into a test and explains what could make the result misleading. Inspect the frozen rule to check that it captures your intent. **Save mandate** also changes the defaults for future studies and live Base reviews. Running a single test keeps edits local to that test.
 
 A study with a reserved period submits its proposals automatically. In **Reports**, select **Validate this hypothesis** to send a saved study rule unchanged to the form. The recorded example also bypasses model interpretation. Both use a fresh OpenShell C for scoring.
 
