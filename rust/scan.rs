@@ -139,10 +139,12 @@ fn cycle(
         .prefix("scan-")
         .tempfile_in(state().join("activity"))?;
     active.as_file().lock()?;
+    ensure!(!crate::stopping(), "Scan cancelled");
     let mut b = match archive {
         Some((block, note)) => collection::replay(block, note)?,
         None => collection::live(plan, live_decision)?,
     };
+    ensure!(!crate::stopping(), "Scan cancelled");
     let dex = archive.is_none() && plan.asset() == "crypto" && decisions::production(strategy);
     if archive.is_none() {
         decisions::settle(&b, strategy)?;
@@ -254,7 +256,7 @@ pub fn watch(a: Watch) -> Result<()> {
 
     let first = Settings::load()?.plan(&a.asset_class, true)?;
     checks(&p, &first, &a.strategy)?;
-    let manager = Analyst::new(model(&p)?, a.bedrock_region.as_deref())?;
+    let mut manager = None;
     let specialist =
         !a.no_live_decision && p["use_decision_model"] == true && a.bedrock_region.is_none();
     let mut last_news = None::<(String, Instant)>;
@@ -262,7 +264,24 @@ pub fn watch(a: Watch) -> Result<()> {
     let mut failures = 0;
     let mut report = json!({"started_ts":now(),"cards_generated":[],"errors":[]});
     while !crate::stopping() && (a.cycles == 0 || count < a.cycles) {
+        if crate::control::paused()? {
+            if a.cycles == 1 {
+                return Ok(());
+            }
+            // Release the managed model while parked. Keep the watch lock,
+            // CLI options and remaining cycle count until resume or stop.
+            manager = None;
+            thread::sleep(Duration::from_millis(250));
+            continue;
+        }
         let start = Instant::now();
+        let analyst = match &manager {
+            Some(analyst) => analyst,
+            None => manager.insert(Analyst::new(model(&p)?, a.bedrock_region.as_deref())?),
+        };
+        if crate::control::paused()? {
+            continue;
+        }
         count += 1;
         let s = Settings::load()?;
         let interval = a.interval.unwrap_or(s.interval);
@@ -281,7 +300,7 @@ pub fn watch(a: Watch) -> Result<()> {
             plan.asset(),
             if due { "on" } else { "deferred" }
         );
-        let (field, row) = match cycle(&p, &plan, &a.strategy, &manager, specialist, None) {
+        let (field, row) = match cycle(&p, &plan, &a.strategy, analyst, specialist, None) {
             Ok(row) => {
                 if due {
                     last_news = Some((key, start))
@@ -289,6 +308,7 @@ pub fn watch(a: Watch) -> Result<()> {
                 collection::expire(s.retention_days)?;
                 ("cards_generated", row)
             }
+            Err(_) if crate::stopping() => break,
             Err(err) => {
                 failures += 1;
                 eprintln!("Cycle failed. {err:#}");
@@ -315,7 +335,7 @@ pub fn watch(a: Watch) -> Result<()> {
             .saturating_sub(start.elapsed())
             .max(Duration::from_secs(1));
         let until = Instant::now() + sleep;
-        while !crate::stopping() && Instant::now() < until {
+        while !crate::stopping() && !crate::control::paused()? && Instant::now() < until {
             thread::sleep(Duration::from_millis(250))
         }
     }

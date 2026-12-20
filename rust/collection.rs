@@ -19,6 +19,10 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 fn openshell(args: &[&str]) -> Result<Vec<u8>> {
+    ensure!(
+        args.get(1) == Some(&"delete") || !crate::stopping(),
+        "Collection cancelled"
+    );
     let mut cmd = Command::new("timeout");
     for (k, _) in std::env::vars_os() {
         let name = k.to_string_lossy().to_ascii_uppercase();

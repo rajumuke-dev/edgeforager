@@ -209,6 +209,7 @@ async function update() {
       : "Create a profile with ./edgeforager setup first.";
   }
   revision = data.activity.revision;
+  hosted = data.models.some((m) => m.id === data.model && m.backend === "bedrock");
   if (lead !== undefined && data.lead && data.lead !== lead) {
     motion("found");
     clearTimeout(celebration);
@@ -288,23 +289,92 @@ async function update() {
   $("models").replaceChildren();
   for (const m of data.models) row($("models"), m.name, m.backend + (m.installed ? " · Installed" : ""));
 }
-async function poll() {
+const pitch = document.querySelector(".pitch"),
+  toggle = $("research-toggle"),
+  stopResearch = $("research-stop");
+let pending = false,
+  controlVersion = 0,
+  hosted = false;
+function showActivity(a) {
+  const { mode, scheduled, watching, workers, configured } = a.research;
+  const busy = a.scans || a.study;
+  const stopping = mode === "stopped" && (workers || watching || busy);
+  const active = scheduled || watching || workers || busy;
+  const action = mode === "paused" ? "resume" : mode === "stopped" ? "restart" : active ? "pause" : "start";
+  const labels = { pause: "Pause", resume: "Resume", restart: "Restart", start: "Start" };
+  pitch.dataset.mode = mode;
+  toggle.value = action;
+  toggle.textContent =
+    (hosted && !watching && mode !== "enabled" ? "Enable" : labels[action]) + " research";
+  if (action === "pause") toggle.title = "Finish current work, then pause scans and studies.";
+  else if (watching) toggle.title = "Continue the current watcher.";
+  else if (hosted) toggle.title = "Allow new runs from the terminal.";
+  else
+    toggle.title = scheduled
+      ? "Run a scan now and keep the current schedule."
+      : "Start a continuous watcher with saved settings.";
+  toggle.hidden = (!configured && !active) || (hosted && action === "start");
+  toggle.disabled = stopping;
+  stopResearch.hidden = mode === "stopped" || action === "start";
+  stopResearch.title = "Cancel current work and prevent new scans and studies.";
+  let status;
+  if (mode === "stopped") {
+    status = stopping ? "Stopping research…" : "Research stopped. Your findings are saved.";
+  } else if (mode === "paused") {
+    status = busy
+      ? "Pausing after the current work finishes…"
+      : "Research paused. No new scans or studies will start.";
+  } else if (a.scans) {
+    status = "Mo is checking the latest snapshot…";
+  } else if (a.study) {
+    status = "Mo is researching past observations…";
+  } else if (!configured) {
+    status = "Create a profile to start research.";
+  } else if (hosted && !watching) {
+    status = "Start Bedrock research in a terminal with --bedrock-region.";
+  } else if (watching || scheduled) {
+    status = lead
+      ? "Research on · A validated finding is ready for review."
+      : "Research on · Waiting for the next scan.";
+  } else {
+    status = workers ? "Mo is preparing research…" : "Start monitoring with your saved collection.";
+  }
+  if ($("activity").textContent !== status) $("activity").textContent = status;
+  if (!celebration) motion(a.study || a.scans > 1 ? "team" : busy ? "searching" : "idle");
+}
+async function changeResearch(action) {
+  if (pending) return;
+  const previous = pitch.dataset.mode;
+  pending = true;
+  controlVersion++;
+  toggle.disabled = stopResearch.disabled = true;
+  message("");
   try {
-    if (!document.hidden) {
+    showActivity(await request("/api/research", { action, previous }));
+  } catch (e) {
+    message(e.message, true);
+    toggle.disabled = false;
+  } finally {
+    stopResearch.disabled = false;
+    pending = false;
+  }
+}
+toggle.onclick = () => changeResearch(toggle.value);
+stopResearch.onclick = () => changeResearch("stop");
+
+async function poll() {
+  const version = controlVersion;
+  try {
+    if (!document.hidden && !pending) {
       const a = await request("/mo.json");
-      if (!original || a.revision !== revision) await update();
-      const busy = a.scans || a.study;
-      if (!celebration) motion(a.study || a.scans > 1 ? "team" : busy ? "searching" : "idle");
-      $("activity").textContent = a.scans
-        ? "Mo is checking the latest snapshot…"
-        : a.study
-          ? "Mo is researching past observations…"
-          : lead
-            ? "A validated finding is ready for review."
-            : "Review findings or choose what Mo collects.";
+      if (version === controlVersion) showActivity(a);
+      if (!original || a.revision !== revision) {
+        await update();
+        if (version === controlVersion) showActivity(a);
+      }
     }
   } catch (e) {
-    $("activity").textContent = e.message;
+    if (version === controlVersion) $("activity").textContent = e.message;
   }
   setTimeout(poll, 2000);
 }

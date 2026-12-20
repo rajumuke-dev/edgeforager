@@ -45,7 +45,9 @@ See the [recorded study](docs/base-calibration.md#a-real-example) for assumption
 
 ## Choose what to collect
 
-Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18895/). Select **Collection**, choose markets and feeds, review the **Public request preview** and click **Save collection**. This saves a plan. Start a scan or watcher separately when you're ready.
+Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18895/). Select **Collection**, choose markets and feeds, review the **Public request preview** and click **Save collection**. After local setup, open **Findings** and select **Start research** when you're ready.
+
+**Pause research** lets the current scan or study finish and blocks new work until you select **Resume research**. **Stop** also requests cancellation. Once cleanup finishes, **Restart research** starts a fresh scan with the saved settings. Findings and reports stay available throughout. See [research controls](docs/getting-started.md#research-controls) for schedule and CLI behavior.
 
 | Public setting | What you can choose |
 |---|---|

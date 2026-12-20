@@ -46,21 +46,25 @@
           <div class="eyebrow">Research desk</div>
           <h1>Market <em>research.</em></h1>
           <p id="activity" role="status">Checking the latest activity…</p>
-          <a class="primary" href="#/collection"
-            >Edit collection
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 12h16m-7-7 7 7-7 7" /></svg
-          ></a>
+          <div class="research-actions" role="group" aria-label="Research controls">
+            <button class="primary" id="research-toggle" hidden></button>
+            <button id="research-stop" aria-label="Stop research" hidden>Stop</button>
+            <a href="#/collection"
+              >Edit collection
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 12h16m-7-7 7 7-7 7" /></svg
+            ></a>
+          </div>
         </div>
         <div class="stage">
           <div class="halo"></div>

@@ -2,6 +2,7 @@ mod analyst;
 mod base;
 mod cli;
 mod collection;
+mod control;
 mod dashboard;
 mod decisions;
 mod feed;
@@ -94,7 +95,7 @@ fn profile() -> Result<V> {
 use std::sync::atomic::{AtomicBool, Ordering};
 static STOP: AtomicBool = AtomicBool::new(false);
 fn stopping() -> bool {
-    STOP.load(Ordering::Relaxed)
+    STOP.load(Ordering::Relaxed) || control::cancelled()
 }
 fn main() -> Result<()> {
     init_tls();

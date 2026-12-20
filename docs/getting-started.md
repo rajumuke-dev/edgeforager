@@ -81,6 +81,16 @@ An active watcher reloads collection settings between cycles. **Restart the watc
 
 The Base pair, pools and both WETH quote sizes are fixed. Dedicated live `crypto` scans recheck the original route and size after the decision, at least a minute after the first quote and within five minutes. Combined scans rank the general market instruments.
 
+### Research controls
+
+Open **Findings** on the dashboard for the same data directory as the workers. Pause and stop persist across reloads and dashboard restarts.
+
+* **Pause research** lets an active scan or study finish. A continuous watcher releases its managed model between cycles and waits for **Resume research**. The watcher keeps its command-line options and remaining cycle count.
+* **Stop** requests cancellation at the next safe point. An outstanding request or sandbox cleanup can take time. **Restart research** becomes available once the workers exit. Saved findings, reports, collection settings and private instructions stay in place.
+* **Start research** and **Restart research** use the saved local profile and its alert settings. With the default profile and an active `edgeforager-scan.timer`, the dashboard requests a scan now and keeps the timer schedule. Otherwise it starts a continuous watcher. Restart uses saved settings and starts a fresh scan even if the previous task was a one-off study.
+
+While paused or stopped, scheduled `watch` and `swarm --once` invocations skip their work. The timers stay installed. Manual `run` and `research` commands report the hold. Standalone `collect` and offline backtests remain available. With a Bedrock profile, **Enable research** clears the hold so you can launch a new hosted run from the CLI with an explicit region.
+
 ## Prepare for analyst scans
 
 1. Install [OpenClaw](https://docs.openclaw.ai/install) and [OpenShell](https://github.com/ai-openshell/openshell) on the host. Start the OpenShell gateway and check the tools below. For a microVM host, confirm access to `/dev/kvm`.

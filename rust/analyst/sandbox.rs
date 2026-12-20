@@ -9,6 +9,10 @@ fn openshell(seconds: u64) -> Command {
     cmd
 }
 fn shell(args: &[&str]) -> Result<Vec<u8>> {
+    ensure!(
+        args.get(1) == Some(&"delete") || !crate::stopping(),
+        "Analysis cancelled"
+    );
     let out = openshell(90)
         .args(args)
         .stdin(Stdio::null())

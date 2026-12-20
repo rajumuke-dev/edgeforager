@@ -1,0 +1,201 @@
+//! Exercise dashboard controls with real watcher processes, no model or network.
+use anyhow::Result;
+use reqwest::blocking::Client;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    net::TcpListener,
+    os::unix::fs::PermissionsExt,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Server(Child);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn wait_for(mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while !ready() {
+        assert!(
+            Instant::now() < deadline,
+            "Timed out waiting for worker state"
+        );
+        thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn research_lifecycle() -> Result<()> {
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .unwrap();
+    let dir = tempfile::tempdir()?;
+    let home = dir.path().join(".edgeforager");
+    fs::create_dir(&home)?;
+    let cli = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_edgeforager"));
+        command
+            .env_remove("EDGEFORAGER_HOME")
+            .env("HOME", dir.path())
+            .env("PATH", dir.path());
+        command
+    };
+    // Stub the user timer and collector. Block a collection until released so
+    // Stop and Restart can also be checked while a worker is unwinding.
+    let timeout = dir.path().join("timeout");
+    fs::write(
+        &timeout,
+        r#"#!/bin/sh
+case "$*" in
+  "2 nvidia-smi "*) echo "Test GPU, 40"; exit 0 ;;
+  "2 systemctl --user is-active --quiet edgeforager-scan.timer") test -f "$HOME/timer"; exit $? ;;
+  "3 systemctl --user --no-block start edgeforager-scan.service")
+    test -f "$HOME/fail" && exit 1
+    echo scan >> "$HOME/starts"; exit 0 ;;
+  *"openshell sandbox create"*)
+    echo attempt >> "$HOME/attempts"
+    while test -f "$HOME/hold"; do /bin/sleep 0.05; done ;;
+esac
+exit 1
+"#,
+    )?;
+    fs::set_permissions(timeout, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        home.join("models.local.json"),
+        json!({"test":{
+            "role":"chat","backend":"external-openai","display_name":"Offline","alias":"test",
+            "base_url":"http://127.0.0.1:1","context_window":32768
+        }})
+        .to_string(),
+    )?;
+    assert!(
+        cli()
+            .args([
+                "setup",
+                "--non-interactive",
+                "--model",
+                "test",
+                "--markets",
+                "stocks",
+                "--interval",
+                "60"
+            ])
+            .output()?
+            .status
+            .success()
+    );
+    let profile = fs::read(home.join("profile.json"))?;
+    let collection = fs::read(home.join("collection.json"))?;
+    let card = home.join("state/cards/old.json");
+    fs::write(&card, "{}")?;
+    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let url = format!("http://127.0.0.1:{port}");
+    let _server = Server(
+        cli()
+            .args(["dashboard", "--port", &port.to_string()])
+            .stdout(Stdio::null())
+            .spawn()?,
+    );
+    let client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    wait_for(|| client.get(&url).send().is_ok());
+    let html = client.get(&url).send()?.text()?;
+    let token = html
+        .split_once("name=\"session\" content=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    let post = |action: &str, previous: &str, secret: &str| {
+        client
+            .post(format!("{url}/api/research"))
+            .header("Origin", &url)
+            .header("X-EdgeForager", secret)
+            .json(&json!({"action":action,"previous":previous}))
+            .send()
+    };
+    let change = |action, previous| {
+        post(action, previous, token)?
+            .error_for_status()?
+            .json::<Value>()
+    };
+    let status = || {
+        client
+            .get(format!("{url}/mo.json"))
+            .send()
+            .unwrap()
+            .json::<Value>()
+            .unwrap()["research"]
+            .clone()
+    };
+    let hold = dir.path().join("hold");
+    let attempts = || {
+        fs::read_to_string(dir.path().join("attempts"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    assert_eq!(post("pause", "enabled", "")?.status(), 400);
+    assert_eq!(post("unknown", "enabled", token)?.status(), 400);
+    assert_eq!(status()["mode"], "enabled");
+    fs::write(&hold, "")?;
+    assert_eq!(change("start", "enabled")?["research"]["watching"], true);
+    assert_eq!(post("start", "enabled", token)?.status(), 400);
+    wait_for(|| attempts() == 1);
+    assert_eq!(change("pause", "enabled")?["research"]["mode"], "paused");
+    assert_eq!(post("stop", "enabled", token)?.status(), 400);
+    fs::remove_file(&hold)?;
+    wait_for(|| home.join("state/audit/watch_soak.json").exists());
+    assert_eq!(status()["watching"], true);
+    for args in [&["watch", "--cycles", "1"][..], &["swarm", "--once"]] {
+        assert!(cli().args(args).output()?.status.success());
+    }
+    assert!(!home.join("state/audit/auto_swarm.json").exists());
+    assert!(!cli().args(["run", "--live"]).output()?.status.success());
+    assert_eq!(attempts(), 1);
+    fs::write(&hold, "")?;
+    change("resume", "paused")?;
+    wait_for(|| attempts() == 2);
+    assert_eq!(change("stop", "enabled")?["research"]["mode"], "stopped");
+    assert_eq!(post("restart", "stopped", token)?.status(), 400);
+    fs::remove_file(&hold)?;
+    wait_for(|| status()["workers"] == false);
+    assert_eq!(status()["mode"], "stopped");
+    change("restart", "stopped")?;
+    wait_for(|| attempts() == 3);
+    change("stop", "enabled")?;
+    wait_for(|| status()["workers"] == false);
+    fs::write(dir.path().join("timer"), "")?;
+    assert_eq!(status()["scheduled"], true);
+    fs::write(dir.path().join("fail"), "")?;
+    assert_eq!(post("restart", "stopped", token)?.status(), 400);
+    assert_eq!(status()["mode"], "stopped");
+    fs::remove_file(dir.path().join("fail"))?;
+    change("restart", "stopped")?;
+    assert_eq!(fs::read_to_string(dir.path().join("starts"))?, "scan\n");
+    assert_eq!(attempts(), 3);
+    assert_eq!(fs::read(home.join("profile.json"))?, profile);
+    assert_eq!(fs::read(home.join("collection.json"))?, collection);
+    assert_eq!(fs::read_to_string(card)?, "{}");
+    // A hosted profile can lift the hold without authorizing a paid call.
+    change("stop", "enabled")?;
+    assert!(
+        cli()
+            .args(["models", "use", "bedrock-oss-20b"])
+            .output()?
+            .status
+            .success()
+    );
+    assert_eq!(change("restart", "stopped")?["research"]["mode"], "enabled");
+    assert_eq!(fs::read_to_string(dir.path().join("starts"))?, "scan\n");
+    Ok(())
+}

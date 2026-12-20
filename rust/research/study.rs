@@ -39,7 +39,7 @@ pub struct ResearchArgs {
 pub struct SwarmArgs {
     /// Run one idle-capacity check, starting a local study if eligible.
     #[arg(long)]
-    once: bool,
+    pub(crate) once: bool,
 }
 
 fn proposal(text: &str) -> Result<Option<Idea>> {
@@ -169,6 +169,7 @@ fn execute(
         let team = analyst::Study::new(&model)?;
         for round in 1..=args.rounds {
             for worker in 1..=args.agents {
+                ensure!(!crate::stopping(), "Study cancelled");
                 // The broker allows an additional 45 seconds for the
                 // OpenClaw process to return the final report and exit.
                 let timeout = deadline.map_or(240, |t| {
@@ -229,6 +230,7 @@ fn execute(
         "tests_requested":notes.iter().filter(|n|n.get("discovery").is_some()).count(),
         "holdout":later,"holdout_from":args.window.holdout_from,"exclusive_end":end,
         "exploratory":true,"sent":false,"learned":false,"automated":trigger.is_some(),"trigger_block":trigger});
+    ensure!(!crate::stopping(), "Study cancelled");
     save_json(dir.join("report.json"), &report)?;
     println!(
         "{} local contributions, {} proposals tested, {} holdout replays.\nReport saved in {}",
@@ -465,6 +467,9 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
             "Waiting for a new live scan, an idle machine and a free scan window.",
         );
     };
+    if crate::stopping() || crate::control::paused()? {
+        return Ok(());
+    }
     record["attempted_block"] = json!(block);
     publish(
         &mut record,
@@ -491,6 +496,7 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
             record["last_proposals"] = report["tests_requested"].clone();
             publish(&mut record, "completed", "Private research report saved.")
         }
+        Err(_) if crate::stopping() => publish(&mut record, "stopped", "Study stopped."),
         Err(_) if Instant::now() >= deadline => {
             publish(&mut record, "paused", "Study stopped for next live scan.")
         }

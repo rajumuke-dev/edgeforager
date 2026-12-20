@@ -64,7 +64,7 @@ fn latest(path: PathBuf) -> V {
         .find_map(|l| serde_json::from_str(l).ok())
         .unwrap_or_default()
 }
-fn activity() -> V {
+fn activity() -> Result<V> {
     let mut scans = 0;
     let mut study = false;
     for p in fs::read_dir(state().join("activity"))
@@ -97,7 +97,10 @@ fn activity() -> V {
             .and_then(|m| m.modified())
             .ok()
     });
-    json!({"scans":scans,"study":study,"revision":digest(format!("{times:?}"))})
+    Ok(
+        json!({"scans":scans,"study":study,"revision":digest(format!("{times:?}")),
+        "research":crate::control::status()?}),
+    )
 }
 fn summary(limit: usize) -> Result<V> {
     let cards = cards(limit)?;
@@ -119,7 +122,7 @@ fn summary(limit: usize) -> Result<V> {
             )
         } else {
             (
-                "Run a live scan in a second terminal to see Mo’s research here.",
+                "Use the research controls above or run a single scan in a terminal.",
                 "run --live",
             )
         };
@@ -142,7 +145,7 @@ fn summary(limit: usize) -> Result<V> {
         .into_iter()
         .flat_map(|m| m.values())
         .map(
-            |m| json!({"name":m["display_name"],"backend":m["backend"],"installed":m["installed"]}),
+            |m| json!({"id":m["id"],"name":m["display_name"],"backend":m["backend"],"installed":m["installed"]}),
         )
         .collect();
     let lead = cards
@@ -158,10 +161,14 @@ fn summary(limit: usize) -> Result<V> {
         .max_by_key(|c| txt(&c["created_utc"]))
         .map(|c| txt(&c["card_id"]));
     Ok(
-        json!({"activity":activity(),"lead":lead,"count":cards.len(),"html":html,"settings":settings,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"]},"memory":mem,"resources":resources,"models":models}),
+        json!({"activity":activity()?,"lead":lead,"count":cards.len(),"html":html,"settings":settings,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"]},"memory":mem,"resources":resources,"models":models}),
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
+    if path == "/api/research" {
+        crate::control::change(data)?;
+        return activity();
+    }
     if path == "/api/mandate" {
         let mut p = profile()?;
         let text = data["mandate"]
@@ -215,7 +222,7 @@ fn handler(
         ensure!(
             matches!(
                 path.as_str(),
-                "/api/collection" | "/api/preview" | "/api/mandate"
+                "/api/collection" | "/api/preview" | "/api/mandate" | "/api/research"
             ) && header("Origin") == format!("http://{host}")
                 && header("X-EdgeForager") == token
                 && header("Content-Type") == "application/json",
@@ -281,7 +288,7 @@ fn handler(
             include_bytes!("../src/assets/mo.js").to_vec(),
         ),
         "/mo.png" => ("image/png", include_bytes!("../src/assets/mo.png").to_vec()),
-        "/mo.json" => (json_type, serde_json::to_vec(&activity())?),
+        "/mo.json" => (json_type, serde_json::to_vec(&activity()?)?),
         "/api/summary" => (json_type, serde_json::to_vec(&summary(limit)?)?),
         _ => anyhow::bail!("Unknown route"),
     })

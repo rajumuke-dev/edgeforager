@@ -387,6 +387,16 @@ pub fn run() -> Result<()> {
     for dir in ["staged", "cards", "memory", "audit", "activity"] {
         fs::create_dir_all(state().join(dir))?
     }
+    let _worker = match &args.command {
+        Cmd::Watch(_) | Cmd::Swarm(research::SwarmArgs { once: true }) => {
+            let Some(worker) = crate::control::enter(true)? else {
+                return Ok(());
+            };
+            Some(worker)
+        }
+        Cmd::Run(_) | Cmd::Research(_) => crate::control::enter(false)?,
+        _ => None,
+    };
     match args.command {
         Cmd::Setup(a) => setup(*a)?,
         Cmd::Collection(c) | Cmd::Config(Config::Collection(c)) => c.run()?,
