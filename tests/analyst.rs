@@ -129,6 +129,19 @@ fn guest_and_host_checks_agree_on_archive_with_loopback_model() {
         .unwrap();
     let card: V = serde_json::from_reader(fs::File::open(file.path()).unwrap()).unwrap();
     assert_eq!(card["sandbox_checks_matched"], true);
+    assert!(
+        card["validator_sandbox"]
+            .as_str()
+            .unwrap()
+            .starts_with("ef-c-")
+    );
+    assert!(
+        card["runtime"]["sandbox"]
+            .as_str()
+            .unwrap()
+            .starts_with("ef-b-")
+    );
+    assert_ne!(card["validator_sandbox"], card["runtime"]["sandbox"]);
     assert_eq!(card["rejected_by_validator"], false);
     assert_eq!(card["runtime"]["limits_result_seen"], true);
     assert_eq!(card["runtime"]["agent_runtime"], "openshell-b");

@@ -61,6 +61,8 @@ enum Cmd {
     Memory(decisions::MemoryArgs),
     /// Replay a declarative idea on historical data
     Backtest(research::BacktestArgs),
+    /// Independently validate a Base hypothesis on a reserved period
+    Validate(research::validation::Args),
     /// Investigate historical evidence in an isolated local study
     Research(research::ResearchArgs),
     /// Check automatic research status
@@ -411,6 +413,7 @@ pub fn run() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&p)?)
             } else {
                 let v = collection::live(&p, live_decision)?;
+                research::validation::after_collection(&v);
                 collection::expire(settings.retention_days)?;
                 println!("{v:#}");
             }
@@ -446,6 +449,7 @@ pub fn run() -> Result<()> {
         Cmd::Config(Config::Edge(a)) => decisions::edge(a)?,
         Cmd::Config(Config::Connect(a)) => decisions::connect(a)?,
         Cmd::Memory(a) => decisions::memory(a)?,
+        Cmd::Validate(a) => research::validation::cli(a)?,
         Cmd::Backtest(a) => research::backtest(a)?,
         Cmd::Research(a) => research::research(a)?,
         Cmd::Swarm(a) => research::swarm(a)?,

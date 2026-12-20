@@ -11,13 +11,13 @@
 
 <p align="center"><strong>Self-hosted market research with OpenClaw and NVIDIA OpenShell</strong></p>
 
-Meet [Mo](docs/mascot.md), your market scout. Choose the public data Mo should gather, then give the analyst a private research question. Each research card brings back evidence, the strongest objection and a suggested next check.
+Meet [Mo](docs/mascot.md), your market scout. Choose your data feeds, then give the OpenClaw agent a private research question. Each research card brings back evidence, the strongest objection and a suggested next check.
 
-**Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Chat alerts are off by default.
+**Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Research cards appear on the local dashboard.
 
-[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
+[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
 
-[![EdgeForager local dashboard with tabs for findings, public collection, private instructions and activity](docs/dashboard.png)](docs/dashboard.png)
+[![EdgeForager local dashboard with tabs for findings, data collection, private instructions and activity](docs/dashboard.png)](docs/dashboard.png)
 
 [Mobile dashboard](docs/dashboard-mobile.png) · [Collection settings](docs/collection.png) · [Rust verification results](docs/rust-verification.md)
 
@@ -42,6 +42,14 @@ Under `strategy`, expect **one signal**, one observed follow-up and zero positiv
 | One minute later | −0.1208 USDC |
 
 See the [recorded study](docs/base-calibration.md#a-real-example) for assumptions and limitations. These are simulated quotes. No trade took place.
+
+## Validate an idea
+
+Type a question into **Validation** and an OpenClaw agent in OpenShell C turns it into a test. You can also select **Validate this hypothesis** in a study report to reuse a saved rule. A separate program runs the test on saved prices in a fresh OpenShell workspace. Set your horizon, venue, minimum quoted size, payoff target and friction assumptions under **Validation mandate**. A saved mandate also applies to future live Base reviews.
+
+The historical verifier currently measures Base WETH/USDC quote persistence. For the [recorded four-week sample](docs/validation.md#what-the-recorded-data-showed), nine of 14 positive small quotes passed the dislocation filter. None of those nine stayed positive for one minute. The default ten-outcome minimum kept the result at **insufficient evidence**.
+
+[Validation guide and CLI](docs/validation.md) · [Before and after](docs/validation.md#before-and-after)
 
 ## Choose what to collect
 
@@ -74,7 +82,7 @@ See [collection controls and overrides](docs/getting-started.md#collection-contr
 
 ## Run a live scan
 
-Prepare [local inference](docs/getting-started.md#local-inference) or [Amazon Bedrock](docs/getting-started.md#amazon-bedrock). The local example requires OpenClaw, a running OpenShell gateway and a tool-capable model. Choose local-only delivery during setup.
+Prepare [local inference](docs/getting-started.md#local-inference) or [Amazon Bedrock](docs/getting-started.md#amazon-bedrock). The local example requires OpenClaw, a running OpenShell gateway and a tool-capable model. Choose the local-only option during setup.
 
 ```bash
 ./install.sh --check
@@ -102,15 +110,15 @@ Reports are private. Study tool arguments and results can contain research text.
 
 **Bedrock sends prompts and tool results, including private data they contain, to AWS.** Hosted inference requires a Bedrock model and an explicit `--bedrock-region` on each run or watch. AWS charges can apply. Local scans have no automatic cloud fallback.
 
-## Architecture
+## How EdgeForager works
 
-[![Public data moves from OpenShell A through the host to the analyst in OpenShell B. The host checks and saves results and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
+**OpenClaw** runs the agents that investigate ideas and design tests. **NVIDIA OpenShell** gives each step a separate workspace and controls what it can reach. Only the collector can contact data providers.
 
-The Rust CLI runs the collector, dashboard, model relay, calculations, validation and historical replay. OpenClaw runs inside a fresh OpenShell B sandbox for each scan. It can investigate the staged evidence and ask local helpers. The host checks the result against its own calculations before saving a card or sending an alert.
+[![OpenShell A collects data. In B an OpenClaw agent explores the idea. In C OpenClaw can design a test for a typed question and a separate program checks the numbers. Scan results appear as research cards on the dashboard.](docs/architecture.png)](docs/architecture.svg)
 
-For a dedicated live crypto scan, OpenShell A requests **both 0.07 and 0.70 WETH**. The host chooses the relevant size privately and requests both sizes again after the decision, at least a minute from the first observation, within a five-minute window for every verdict. It checks the same route and size before a Base alert. Combined market scans use general ranking. Choose `crypto` alone for dedicated Base checks.
+For a scan, open **Findings** on the local dashboard. Each research card links to the evidence behind the answer. For a question you enter directly in **Validation**, see **Validation history**.
 
-The [collector policy](policies/collector.yaml) lists approved public destinations. The [analyst policy](policies/agent.yaml) gives B no public network destinations. See [architecture](ARCHITECTURE.md) for the trust boundaries. Historical reports from the earlier Python implementation describe their own test conditions.
+[Follow the data through the three steps](ARCHITECTURE.md) · [See when OpenClaw designs a test](ARCHITECTURE.md#3-check-the-idea-in-openshell-c)
 
 ## Development
 

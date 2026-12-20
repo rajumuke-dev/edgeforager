@@ -39,6 +39,7 @@ function showTab(name) {
   const sections = [...document.querySelectorAll("main section")];
   if (!sections.some((s) => s.id === name)) name = "findings";
   document.body.dataset.page = name;
+  validation.show(name === "validation");
   reports.show(name === "reports", reportId);
   window.scrollTo(0, 0);
   for (const s of sections) s.hidden = s.id !== name;

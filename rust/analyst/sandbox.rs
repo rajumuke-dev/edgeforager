@@ -48,7 +48,13 @@ impl Drop for Sandbox {
 }
 impl Sandbox {
     pub fn create() -> Result<Self> {
-        let name = format!("ef-b-{}", hex::encode(rand::random::<[u8; 7]>()));
+        Self::launch("b")
+    }
+    pub fn validator() -> Result<Self> {
+        Self::launch("c")
+    }
+    fn launch(role: &str) -> Result<Self> {
+        let name = format!("ef-{role}-{}", hex::encode(rand::random::<[u8; 7]>()));
         let policy = root().join("policies/agent.yaml");
         let out = openshell(360)
             .args([
@@ -74,16 +80,16 @@ impl Sandbox {
         // A timeout may mean the gateway already created our unique sandbox. An
         // explicit rejection may mean the name belongs to someone else.
         if !out.status.success() && !matches!(out.status.code(), None | Some(124 | 137)) {
-            bail!("OpenShell B creation rejected ({})", out.status);
+            bail!("OpenShell creation rejected ({})", out.status);
         }
         let sb = Sandbox { name };
-        ensure!(out.status.success(), "OpenShell B creation timed out");
+        ensure!(out.status.success(), "OpenShell creation timed out");
         let status: V = serde_json::from_slice(&shell(&[
             "policy", "get", "--full", "-o", "json", &sb.name,
         ])?)?;
         ensure!(
             policy_ok(&status, &sb.name),
-            "OpenShell B needs an effective offline policy"
+            "OpenShell needs an effective offline policy"
         );
         sb.exec(&["mkdir", WORKSPACE])?;
         sb.upload(&guest_binary()?, WORKER)?;
@@ -114,6 +120,23 @@ impl Sandbox {
             "chmod 0444 /sandbox/inputs/* && chmod 0555 /sandbox/inputs",
         ])?;
         Ok(())
+    }
+    // Only a clean worker can receive held-out evidence. Never reuse a
+    // workspace in which an OpenClaw session could have changed files.
+    pub fn verify(job: &V) -> Result<V> {
+        let sb = Self::validator()?;
+        let temp = tempfile::tempdir()?;
+        let inputs = temp.path().join("inputs");
+        fs::create_dir(&inputs)?;
+        crate::save_json(inputs.join("job.json"), job)?;
+        sb.stage(&inputs)?;
+        let bytes = sb.exec(&[WORKER, "agent-worker", "validate"])?;
+        let answer: V = serde_json::from_slice(&bytes)?;
+        ensure!(
+            answer == crate::research::validation::worker(job)?,
+            "OpenShell C disagrees with the host"
+        );
+        Ok(json!({"sandbox":sb.name,"result":answer}))
     }
     fn probe(&self, cmd: &str) -> Result<V> {
         let mut data: V = serde_json::from_slice(&self.exec(&[WORKER, "agent-worker", cmd])?)?;
@@ -149,7 +172,7 @@ impl Sandbox {
         });
         ensure!(
             denied && !out.status.success(),
-            "No independent OpenShell B supervisor denial observed"
+            "No independent OpenShell supervisor denial observed"
         );
         Ok(
             json!({"sandbox":self.name,"supervisor_denied":true,"probe_exit_code":out.status.code()}),
@@ -174,7 +197,12 @@ impl Sandbox {
         model.check()?;
         ensure!((1..=1800).contains(&timeout), "Invalid agent timeout");
         let session = Uuid::new_v4().to_string();
-        let job = json!({"config":config(&model.spec,model.provider()),"session":session,"timeout":timeout,"role":role,"prompt":prompt});
+        let mut cfg = config(&model.spec, model.provider());
+        if role == "validator" {
+            cfg["tools"]["allow"] = json!(["read"]);
+        }
+        let job =
+            json!({"config":cfg,"session":session,"timeout":timeout,"role":role,"prompt":prompt});
         let limit = timeout + 45;
         let start = Instant::now();
         let mut proc = Turn(
@@ -219,7 +247,7 @@ impl Sandbox {
                 frame if frame == "chat" || frame.starts_with("chat:") => {
                     let actor = frame.strip_prefix("chat:").unwrap_or(&session);
                     ensure!(Uuid::parse_str(actor).is_ok(), "Invalid session label");
-                    ensure!(completed < 32, "Exceeded OpenShell B request budget");
+                    ensure!(completed < 32, "Exceeded OpenShell request budget");
                     let chat: V = serde_json::from_slice(&body)?;
                     limits |= check_chat(&chat)?;
                     trace.observe(&chat, actor, role == "research");
@@ -235,7 +263,7 @@ impl Sandbox {
                     send_frame(&mut pipe, if stream { "stream" } else { "json" }, &reply)?;
                     completed += 1;
                 }
-                _ => bail!("Invalid OpenShell B frame"),
+                _ => bail!("Invalid OpenShell frame"),
             }
         };
         let returned = chrono::Utc::now();
@@ -251,6 +279,12 @@ impl Sandbox {
                 && tools.iter().any(|v| v == "read" || v == "exec"),
             "OpenClaw tool check failed"
         );
+        if role == "validator" {
+            ensure!(
+                tools.iter().all(|t| t == "read"),
+                "Unexpected validation design tool"
+            );
+        }
         if verify {
             probes["analyst"]["seconds"] = json!(start.elapsed().as_secs_f64());
             probes["snapshot"] = self.probe("readonly")?;
@@ -260,12 +294,12 @@ impl Sandbox {
             );
             probes["network"] = self.network()?;
         }
-        let mut runtime = json!({"sandbox":self.name,"agent_runtime":"openshell-b","model_id":model.spec["id"],"model_alias":model.spec["alias"],"provider":model.provider(),"backend":model.spec["backend"],"fallback_used":false,"tools":tools,"session_id":session,"limits_result_seen":limits});
+        let mut runtime = json!({"sandbox":self.name,"agent_runtime":if role=="validator" {"openshell-c"} else {"openshell-b"},"model_id":model.spec["id"],"model_alias":model.spec["alias"],"provider":model.provider(),"backend":model.spec["backend"],"fallback_used":false,"tools":tools,"session_id":session,"limits_result_seen":limits});
         if model.spec["region"].is_string() {
             runtime["region"] = model.spec["region"].clone();
         }
         Ok(
-            json!({"session":session,"text":draft(&raw),"trace":trace.finish(prompt),"returned_utc":returned.to_rfc3339(),"runtime":runtime,"decision_checks":raw["decisionChecks"],"probes":probes}),
+            json!({"session":session,"text":draft(&raw),"trace":trace.finish(prompt),"returned_utc":returned.to_rfc3339(),"runtime":runtime,"probes":probes}),
         )
     }
 }

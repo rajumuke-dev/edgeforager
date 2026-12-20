@@ -1,5 +1,5 @@
 ---
-title: "EdgeForager uses two OpenShell sandboxes to keep my trading preferences local"
+title: "How EdgeForager uses OpenClaw and NVIDIA OpenShell to check market ideas"
 published: false
 tags: openclawchallenge, openshell, nvidia, ai
 ---
@@ -18,13 +18,13 @@ I'm entering **Workshop Wonders**. The recurring work is gathering quotes and ne
 
 OpenClaw runs inside a dedicated NVIDIA OpenShell sandbox with its session database and tools. Inkling 2 Mini serves inference locally on the Spark. The tools let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
 
-Python calculates costs and ranks candidates. Inside OpenShell B, one OpenClaw lead chooses what to investigate, builds tools as needed and tests its conclusions. It can ask local helpers for evidence. The sandbox automatically checks the final verdict and its citations. The host enforces the hard limits against its original inputs before saving the result. Even if the numbers look favorable, an invalid citation disqualifies a proposed `REVIEW`. Scores rank candidates for review. They do not forecast profit.
+In **OpenShell B**, an OpenClaw agent investigates my question and can ask other agents to check its reasoning. When I type a question directly into Validation, an OpenClaw agent in **OpenShell C** designs the test. Scans and saved rules already have a test. A separate program in a fresh C workspace checks the original evidence, costs and limits. EdgeForager repeats those checks before saving the result.
 
 ## North Pole Security
 
 I am opting into the **North Pole Security award for Best Implementation of NVIDIA OpenShell**.
 
-The public collector in **OpenShell A** can reach approved market and discussion endpoints. The host combines its output with my private context. The agent and its validation tools run inside **OpenShell B**. B has no public web or messaging access. The host relays model requests over the OpenShell command connection. I still trust the host, the OpenShell gateway and the model server with the data they process.
+Only the collector in **OpenShell A** can reach the approved data feeds. EdgeForager combines the collected data with my private question and limits for research in **OpenShell B**. Neither B nor **OpenShell C** can access the web directly. The host relays model requests over the OpenShell command connection. I still trust the host, the OpenShell gateway and the model server with the data they process.
 
 The demo checks three different things.
 
@@ -34,9 +34,9 @@ The demo checks three different things.
 
 The live commodities scan is a separate request for current data. A market can be closed when the request runs. EdgeForager waits for a fresh, later exchange observation before grading a live idea. Demo lessons stay separate from live history.
 
-## Optional Telegram or WhatsApp alerts
+## What I see on the dashboard
 
-During setup I can reuse an existing OpenClaw Telegram or WhatsApp account, or link a new account. Only the trusted host can request delivery. By default, a live opportunity needs a fresh, validated `REVIEW` and a score of at least 70/100. Each topic has a one-hour cooldown per destination. The alert explains the opportunity using selected public facts. It omits private sizes, holdings, rules and the model's free-form commentary. The message and its timing still reveal interests, so external delivery is off by default. A historical demo alert is labeled as such.
+Each scan saves a research card in **Findings** on my local dashboard. I can open the decision report to see the evidence, why an idea passed or failed and whether the price gap lasted.
 
 ## Measured on the Spark on 20 December 2026
 
@@ -54,11 +54,11 @@ In the [local replay with one lead per scan inside B](docs/openshell-agent-2026-
 | 15–35 s | Show the two distinct captures, compare their byte counts and hashes, then show the actual local verdicts. |
 | 35–55 s | Show a live commodities scan with exchange time. Present the hostile test input and label both independent sandbox probes. |
 | 55–72 s | Reprice the original WETH route one block later. Show when the outcome becomes available to recall. |
-| 72–85 s | Show the local dashboard, a labeled self-chat demo if enabled, and the broker response when the model stops. |
+| 72–85 s | Open a research card in Findings, show its decision report and show the broker response when the model stops. |
 
 ## How to try it
 
-The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is private during the competition. Judges can request temporary read access. I plan to release it after the challenge closes. Use a fresh profile on a machine with OpenClaw, NVIDIA OpenShell, the configured local models and access to the public feeds. The demo includes the archived public quotes for the follow-up. The paired comparison needs access to the Base network. Run the CLI directly from the repository after the environment check.
+The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is private during the competition. Judges can request temporary read access. I plan to release it after the challenge closes. Use a fresh profile on a machine with OpenClaw, NVIDIA OpenShell, the configured local models and access to the selected data feeds. The demo includes the archived public quotes for the follow-up. The paired comparison needs access to the Base network. Run the CLI directly from the repository after the environment check.
 
 ```bash
 # From the repository root

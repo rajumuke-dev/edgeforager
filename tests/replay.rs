@@ -7,7 +7,7 @@ use std::{
     process::{Command, Output},
 };
 
-fn replay(extra: &[&str]) -> Output {
+fn run(command: &str, extra: &[&str]) -> Output {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("checkout");
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("config");
@@ -28,7 +28,7 @@ fn replay(extra: &[&str]) -> Output {
         .env("EDGEFORAGER_ROOT", &root)
         .env("PATH", "")
         .args([
-            "backtest",
+            command,
             "--idea",
             "config/ideas/small-gap.json",
             "--holdout-from",
@@ -40,7 +40,7 @@ fn replay(extra: &[&str]) -> Output {
 }
 
 fn report(extra: &[&str]) -> Value {
-    let result = replay(extra);
+    let result = run("backtest", extra);
     assert!(
         result.status.success(),
         "{}",
@@ -83,8 +83,37 @@ fn native_parallel_batch_matches_serial_and_keeps_order() {
 #[test]
 fn rejects_ambiguous_or_reversed_window() {
     for cutoff in ["2026-12-05T00:47:00", "2026-12-05T00:44:00Z"] {
-        let output = replay(&["--as-of", cutoff]);
+        let output = run("backtest", &["--as-of", cutoff]);
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn validation_requires_a_prior_baseline_and_never_backfills_a_missing_quote() {
+    for (end, later) in [
+        ("2026-12-05T00:46:00Z", Value::Null),
+        ("2026-12-05T00:47:00Z", serde_json::json!(66205925)),
+    ] {
+        let output = run("validate", &["--offline", "--as-of", end]);
+        assert!(output.status.success());
+        let r: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(r["mode"], "host-only");
+        assert!(r["sandbox"].is_null());
+        assert_eq!(r["status"], "INSUFFICIENT_EVIDENCE");
+        assert_eq!(r["report"]["diagnostics"]["unknown_baseline"], 1);
+        assert_eq!(
+            r["report"]["diagnostics"]["last_match"]["later_block"],
+            later
+        );
+        assert!(r["report"]["mean_net_usdc"].is_null());
+        assert!(r["report"]["brier"].is_null());
+    }
+    for extra in [
+        vec!["--offline", "--probability", "1.1"],
+        vec!["--offline", "--question", "test"],
+        vec!["--offline", "--as-of", "2026-12-05T00:45:00Z"],
+    ] {
+        assert!(!run("validate", &extra).status.success());
     }
 }

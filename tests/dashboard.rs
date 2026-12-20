@@ -93,6 +93,7 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         "app.js",
         "timeline.js",
         "reports.js",
+        "validation.js",
     ] {
         assert!(
             !client
@@ -203,6 +204,54 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
             .json(&data)
             .send()
     };
+    // Private validation endpoints must use the existing token and origin
+    // checks. Editing constraints must leave research and public plans alone.
+    assert!(html["settings"].get("min_samples").is_none());
+    assert_eq!(post("validation", &url, "")?.status(), 400);
+    let validation = format!("{url}/api/validation");
+    let history = || {
+        client
+            .get(&validation)
+            .send()?
+            .error_for_status()?
+            .json::<Value>()
+    };
+    let before = history()?["mandate"].clone();
+    let mut m = before.clone();
+    m["min_seconds"] = json!(86400);
+    let save = || {
+        client
+            .post(format!("{validation}/mandate"))
+            .header("Origin", &url)
+            .header("X-EdgeForager", token)
+            .json(&json!({"previous":before,"mandate":m}))
+            .send()
+    };
+    assert_eq!(save()?.status(), 200);
+    assert_eq!(save()?.status(), 400);
+    let run = |idea: Value| {
+        client.post(&validation).header("Origin",&url).header("X-EdgeForager",token)
+        .json(&json!({"idea":idea,"holdout_from":"2026-12-05T00:45:00Z","as_of":"2026-12-05T00:47:00Z","offline":true})).send()
+    };
+    assert_eq!(run(json!({"name":"bad","score":99}))?.status(), 400);
+    let accepted = run(json!({"name":"small","horizon_seconds":60}))?
+        .error_for_status()?
+        .json::<Value>()?;
+    let start = Instant::now();
+    loop {
+        let response = history()?;
+        let item = &response["runs"][0];
+        assert_eq!(item["id"], accepted["id"]);
+        if item["status"] != "RUNNING" {
+            assert_eq!(item["status"], "OUTSIDE_MANDATE");
+            assert_eq!(item["mode"], "host-only");
+            assert_eq!(item["frozen"]["case"]["mandate"], m);
+            assert!(!item.to_string().contains("PRIVATE TEST"));
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(30));
+    }
     assert_eq!(post("collection", &url, "")?.status(), 400);
     assert_eq!(
         post("collection", "http://example.invalid", token)?.status(),

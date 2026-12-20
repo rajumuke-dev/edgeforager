@@ -1,6 +1,6 @@
 mod findings;
 mod reports;
-use crate::{read_json, state};
+use crate::{read_json, research::validation, state};
 use anyhow::{Result, ensure};
 use serde_json::Value as V;
 fn recent_cards(root: &std::path::Path) -> Result<Vec<PathBuf>> {
@@ -173,6 +173,12 @@ fn summary(limit: usize) -> Result<V> {
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
+    if path == "/api/validation" {
+        return validation::start(data);
+    }
+    if path == "/api/validation/mandate" {
+        return validation::save_mandate(data);
+    }
     if path == "/api/research" {
         crate::control::change(data)?;
         return activity();
@@ -230,7 +236,12 @@ fn handler(
         ensure!(
             matches!(
                 path.as_str(),
-                "/api/collection" | "/api/preview" | "/api/mandate" | "/api/research"
+                "/api/collection"
+                    | "/api/preview"
+                    | "/api/mandate"
+                    | "/api/research"
+                    | "/api/validation"
+                    | "/api/validation/mandate"
             ) && header("Origin") == format!("http://{host}")
                 && header("X-EdgeForager") == token
                 && header("Content-Type") == "application/json",
@@ -270,6 +281,10 @@ fn handler(
             .as_bytes()
             .to_vec(),
         ),
+        "/validation.js" => (
+            "text/javascript",
+            include_bytes!("web/validation.js").to_vec(),
+        ),
         "/app.js" => ("text/javascript", include_bytes!("web/app.js").to_vec()),
         "/timeline.js" => (
             "text/javascript",
@@ -300,6 +315,7 @@ fn handler(
             include_bytes!("../src/assets/mo.js").to_vec(),
         ),
         "/mo.png" => ("image/png", include_bytes!("../src/assets/mo.png").to_vec()),
+        "/api/validation" => (json_type, serde_json::to_vec(&validation::list()?)?),
         "/mo.json" => (json_type, serde_json::to_vec(&activity()?)?),
         "/api/summary" => (json_type, serde_json::to_vec(&summary(limit)?)?),
         _ => anyhow::bail!("Unknown route"),

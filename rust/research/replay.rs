@@ -14,7 +14,7 @@ use std::{
 };
 use unicode_casefold::UnicodeCaseFold;
 
-fn timestamp(text: &str) -> Result<i64, String> {
+pub(super) fn timestamp(text: &str) -> Result<i64, String> {
     DateTime::parse_from_rfc3339(text)
         .ok()
         .filter(|v| v.timestamp() > 0 && v.timestamp_subsec_nanos() == 0)
@@ -220,20 +220,20 @@ fn text(s: &str, max: usize) -> bool {
             .any(|c| c.is_control() || (c != ' ' && c.is_whitespace()))
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Idea {
     pub name: String,
     #[serde(default = "small")]
-    size_weth: f64,
+    pub(super) size_weth: f64,
     #[serde(default)]
-    min_net_bps: f64,
+    pub(super) min_net_bps: f64,
     #[serde(default)]
-    news_terms: Vec<String>,
+    pub(super) news_terms: Vec<String>,
     #[serde(default = "hour")]
-    lookback_seconds: i64,
+    pub(super) lookback_seconds: i64,
     #[serde(default = "minute")]
-    horizon_seconds: i64,
+    pub(super) horizon_seconds: i64,
 }
 fn small() -> f64 {
     0.07
@@ -246,7 +246,11 @@ fn minute() -> i64 {
 }
 impl Idea {
     pub fn parse(s: &str) -> Result<Self> {
-        let mut idea: Self = serde_json::from_str(s)?;
+        let idea: Self = serde_json::from_str(s)?;
+        idea.checked(86400)
+    }
+    pub(super) fn checked(self, max_horizon: i64) -> Result<Self> {
+        let mut idea = self;
         ensure!(text(&idea.name, 96), "Expected short idea name");
         size_index(idea.size_weth)?;
         ensure!(
@@ -255,7 +259,7 @@ impl Idea {
         );
         ensure!(
             (1..=604800).contains(&idea.lookback_seconds)
-                && (1..=86400).contains(&idea.horizon_seconds),
+                && (1..=max_horizon).contains(&idea.horizon_seconds),
             "Invalid idea time window"
         );
         ensure!(
@@ -276,7 +280,7 @@ impl Idea {
 // Map each revision to (first_seen, superseded], also enforcing publication
 // and article age. A withdrawal closes the preceding interval without adding
 // any text. Conflicting observations of one version are treated as withdrawn.
-fn windows(rows: &[Observation], news: &[V], idea: &Idea) -> Vec<(i64, i64)> {
+pub(super) fn windows(rows: &[Observation], news: &[V], idea: &Idea) -> Vec<(i64, i64)> {
     let n = rows.len();
     let Some(last) = rows.last().map(|r| r.quote.t) else {
         return vec![];
