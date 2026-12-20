@@ -75,6 +75,24 @@
       ],
       "notes": "Compact active-parameter MoE open model."
     },
+    "bedrock-oss-20b": {
+      "role": "chat",
+      "backend": "bedrock",
+      "display_name": "Amazon Bedrock · GPT-OSS 20B",
+      "alias": "openai.gpt-oss-20b-1:0",
+      "context_window": 128000,
+      "reasoning": true,
+      "max_tokens": 4096
+    },
+    "bedrock-oss-120b": {
+      "role": "chat",
+      "backend": "bedrock",
+      "display_name": "Amazon Bedrock · GPT-OSS 120B",
+      "alias": "openai.gpt-oss-120b-1:0",
+      "context_window": 128000,
+      "reasoning": true,
+      "max_tokens": 4096
+    },
     "nemotron-3.5-decision-8b": {
       "role": "decision",
       "backend": "transformers-decision",

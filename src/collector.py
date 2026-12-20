@@ -11,7 +11,6 @@ import datetime as dt
 import hashlib
 import html
 import json
-import os
 import re
 import secrets
 import subprocess
@@ -24,12 +23,13 @@ from typing import Any
 from .calculator import evaluate_snapshot
 from .collector_worker import RPC_URL, base_rpc_body
 from .config import (
-    AUDIT_DIR, EDGEFORAGER_ROOT, POLICIES_DIR, REPO_ROOT, STAGED_DIR, USER_HOME, ensure_dirs, load_sources_catalog,
+    AUDIT_DIR, EDGEFORAGER_ROOT, POLICIES_DIR, REPO_ROOT, STAGED_DIR, USER_HOME,
+    child_env, ensure_dirs, load_sources_catalog,
 )
 from .news_archive import get_news_as_of, record_news_versions
 
 # Reuse the original policy-bound OpenShell collector on existing installations.
-COLLECTOR_SANDBOX = "av-collector" if USER_HOME.name == ".alphalock" else "edgeforager-collector"
+COLLECTOR_SANDBOX = "av-collector" if USER_HOME.name == ".alphalock" else "ef-collector"
 COLLECTOR_WORKER = EDGEFORAGER_ROOT / "src" / "collector_worker.py"
 
 STRIP_HTML_RE = re.compile(r"<[^>]+>")
@@ -136,7 +136,7 @@ def collect_public_bundle(
 
 
 def _openshell_env() -> dict[str, str]:
-    env = dict(os.environ)
+    env = child_env()
     env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
     return env
 
@@ -158,12 +158,13 @@ def ensure_collector_sandbox() -> str:
                     COLLECTOR_SANDBOX,
                     "--from",
                     "docker.io/library/python:3.12-slim",
+                    "--no-auto-providers",
                     "--policy",
                     str(POLICIES_DIR / "collector.yaml"),
-                    "--",
-                    "true",
+                    "--detach",
                 ],
                 stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
                 timeout=180,
                 env=env,
             )

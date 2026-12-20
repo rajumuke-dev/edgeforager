@@ -325,12 +325,17 @@ def execute_study(args: argparse.Namespace, *, trigger_block: int | None = None)
 
 def run_backtest(args: argparse.Namespace) -> int:
     start, end = _window(args)
-    idea = validate_idea(json.loads(args.idea.read_text()))
+    ideas = [validate_idea(json.loads(path.read_text())) for path in args.idea]
     rows = load_research_quotes(as_of_ts=end)
     if start < end:
         rows = [row for row in rows if row["t"] >= start]
-    result = backtest_idea(idea, rows, list(iter_news_versions()), as_of_ts=end)
-    print(json.dumps(result, allow_nan=False, indent=2))
+    news = list(iter_news_versions())
+    if args.engine == "pyspark":
+        from .spark_replay import run_batch
+        results = run_batch(ideas, rows, news, end)
+    else:
+        results = [backtest_idea(idea, rows, news, as_of_ts=end) for idea in ideas]
+    print(json.dumps(results[0] if len(results) == 1 else results, allow_nan=False, indent=2))
     return 0
 
 
@@ -342,7 +347,9 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     study.add_argument("--model", help="Installed local chat model ID")
     study.set_defaults(func=run_research)
     replay = sub.add_parser("backtest", help="Replay a JSON idea locally without running a model")
-    replay.add_argument("--idea", type=Path, required=True)
+    replay.add_argument("--idea", type=Path, required=True, action="append", help="JSON file, repeat for a batch")
+    replay.add_argument("--engine", choices=("python", "pyspark"), default="python",
+                        help="PySpark runs independent ideas on two local workers")
     replay.set_defaults(func=run_backtest)
     for p in (study, replay):
         p.add_argument("--as-of", type=timestamp, help="Exclusive observation cutoff (ISO 8601 with zone)")

@@ -14,10 +14,10 @@ Existing AlphaLock checkouts can update the Git remote with `git remote set-url 
 
 ## Prepare the host
 
-The reference setup uses Linux on an NVIDIA DGX Spark. Live scans need Python 3.11+, OpenClaw, a running OpenShell gateway, a local chat model with tool support and network access to the [approved feeds](../policies/collector.yaml).
+For a first install, see [DGX Spark and EC2 setup](getting-started.md). The steps below use local inference. For scans without local weights, see [Bedrock setup and data sharing](getting-started.md#amazon-bedrock). The local path needs Python 3.11+, OpenClaw, a running OpenShell gateway, a local chat model with tool support and network access to the [approved feeds](../policies/collector.yaml).
 
 1. Check the model paths and `llama_server_bin` in [config/models.json](../config/models.json). The supplied paths reflect the reference machine. To override the server binary, set `EDGEFORAGER_LLAMA_SERVER` to its absolute path. Alternatively, [configure a local OpenAI-compatible endpoint](../CONTRIBUTING.md#use-a-local-model-server).
-2. Run the checks below. Confirm the gateway is connected even if the installer exits successfully. `READY` in the model list means the configured path exists. It does not test inference.
+2. Run the checks below. Confirm the gateway is connected. `READY` in the model list means the configured path exists. It does not test inference.
 3. Run `./edgeforager setup` interactively. Select **Local only**, choose an installed model and enter paper balances. For Base, use exactly **0.07 or 0.70 WETH**. A blank or insufficient USDC balance prevents Base alerts.
 
 ```bash
@@ -76,7 +76,7 @@ Switch the chat model with `./edgeforager models use nemotron-3.5-lightning` if 
 
 ## Monitoring and alerts
 
-Use one watcher at a time. This example stops after five cycles. Omit `--cycles 5` to keep scanning until interrupted. The watcher enables specialist screening by default, so keep `--no-live-decision` if the [Nemotron service](#optional-text-screening) is unavailable.
+Use one watcher at a time. This example stops after five cycles. Omit `--cycles 5` to keep scanning until interrupted. The watcher enables specialist screening by default for local profiles with the specialist enabled, so keep `--no-live-decision` if the [Nemotron service](#optional-text-screening) is unavailable.
 
 ```bash
 ./edgeforager watch --asset-class crypto --interval 300 --cycles 5 --no-live-decision

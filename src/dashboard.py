@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import AUDIT_DIR, CARDS_DIR, PROFILE_PATH, list_models, load_profile
+from .config import AUDIT_DIR, CARDS_DIR, PROFILE_PATH, list_models, load_profile, model_status
 from .edge_rules import load_edge_rules
 from .memory_engine import LIVE_SOURCE, compute_track_record, is_production_strategy, load_lessons, utc_seconds
 from .oms_bridge import load_oms_context
@@ -345,7 +345,7 @@ def render_dashboard_html() -> str:
 
     models_rows = "".join(
         f"<tr><td><code>{esc(m['id'])}</code></td><td>{esc(m['role'])}</td><td>{esc(m['display_name'])}</td>"
-        f"<td>{'READY' if m['installed'] else 'MISSING'}</td></tr>"
+        f"<td>{model_status(m)}</td></tr>"
         for m in models
     )
 

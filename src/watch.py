@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 from .alpha_score import MAX_QUOTE_AGE_SECONDS, SETTLEMENT_HORIZON_SECONDS
-from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
+from .broker import DEFAULT_BROKER_PORT, LocalModelBroker, scan_manager
 from .calculator import FIXED_SIZES_WETH, POOLS, evaluate_route
 from .config import AUDIT_DIR, CARDS_DIR, UserProfile, ensure_dirs, load_profile
 from .dex_alerts import DEX_RECHECK_SECONDS, MAX_DEX_AGE_SECONDS, MAX_DEX_CAPTURE_AGE_SECONDS
@@ -248,12 +248,17 @@ def run_watch_loop(
     live_decision: bool = True,
     strategy_id: str = "watch",
     broker_port: int = DEFAULT_BROKER_PORT,
+    bedrock_region: str | None = None,
 ) -> dict[str, Any]:
     """Run the autonomous EdgeForager watch loop with bounded backoff and soak telemetry."""
     from .cli import run_single_cycle
 
+    if max_cycles < 0 or interval_seconds <= 0:
+        raise ValueError("Use a positive --interval and a nonnegative --cycles (0 runs continuously).")
     ensure_dirs()
     profile: UserProfile = load_profile()
+    manager = scan_manager(profile.active_chat_model, bedrock_region)
+    live_decision = live_decision and profile.use_decision_model and bedrock_region is None
     stop_flag = {"stop": False}
 
     def _handle_sig(signum: int, frame: Any) -> None:
@@ -275,7 +280,6 @@ def run_watch_loop(
         "errors": [],
     }
 
-    manager = LocalLlamaManager()
     broker = LocalModelBroker(
         manager,
         port=broker_port,
@@ -285,7 +289,7 @@ def run_watch_loop(
     broker.start()
 
     try:
-        print(f"[watch] Starting local model '{profile.active_chat_model}' (fail-closed, zero cloud fallback)...")
+        print(f"[watch] Starting model '{profile.active_chat_model}' (no fallback)...")
         with live_priority():
             ready = manager.start(profile.active_chat_model)
         print(f"[watch] Model ready: {ready}")

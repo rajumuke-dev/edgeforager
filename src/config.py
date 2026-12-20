@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
+
+from .model_http import local_origin
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDGEFORAGER_ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +18,21 @@ CONFIG_DIR = EDGEFORAGER_ROOT / "config"
 POLICIES_DIR = EDGEFORAGER_ROOT / "policies"
 
 LOCAL_PROVIDER = "edgeforager-local"
+BEDROCK_PROFILE = "edgeforager-bedrock"
+
+
+def chat_provider(spec: dict) -> str:
+    return BEDROCK_PROFILE if spec["backend"] == "bedrock" else LOCAL_PROVIDER
+
+
+def model_status(spec: dict) -> str:
+    return {"external-openai": "ENDPOINT", "bedrock": "AWS"}.get(
+        spec["backend"], "READY" if spec["installed"] else "MISSING")
+
+
+def child_env() -> dict[str, str]:
+    """AWS credential resolution belongs to the host broker alone."""
+    return {key: val for key, val in os.environ.items() if not key.startswith("AWS_")}
 
 
 def data_home() -> Path:
@@ -45,7 +65,23 @@ AUDIT_DIR = STATE_DIR / "audit"
 
 
 def load_model_catalog() -> dict[str, Any]:
-    return json.loads((CONFIG_DIR / "models.json").read_text())
+    catalog = json.loads((CONFIG_DIR / "models.json").read_text())
+    local = USER_HOME / "models.local.json"
+    if local.exists():
+        entries = json.loads(local.read_text())
+        if not isinstance(entries, dict):
+            raise ValueError("Expected an object of model IDs in models.local.json")
+        for name, spec in entries.items():
+            if (not isinstance(spec, dict) or not name.strip() or name in catalog["models"]
+                    or spec.get("backend") != "external-openai" or spec.get("role") != "chat"):
+                raise ValueError("Only new operator-hosted chat models belong in models.local.json")
+            if (not all(isinstance(spec.get(k), str) and spec[k].strip()
+                        for k in ("alias", "display_name", "base_url"))
+                    or type(spec.get("context_window")) is not int or spec["context_window"] <= 0):
+                raise ValueError("Check alias, display_name, base_url and context_window in models.local.json")
+            spec["base_url"] = local_origin(spec["base_url"])
+            catalog["models"][name] = spec
+    return catalog
 
 
 def load_sources_catalog() -> dict[str, Any]:
@@ -56,22 +92,54 @@ def expand_path(p: str) -> Path:
     return Path(p).expanduser().resolve()
 
 
+def llama_server_path() -> Path:
+    override = os.environ.get("EDGEFORAGER_LLAMA_SERVER") or os.environ.get("ALPHALOCK_LLAMA_SERVER")
+    if override:
+        return expand_path(override)
+    configured = expand_path(load_model_catalog()["llama_server_bin"])
+    return configured if configured.is_file() else Path(shutil.which("llama-server") or configured)
+
+
+def gguf_parts(model: Path) -> Iterator[Path]:
+    """Enumerate the files llama.cpp loads from the configured first shard."""
+    shards = re.fullmatch(r"(.+)-00001-of-([0-9]{5})\.gguf", model.name)
+    if not shards:
+        yield model
+        return
+    count = int(shards[2])
+    if not count:
+        raise ValueError(f"Invalid GGUF shard count in {model.name}")
+    for i in range(1, count + 1):
+        yield model.with_name(f"{shards[1]}-{i:05d}-of-{count:05d}.gguf")
+
+
+def _weights_present(backend: str, path: Path | None) -> bool:
+    if path is None:
+        return False
+    if backend == "transformers-decision":
+        return path.is_dir()
+    try:
+        return all(part.is_file() and part.stat().st_size > 0 for part in gguf_parts(path))
+    except OSError:
+        return False
+
+
 def list_models(role: str | None = None) -> list[dict[str, Any]]:
-    """List registered local models and whether their weights exist on disk."""
+    """List registered models and whether their weights exist on disk."""
     catalog = load_model_catalog()
     out = []
     for model_id, spec in catalog["models"].items():
         if role and spec.get("role") != role:
             continue
-        weight_path = expand_path(spec["model_path"])
+        weight_path = None if spec["backend"] in ("external-openai", "bedrock") else expand_path(spec["model_path"])
         out.append({
             "id": model_id,
             "role": spec["role"],
             "backend": spec["backend"],
             "display_name": spec["display_name"],
             "alias": spec["alias"],
-            "model_path": str(weight_path),
-            "installed": weight_path.exists(),
+            "model_path": str(weight_path) if weight_path else None,
+            "installed": _weights_present(spec["backend"], weight_path),
             "notes": spec.get("notes", ""),
         })
     return out
@@ -84,15 +152,18 @@ def get_model_spec(model_id: str) -> dict[str, Any]:
         raise KeyError(f"Unknown model '{model_id}'. Available: {available}")
     spec = dict(catalog["models"][model_id])
     spec["id"] = model_id
-    spec["resolved_path"] = str(expand_path(spec["model_path"]))
-    spec["installed"] = expand_path(spec["model_path"]).exists()
+    if spec["backend"] in ("external-openai", "bedrock"):
+        return dict(spec, resolved_path=None, installed=False)
+    weight_path = expand_path(spec["model_path"])
+    spec["resolved_path"] = str(weight_path)
+    spec["installed"] = _weights_present(spec["backend"], weight_path)
     spec["llama_server_bin"] = str(expand_path(catalog["llama_server_bin"]))
     return spec
 
 
 @dataclass
 class PortfolioProfile:
-    """Strictly local user portfolio/sizing context. NEVER shared with OpenShell A.
+    """Portfolio context for the selected analyst. NEVER shared with OpenShell A.
 
     Works across any asset class: stocks, commodities/oil/energy futures, prediction markets, or crypto.
     """

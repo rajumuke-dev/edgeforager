@@ -5,7 +5,6 @@ import datetime as dt
 import hashlib
 import json
 import math
-import os
 import re
 import sqlite3
 import subprocess
@@ -14,7 +13,9 @@ from contextlib import closing
 from typing import Any
 
 from .alpha_score import MAX_QUOTE_AGE_SECONDS
-from .config import CARDS_DIR, STATE_DIR, NotificationConfig, load_sources_catalog, openclaw_profile
+from .config import (
+    BEDROCK_PROFILE, CARDS_DIR, STATE_DIR, NotificationConfig, child_env, load_sources_catalog, openclaw_profile,
+)
 from .dex_alerts import DexRecheck, MAX_DEX_CAPTURE_AGE_SECONDS
 from .memory_engine import BLOCK_SOURCES, LIVE_SOURCE, is_production_strategy
 
@@ -76,9 +77,11 @@ def valid_account(value: Any) -> bool:
 
 
 def valid_profile(profile: Any) -> bool:
-    return profile == "" or (valid_account(profile) and profile.lower() not in {
-        "edgeforager-analyst", "alphalock-analyst",
-    })
+    return profile == "" or (
+        valid_account(profile)
+        and profile.lower() not in {"edgeforager-analyst", "alphalock-analyst", BEDROCK_PROFILE}
+        and not profile.lower().startswith("edgeforager-research-")
+    )
 
 
 def valid_target(channel: str, value: Any) -> bool:
@@ -91,7 +94,7 @@ def openclaw_command(profile: str) -> tuple[list[str], dict[str, str]]:
     if not valid_profile(profile):
         raise ValueError("Invalid alerts profile")
     args = ["openclaw"] + (["--profile", profile] if profile else [])
-    return args, {k: v for k, v in os.environ.items() if not k.startswith("OPENCLAW_")}
+    return args, {k: v for k, v in child_env().items() if not k.startswith("OPENCLAW_")}
 
 
 def _public_facts(card: dict[str, Any]) -> tuple[str, int, str]:
