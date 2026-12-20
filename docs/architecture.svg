@@ -1,94 +1,134 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="734" viewBox="0 0 840 734" role="img" aria-labelledby="title desc">
-  <title id="title">EdgeForager live Base scan</title>
-  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. An OpenClaw lead runs inside OpenShell B. It proposes a finding. A separate OpenShell C checks the proposal and evaluates eligible Base ideas on held-out quotes. The host serves local inference. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
-  <style>
-    text { font-family: "Liberation Sans", Arial, sans-serif; fill: #132e46 }
-    .label { font-size: 15px; font-weight: 700; letter-spacing: 1.25px }
-    .name { font-size: 24px; font-weight: 700 }
-    .detail { font-size: 19px; fill: #354e61 }
-    .teal { fill: #006253 }
-    .light { fill: #e0edf7 }
-    .white { fill: #fff }
-    .mint { fill: #85e9d0 }
-    .blue { fill: #305779 }
-    .sandbox { fill: #e3f7f1; stroke: #68b4a4; stroke-width: 1.5 }
-    .host { fill: #153650 }
-    .outside { fill: #fff; stroke: #bdcdd8; stroke-width: 1.5 }
-    .arrow { fill: none; stroke: #42647c; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
-    .icon { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
-  </style>
-  <rect width="840" height="734" rx="18" fill="#f4f7fa"/>
-  <!-- The left column is the scan. The right column shows each interaction. -->
-  <g class="arrow">
-    <path d="M216 164v39m-7-8 7 8 7-8M216 346v39m-7-8 7 8 7-8M216 528v39m-7-8 7 8 7-8M476 458h-63m8-7-8 7 8 7"/>
-    <path d="M476 94h-63m8-7-8 7 8 7"/>
-    <path d="M413 259h63m-8-7 8 7-8 7M476 293h-63m8-7-8 7 8 7"/>
-    <path d="M413 640h63" stroke-dasharray="6 7"/>
-    <path d="m468 633 8 7-8 7"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1160" viewBox="0 0 1040 1160" role="img" aria-labelledby="title desc">
+  <title id="title">EdgeForager data flow from market feeds to a research card</title>
+  <desc id="desc">Public prices, odds and news enter the collector in OpenShell A. The host combines a timestamped snapshot with private instructions for the research agent in B. A separate worker in C checks the cited evidence and tests eligible Base ideas on reserved quotes. The host verifies the result and saves a research card in Findings on the local dashboard.</desc>
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#171836"/><stop offset=".52" stop-color="#0d1024"/><stop offset="1" stop-color="#11132b"/>
+    </linearGradient>
+    <radialGradient id="sky">
+      <stop stop-color="#7560eb" stop-opacity=".26"/><stop offset="1" stop-color="#7560eb" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2=".25">
+      <stop stop-color="#163539"/><stop offset="1" stop-color="#162039"/>
+    </linearGradient>
+    <style>
+      text { font-family: "Liberation Sans", Arial, sans-serif; fill: #f6f6ff }
+      .title { font-size: 41px; font-weight: 700; letter-spacing: -1.25px }
+      .heading { font-size: 29px; font-weight: 700; letter-spacing: -.6px }
+      .label { font-size: 15px; font-weight: 700; letter-spacing: 1.65px }
+      .side { font-size: 22px; font-weight: 700; letter-spacing: -.25px }
+      .body { font-size: 20px; fill: #d3d7e9 }
+      .data { font-size: 19px; font-weight: 700; fill: #85f1d6 }
+      .mint { fill: #85f1d6 }
+      .lilac { fill: #c7b0ff }
+      .num { font-size: 19px; font-weight: 700; fill: #10162a; text-anchor: middle }
+      .icon, .line { stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; fill: none }
+      .icon { stroke: #c7b0ff }
+      .line { stroke: #71dec8 }
+      .rule { stroke: #383e5b; stroke-width: 1.25 }
+    </style>
+    <g id="in" class="icon"><path d="M0 0h53m-8-8 8 8-8 8"/><circle r="3" fill="#c7b0ff"/></g>
+    <g id="down" class="line"><path d="M0 0v54m-7-8 7 8 7-8"/></g>
+    <g id="stage"><circle r="22" fill="#85f1d6"/></g>
+    <g id="spark"><path fill="#b9a8ff" d="M0-8Q1-1 7 0 1 1 0 8-1 1-7 0-1-1 0-8Z"/></g>
+  </defs>
+  <rect width="1040" height="1160" rx="24" fill="url(#night)"/>
+  <ellipse cx="800" cy="101" rx="236" ry="100" fill="url(#sky)"/>
+  <g aria-hidden="true">
+    <use href="#spark" x="955" y="75"/><use href="#spark" x="871" y="111"/>
+    <path d="M801 49h4m121 78h2m-152-25h2m83-44h1m113 47h1" stroke="#9b9ac4" stroke-width="3" stroke-linecap="round"/>
   </g>
-  <g transform="translate(24 24)">
-    <rect class="sandbox" width="382" height="140" rx="13"/>
-    <text x="22" y="32" class="label teal">01   /   OPENSHELL A</text>
-    <text x="22" y="68" class="name">Collect public data</text>
-    <text x="22" y="98" class="detail">Request both Base order sizes.</text>
-    <text x="22" y="122" class="detail">Keep your chosen size private.</text>
-  </g>
-  <g transform="translate(484 24)">
-    <rect class="outside" width="332" height="140" rx="13"/>
-    <g class="icon" stroke="#305779" transform="translate(33 28)">
-      <circle r="11"/><ellipse rx="4.5" ry="11"/><path d="M-11 0h22"/>
+  <text x="46" y="46" class="label mint">EDGEFORAGER   /   DATA FLOW</text>
+  <text x="44" y="100" class="title">From market feeds to a research card</text>
+  <text x="46" y="141" class="body">The host moves data between three isolated sandboxes and checks what each one returns.</text>
+  <path class="rule" d="M46 170H994"/>
+  <text x="46" y="209" class="label lilac">WHAT GOES IN</text>
+  <text x="423" y="209" class="label mint">HOW THE DATA CHANGES</text>
+
+  <!-- Each row introduces only the data needed at this stage. -->
+  <g transform="translate(46 257)">
+    <g class="icon" transform="translate(13 -5)">
+      <circle r="12"/><ellipse rx="5" ry="12"/><path d="M-12 0h24"/>
     </g>
-    <text x="56" y="33" class="label blue">PUBLIC WEB</text>
-    <text x="22" y="68" class="name">Approved feeds</text>
-    <text x="22" y="98" class="detail">Base, Yahoo Finance,</text>
-    <text x="22" y="122" class="detail">Polymarket and Hacker News</text>
+    <text x="39" y="2" class="side">Public feeds</text>
+    <text class="body" y="44">Base DEX quotes</text>
+    <text class="body" y="74">Yahoo Finance prices</text>
+    <text class="body" y="104">Polymarket odds</text>
+    <text class="body" y="134">Fed releases and Hacker News</text>
+    <use href="#in" x="294" y="-6"/>
   </g>
-  <g transform="translate(24 206)">
-    <rect class="sandbox" width="382" height="140" rx="13"/>
-    <g class="icon" stroke="#006253" transform="translate(33 28)">
-      <path d="M0-11 10-7v7Q10 7 0 12Q-10 7-10 0v-7Z"/><path d="m-4 0 3 3 5-6"/>
+  <g transform="translate(423 230)">
+    <rect width="571" height="174" rx="18" fill="#1b2040" stroke="#41476b"/>
+    <use href="#stage" x="40" y="40"/><text x="40" y="47" class="num">01</text>
+    <text x="82" y="34" class="label mint">OPENSHELL A   /   COLLECTOR</text>
+    <text x="81" y="72" class="heading">Collect market data</text>
+    <text x="25" y="113" class="body">The collector fetches the selected feeds. The host</text>
+    <text x="25" y="142" class="body">checks the sources and saves what was visible then.</text>
+  </g>
+  <use href="#down" x="463" y="409"/>
+  <text x="505" y="443" class="data">Timestamped snapshot and feed status</text>
+  <path class="rule" d="M46 435H362"/>
+
+  <g transform="translate(46 495)">
+    <g class="icon" transform="translate(1 -20)">
+      <rect x="1" y="10" width="22" height="16" rx="3"/><path d="M6 10V7a6 6 0 0 1 12 0v3m-6 6v4"/>
     </g>
-    <text x="56" y="33" class="label teal">02   /   OPENSHELL B</text>
-    <text x="22" y="68" class="name">OpenClaw lead agent</text>
-    <text x="22" y="98" class="detail">Investigate and propose a finding.</text>
-    <text x="22" y="122" class="detail">Ask local helpers as needed.</text>
+    <text x="39" y="2" class="side">Private context</text>
+    <text class="body" y="44">Your research question</text>
+    <text class="body" y="74">Holdings and position limits</text>
+    <text class="body" y="104">Costs and portfolio fit</text>
+    <text class="body" y="134">Earlier paper outcomes</text>
+    <use href="#in" x="294" y="-6"/>
   </g>
-  <g transform="translate(484 206)">
-    <rect class="host" width="332" height="140" rx="13"/>
-    <text x="22" y="32" class="label mint">TRUSTED HOST</text>
-    <text x="22" y="68" class="name white">Local model</text>
-    <text x="22" y="98" class="detail light">The agent requests inference</text>
-    <text x="22" y="122" class="detail light">through a local broker.</text>
+  <g transform="translate(423 468)">
+    <rect width="571" height="174" rx="18" fill="#1b2040" stroke="#41476b"/>
+    <use href="#stage" x="40" y="40"/><text x="40" y="47" class="num">02</text>
+    <text x="82" y="34" class="label mint">OPENSHELL B   /   OPENCLAW RESEARCHER</text>
+    <text x="81" y="72" class="heading">Research a signal</text>
+    <text x="25" y="113" class="body">The researcher weighs the signal against your limits</text>
+    <text x="25" y="142" class="body">and can ask local helpers to challenge the idea.</text>
   </g>
-  <g transform="translate(24 388)">
-    <rect class="sandbox" width="382" height="140" rx="13"/>
-    <text x="22" y="32" class="label teal">03   /   OPENSHELL C</text>
-    <text x="22" y="68" class="name">Independent validation</text>
-    <text x="22" y="98" class="detail">Check the draft in a clean worker.</text>
-    <text x="22" y="122" class="detail">Replay eligible Base hypotheses.</text>
-  </g>
-  <g transform="translate(484 388)">
-    <rect class="host" width="332" height="140" rx="13"/>
-    <text x="22" y="32" class="label mint">TRUSTED HOST</text>
-    <text x="22" y="68" class="name white">Frozen test</text>
-    <text x="22" y="98" class="detail light">Apply the private mandate.</text>
-    <text x="22" y="122" class="detail light">Supply held-out observations.</text>
-  </g>
-  <g transform="translate(24 570)">
-    <rect class="host" width="382" height="140" rx="13"/>
-    <text x="22" y="32" class="label mint">LOCAL OUTPUT</text>
-    <text x="22" y="68" class="name white">Research card</text>
-    <text x="22" y="98" class="detail light">The host enforces hard limits and</text>
-    <text x="22" y="122" class="detail light">saves the card to your dashboard.</text>
-  </g>
-  <g transform="translate(484 570)">
-    <rect class="outside" width="332" height="140" rx="13"/>
-    <g class="icon" stroke="#305779" transform="translate(33 28)">
-      <path d="M-8-9H8Q11-9 11-6V5Q11 8 8 8H-2L-8 12V8Q-11 8-11 5V-6Q-11-9-8-9Z"/><path d="M-5-3H5M-5 2h6"/>
+  <use href="#down" x="463" y="647"/>
+  <text x="505" y="681" class="data">Proposed verdict and snapshot citation</text>
+  <path class="rule" d="M46 673H362"/>
+
+  <g transform="translate(46 733)">
+    <g class="icon" transform="translate(1 -19)">
+      <path d="M0 4h14m5 0h5M0 13h5m5 0h14M0 22h12m5 0h7"/>
+      <circle cx="16.5" cy="4" r="2.5"/><circle cx="7.5" cy="13" r="2.5"/><circle cx="14.5" cy="22" r="2.5"/>
     </g>
-    <text x="56" y="33" class="label blue">OFF BY DEFAULT</text>
-    <text x="22" y="68" class="name">Chat alerts</text>
-    <text x="22" y="98" class="detail">The host can send a Telegram</text>
-    <text x="22" y="122" class="detail">or WhatsApp message.</text>
+    <text x="39" y="2" class="side">Validation inputs</text>
+    <text class="body" y="44">Original snapshot ID and block</text>
+    <text class="body" y="74">Host calculations</text>
+    <text class="body" y="104">Your validation mandate</text>
+    <text class="body" y="134">Prior quotes for Base reviews</text>
+    <use href="#in" x="294" y="-6"/>
+  </g>
+  <g transform="translate(423 706)">
+    <rect width="571" height="174" rx="18" fill="#1b2040" stroke="#41476b"/>
+    <use href="#stage" x="40" y="40"/><text x="40" y="47" class="num">03</text>
+    <text x="82" y="34" class="label mint">OPENSHELL C   /   VALIDATION WORKER</text>
+    <text x="81" y="72" class="heading">Validate the proposal</text>
+    <text x="25" y="113" class="body">A separate worker checks the citation and limits.</text>
+    <text x="25" y="142" class="body">For Base reviews, it tests if gaps lasted after costs.</text>
+  </g>
+  <use href="#down" x="463" y="885"/>
+  <text x="505" y="919" class="data">Check results and any replay metrics</text>
+
+  <!-- Final destination for the live scan. -->
+  <g transform="translate(46 944)">
+    <rect width="948" height="174" rx="18" fill="url(#card)" stroke="#4a998e" stroke-width="1.5"/>
+    <g class="line" transform="translate(29 26)">
+      <rect width="29" height="21" rx="3"/><path d="M14.5 21v6m-7 0h14M1 6h27"/>
+    </g>
+    <text x="74" y="46" class="label mint">LOCAL DASHBOARD   /   FINDINGS</text>
+    <text x="28" y="89" class="heading">Research card</text>
+    <text x="28" y="125" class="body">The host repeats the checks and</text>
+    <text x="28" y="151" class="body">saves the verdict with its evidence.</text>
+    <path d="M404 25V149" stroke="#37606b"/>
+    <text x="434" y="49" class="data">What you can inspect</text>
+    <text x="434" y="84" class="body">Market, source, observation time and estimated costs</text>
+    <text x="434" y="115" class="body">Strongest objection and suggested next check</text>
+    <text x="434" y="146" class="body">Decision report with supporting evidence</text>
   </g>
 </svg>

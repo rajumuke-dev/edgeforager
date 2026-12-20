@@ -1,39 +1,65 @@
-# EdgeForager architecture
+# How market data becomes a research card
 
-The trusted Rust host coordinates three independent OpenShell roles. A collects public observations. B runs the OpenClaw researcher. C checks the resulting proposal in a fresh sandbox. All handoffs go through the host, which alone can start the next collection.
+A scan starts with the feeds you select in **Collection** and ends with a research card in **Findings** on the local dashboard. The Rust host moves data between three separate OpenShell sandboxes. Each sandbox receives just the inputs for its task.
 
-[Before and after](docs/validation.md#before-and-after) · [Worked examples](docs/validation.md#what-the-recorded-data-showed)
+[![Public feeds enter OpenShell A. Private context joins the snapshot in B. C checks the proposal against original evidence. The host saves the resulting research card in Findings on the local dashboard.](docs/architecture.png)](docs/architecture.svg)
 
-[![Public collection, private analysis and optional delivery on the local inference path](docs/architecture.svg)](docs/architecture.png)
+[Configure collection](docs/operations.md#choose-what-to-collect) · [Try validation](docs/validation.md) · [Run the checks](docs/operations.md#integration-tests)
 
-[Run the checks](docs/operations.md#integration-tests) · [Configure collection](docs/operations.md#choose-what-to-collect) · [Connect a private model](docs/private-model.md)
+## 1. Collect market data in OpenShell A
 
-## Public requests in OpenShell A
+The host turns your watchlist and feed settings in `collection.json` into a [public request plan](rust/plan.rs). The [collector](rust/collection.rs) checks the effective sandbox policy before the [worker](rust/feed.rs) contacts the selected [approved feeds](policies/collector.yaml).
 
-The host reads `collection.json` and derives a [public plan](rust/plan.rs) for the current cycle. It includes the selected instruments, event parameters, public search terms and approved feeds. Disabled lists, retention settings, private instructions, holdings, model credentials and alert destinations stay on the host.
+| Source | What enters the snapshot |
+|---|---|
+| Base RPC and network status | Uniswap and PancakeSwap WETH/USDC quotes, block number, gas inputs and optional status |
+| Yahoo Finance | Stock, ETF and futures prices, reference closes and recent ranges |
+| Polymarket | Event outcomes, prices, volume and liquidity |
+| Federal Reserve and Hacker News | Releases, headlines, discussion excerpts and publication times |
 
-The [collector](rust/collection.rs) creates a disposable Debian sandbox, checks the effective policy and uploads the binary and plan. The [worker](rust/feed.rs) validates the plan, fetches from [approved destinations](policies/collector.yaml) and returns a snapshot with a fresh capture ID, request hashes and any feed errors. The host checks the handoff, screens untrusted text, records news revisions in SQLite and stores the snapshot locally. The launcher requests sandbox deletion on exit.
+Providers can see symbols, search terms, timing and the source network. The public plan excludes your portfolio, research question, private limits and model credentials. For Base, the collector requests both 0.07 and 0.70 WETH so the request does not reveal your chosen size.
 
-**Providers can see the queries, symbols, timing and source network.** The preview shows the public parameters before a scan. Keep portfolio details and research hypotheses in **Private instructions**. OpenShell B has no interface for requesting an extra public search.
+**What moves on.** The host verifies the capture ID and request details, screens untrusted text and saves a timestamped snapshot in `state/staged`. It records news revisions in SQLite so a later edit cannot silently change what an earlier researcher saw. Feed errors travel with the snapshot.
 
-## Private analysis in OpenShell B
+## 2. Research a signal in OpenShell B
 
-1. The [host](rust/scan.rs) calculates portfolio fit, scores the evidence and selects earlier settled lessons. It stages the snapshot, private mandate, rules, portfolio, relevant history, order management data and triage output. It excludes notification settings.
-2. The [launcher](rust/analyst/sandbox.rs) creates a fresh OpenShell B and checks for an effective [policy with no outbound destinations](policies/agent.yaml) before uploading private data. The [guest](rust/analyst/guest.rs) starts `openclaw agent --local` with a temporary profile, one provider, no fallback and no host plugins.
-3. The lead chooses among `read`, `write`, `edit`, `exec` and `process`. Inside B, `/sandbox/agent agent-worker tools --help` lists research operations and `/sandbox/agent agent-worker tools --limits` previews review eligibility. Local helpers share the workspace, model and time budget. The scan allows 180 seconds and at most 32 model requests.
-4. The host takes the draft text and runtime metadata, then requests deletion of B. The preview has no authority over the final decision. Free-form commentary remains unverified.
+The [host](rust/scan.rs) combines the snapshot with your question, holdings, rules and previously settled observations. It calculates portfolio fit and estimated costs before the [OpenClaw researcher](rust/analyst.rs) begins. For Base, this is where the host selects the route for your private size.
 
-The workspace is writable. Staged input files start with read-only permissions, but the analyst can run general shell commands. Treat guest output as untrusted. The host checks the reported model, provider, session, fallback and tool use. It requests deletion of B after the turn. Deletion alone cannot establish secure erasure.
+The researcher can inspect the snapshot, compare sizes and look up past outcomes. With local inference, it can ask a helper a narrower question, such as whether gas would erase a quoted spread. Helpers share B’s evidence, model and time budget. Neither the researcher nor its helpers can request a new public search. A helper’s answer is a second opinion within the same workspace.
 
-## Independent validation in OpenShell C
+**What moves on.** The researcher returns a proposed verdict, snapshot ID and block, summary, strongest objection and suggested next check. The host keeps the prose for the card and requests deletion of B. It passes only the citation and proposed verdict from the draft to C, alongside the host’s own evidence.
 
-For a scan, the [host](rust/research/validation.rs) extracts the proposed citation and verdict, drops commentary and supplies the original snapshot ID, block, fit flag, expected edge and conviction tier. A fresh `ef-c-*` sandbox uses the same offline policy as B, its own filesystem and a Rust worker with no model. It checks the citation, integer block, verdict, positive modeled edge, recognized conviction tier and portfolio fit. Every scan requires this step. The [host](rust/decisions.rs) repeats the checks against the originals. A failed launch, disagreement or missing answer cannot approve a review.
+## 3. Validate the proposal in OpenShell C
 
-A qualifying live Base recommendation additionally requires the [historical gate](docs/validation.md#what-passes). A study with a reserved period closes B and freezes its rules before the host supplies quotes to C. Only the independent replay receives the held-out inputs inside OpenShell. The host recomputes the answer from the same evidence. The original discovery and exploratory replay summaries remain available for comparison.
+A [fresh Rust worker](rust/research/validation.rs) checks the citation against the original snapshot ID and block. For a proposed `REVIEW`, it also checks portfolio fit, positive modeled edge and a recognized conviction tier. The worker has its own filesystem and runs without a language model.
 
-The Validation tab also accepts direct questions. A separate disposable C sandbox runs a local OpenClaw test designer with only the read tool, the question, supported market parameters and private validation constraints. This session cannot see holdout data, B's workspace, portfolio, raw researcher notes or notification settings. It returns a bounded rule and objection. The host freezes the rule, window and mandate before loading the evaluation evidence into a clean C worker. A saved structured proposal skips the designer entirely. No agent-supplied program runs on the host.
+For an eligible live Base review, the host additionally supplies the private validation mandate and prior quotes. C tests whether historical spreads on the original route and size still covered costs at the one-minute horizon. The current quote stays outside that sample. A missing baseline, insufficient outcomes or a failed mandate check prevents approval. The [worked examples](docs/validation.md#what-the-recorded-data-showed) show why even a large initial gap can fail.
 
-The [validation ledger](rust/research/validation/runs.rs) stores private results and calculates forward checkpoints from retained observations. Historical replays and forward reports are research records. They cannot dispatch messages. See [storage and follow-up](docs/validation.md#storage-and-follow-up).
+**What moves on.** C returns the checks and any replay measurements. The [host](rust/decisions.rs) repeats the calculations using the original inputs. A disagreement or missing result cannot approve a review.
+
+## Where the results go
+
+The host writes each completed decision to `state/cards` and its evidence to `state/traces` under the same card ID. The [local dashboard](http://127.0.0.1:18895/#/findings) displays the research card in **Findings**, including rejected ideas. **View decision report** opens the original snapshot summary, the researcher’s recommendation, validation checks and any later paper outcome. A new scan of the same block gets a different card ID.
+
+For a dedicated live Base scan, the host requests both sizes again after the decision, at least one minute after the original observation and subject to a five-minute deadline. [Paper settlements](rust/decisions/memory.rs) compare the original route and size with later evidence. A missing quote stays unknown. Each new scan can draw on outcomes that were already settled when the scan began.
+
+## How a direct validation question differs from a scan
+
+The **Validation** tab also works from saved evidence. It does not start collection.
+
+| Starting point | Who defines the test | Where to read the result |
+|---|---|---|
+| A question in Validation | A local OpenClaw agent in a disposable C sandbox reads the question, supported parameters and mandate. It proposes one rule and an objection, without seeing reserved quotes. | Validation history |
+| A saved study hypothesis | The host reuses the exact rule you select in Reports. | Validation history |
+| A [study](rust/research/study.rs) with a reserved period | Researchers in B use discovery data. The host closes B and freezes the proposals before opening the reserved period. | The study report and validation history |
+
+For each path, the host fixes the rule, window and constraints before giving the evaluation data to a clean C worker. The test designer and scoring worker never share a workspace. The [validation ledger](rust/research/validation/runs.rs) keeps the results in `state/validations`. Later dedicated Base collections supply new observations for the [1, 7 and 30 day checkpoints](docs/validation.md#storage-and-follow-up).
+
+## Sandbox boundaries
+
+The [launcher](rust/analyst/sandbox.rs) verifies a [policy with no public network destinations](policies/agent.yaml) before staging private data in B or C. Each OpenClaw turn starts with a temporary profile, one provider, no fallback and no host plugins. The researcher can use `read`, `write`, `edit`, `exec` and `process`. The test designer has only `read`.
+
+Staged files start with read-only permissions, but B has a writable workspace and can run shell commands. The host treats its output as untrusted and checks the reported model, provider, session, fallback and tool use. It requests sandbox deletion after use. Deletion alone cannot establish secure erasure.
 
 ## Where prompts go
 
@@ -44,19 +70,11 @@ Each agent calls a loopback adapter inside its sandbox. The adapter passes bound
 
 Host processes, model services, OpenShell, local storage and the dashboard remain trusted. The agent sandbox policy cannot control a host model server's own logging or network access.
 
-## Live Base confirmation and alerts
-
-A dedicated live `crypto` scan requests both 0.07 and 0.70 WETH across Uniswap and PancakeSwap on Base. The [host calculator](rust/research/market.rs) selects a route for the private size. After analysis, the host requests both sizes at the next minute checkpoint for every verdict, subject to a five-minute deadline. Timing can reveal how long the analyst took. A recheck must be at least a minute after the original observation. Dispatch must start within five minutes of the original and 15 seconds of confirmation. Mixed-market scans use the general analysis path.
-
-The [sender](rust/decisions/alerts.rs) checks the original route and size against a later block observed after the decision. A missing, early or stale recheck blocks delivery. A local card can still be saved. Only the host knows the optional Telegram or WhatsApp destination. Templates exclude the model's prose, holdings and private size. Timing and topic can still reveal interests.
-
-[Settlements](rust/decisions/memory.rs) measure later paper outcomes. [Historical studies](rust/research/study.rs) use separate local-only sessions. The host stages discovery data and previous contributions, then evaluates proposals against later quotes. Neither path places orders.
-
 ## Local run reports
 
 The broker records each successful request with its session and latency. Tool results are observed in the next request and deduplicated within each session. The trace omits system messages, hidden reasoning and provider credentials. It includes the assigned task, recognized operations, tool result fingerprints and helper session labels. Private scan commands and raw helper replies stay out of the trace. Study arguments and results are excerpted at 2,048 and 4,096 characters respectively. Each session stops adding tool details after reaching 64 KiB and marks the omission. Treat all model and tool text as untrusted.
 
-Private files in `state/traces` capture the inputs and checks for a saved card. Files in `state/delivery` record the subsequent notification decision. These summaries persist with the research records when public snapshots expire. The local dashboard lists reports at `GET /api/reports` and serves individual reports at `GET /api/reports/{id}`. It joins records by card ID and checks snapshot and session identity. It can also read historical alert and settlement ledgers. A missing record stays unknown.
+Decision traces persist with research records after public snapshots expire. The local dashboard lists reports at `GET /api/reports` and serves individual reports at `GET /api/reports/{id}`. It joins records by card ID and checks snapshot and session identity. It links later paper outcomes when available. A missing record stays unknown.
 
 Study reports contain the discovery file hashes and each researcher's start, finish, available board files, calls and response. Runtime data stays out of the peer board. The dashboard sorts events by UTC time and splits the timeline into lanes only for recorded overlapping session intervals. The intervals include sandbox setup and tool use. Tools are timestamped when the broker sees their results. The dashboard preserves the order of older untimed entries without assigning synthetic times.
 

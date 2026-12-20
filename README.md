@@ -13,7 +13,7 @@
 
 Meet [Mo](docs/mascot.md), your market scout. Choose the public data Mo should gather, then give the analyst a private research question. Each research card brings back evidence, the strongest objection and a suggested next check.
 
-**Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Chat alerts are off by default.
+**Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Research cards appear on the local dashboard.
 
 [Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
 
@@ -82,7 +82,7 @@ See [collection controls and overrides](docs/getting-started.md#collection-contr
 
 ## Run a live scan
 
-Prepare [local inference](docs/getting-started.md#local-inference) or [Amazon Bedrock](docs/getting-started.md#amazon-bedrock). The local example requires OpenClaw, a running OpenShell gateway and a tool-capable model. Choose local-only delivery during setup.
+Prepare [local inference](docs/getting-started.md#local-inference) or [Amazon Bedrock](docs/getting-started.md#amazon-bedrock). The local example requires OpenClaw, a running OpenShell gateway and a tool-capable model. Choose the local-only option during setup.
 
 ```bash
 ./install.sh --check
@@ -112,13 +112,13 @@ Reports are private. Study tool arguments and results can contain research text.
 
 ## Architecture
 
-[![OpenShell A collects quotes, B proposes findings and C checks them. The host recomputes the results and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
+[![Market feeds enter OpenShell A, the OpenClaw researcher in B examines the snapshot, and C checks the proposal. The host saves a research card in Findings on the local dashboard.](docs/architecture.png)](docs/architecture.svg)
 
-The Rust CLI runs the collector, dashboard, model relay, calculations, validation and historical replay. OpenClaw runs inside a fresh OpenShell B sandbox for each scan. It can investigate the staged evidence and ask local helpers. A separate OpenShell C checks the draft. The host independently recomputes the checks before saving a card or sending an alert.
+The host carries each result to the next stage. Only the [collector](policies/collector.yaml) contacts market providers. Your private question and holdings enter at the research stage. The [validation worker](rust/research/validation.rs) checks the proposal against the original evidence before the host saves the research card.
 
-For a dedicated live crypto scan, OpenShell A requests **both 0.07 and 0.70 WETH**. The host chooses the relevant size privately and requests both sizes again after the decision, at least a minute from the first observation, within a five-minute window for every verdict. It checks the same route and size before a Base alert. Combined market scans use general ranking. Choose `crypto` alone for dedicated Base checks.
+For a dedicated live Base scan, the collector requests both 0.07 and 0.70 WETH. The host selects your size privately. It requests both sizes again after the decision to check whether the spread lasted. Open the card’s **View decision report** link to inspect the evidence and any later paper outcome.
 
-The [collector policy](policies/collector.yaml) lists approved public destinations. The [analyst policy](policies/agent.yaml) gives B no public network destinations. See [architecture](ARCHITECTURE.md) for the trust boundaries. Historical reports from the earlier Python implementation describe their own test conditions.
+See [the full data flow](ARCHITECTURE.md) for sandbox boundaries and [direct validation](ARCHITECTURE.md#how-a-direct-validation-question-differs-from-a-scan) for how a question becomes a test without a new scan.
 
 ## Development
 
