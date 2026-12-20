@@ -1,3 +1,4 @@
+mod schedule;
 use crate::{
     analyst::{self, Analyst},
     collection, decisions, now,
@@ -6,7 +7,9 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use schedule::Feed;
 use serde_json::{Value as V, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     fs, thread,
     time::{Duration, Instant},
@@ -39,6 +42,7 @@ pub struct Watch {
     asset_class: String,
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..=86400))]
     interval: Option<u64>,
+    /// Public scan count, or zero to run continuously. Busy analysts take the newest pending snapshot.
     #[arg(long, default_value_t = 0)]
     cycles: u64,
     #[arg(long, default_value = "watch")]
@@ -115,8 +119,8 @@ pub fn examine(
     let portfolio = &private["portfolio"];
     let fit = research::fit(bundle, portfolio)?;
     let alpha = research::alpha(bundle, &fit, portfolio, &rules, &oms)?;
-    let recall = decisions::recall(bundle, strategy)?;
-    let input = json!({"bundle":bundle,"profile":private,"fit":fit,"alpha_metrics":alpha,"edge_rules":rules,"oms_context":oms,"recall":recall,"verification":verify});
+    let (recall, outcomes) = decisions::scan_recall(bundle, strategy)?;
+    let input = json!({"bundle":bundle,"profile":private,"fit":fit,"alpha_metrics":alpha,"edge_rules":rules,"oms_context":oms,"recall":recall,"prior_outcomes":outcomes,"verification":verify});
     let scored = chrono::Utc::now();
     let mut turn = manager.analyze(&input, live_decision, probe)?;
     turn["trace"]["scored_utc"] = json!(scored.to_rfc3339());
@@ -131,7 +135,8 @@ fn cycle(
     strategy: &str,
     manager: &Analyst,
     live_decision: bool,
-    archive: Option<(u64, Option<&str>)>,
+    mut b: V,
+    feed: Option<&Feed>,
 ) -> Result<V> {
     checks(p, plan, strategy)?;
     let priority = fs::File::options()
@@ -144,13 +149,8 @@ fn cycle(
         .tempfile_in(state().join("activity"))?;
     active.as_file().lock()?;
     ensure!(!crate::stopping(), "Scan cancelled");
-    let mut b = match archive {
-        Some((block, note)) => collection::replay(block, note)?,
-        None => collection::live(plan, live_decision)?,
-    };
-    ensure!(!crate::stopping(), "Scan cancelled");
-    let dex = archive.is_none() && plan.asset() == "crypto" && decisions::production(strategy);
-    if archive.is_none() {
+    let dex = feed.is_some() && plan.asset() == "crypto" && decisions::production(strategy);
+    if feed.is_some() {
         decisions::settle(&b, strategy)?;
     }
     if dex {
@@ -168,16 +168,8 @@ fn cycle(
             .unwrap_or_default();
     }
     let result = examine(&b, p, strategy, manager, live_decision, false)?;
-    // A fresh observation must follow the decision. Every verdict uses
-    // the same public two-size quote plan, including a rejected finding.
     let later = if dex {
-        match refresh(&b) {
-            Ok(quote) => Some(quote),
-            Err(err) => {
-                eprintln!("Base recheck unavailable. Alert withheld. {err:#}");
-                None
-            }
-        }
+        feed.and_then(|f| f.confirmation(&result["card"]))
     } else {
         None
     };
@@ -212,24 +204,6 @@ fn cycle(
         json!({"card_id":card["card_id"],"verdict":card["verdict"],"alpha_score":card["alpha_metrics"]["alpha_score"],"delivery_reason":delivery["reason"],"dex_screen":delivery["dex_screen"]}),
     )
 }
-fn refresh(b: &V) -> Result<V> {
-    let observed = b["raw_quotes"]["t"]
-        .as_i64()
-        .context("Missing Base quote time")?;
-    let age = || chrono::Utc::now().timestamp_millis() - observed * 1000;
-    let delay = decisions::refresh_after(age()).context("Base confirmation window elapsed")?;
-    let until = Instant::now() + delay;
-    while Instant::now() < until {
-        ensure!(!crate::stopping(), "Recheck cancelled");
-        thread::sleep(Duration::from_millis(100));
-    }
-    ensure!(!crate::stopping(), "Recheck cancelled");
-    ensure!(
-        age() < decisions::RECHECK_AGE * 1000,
-        "Base confirmation window elapsed"
-    );
-    collection::live(&Plan::base_only(None), false)
-}
 pub fn run(a: Run) -> Result<()> {
     let mut p = profile()?;
     if let Some(name) = a.model {
@@ -249,19 +223,31 @@ pub fn run(a: Run) -> Result<()> {
     checks(&p, &plan, &a.strategy)?;
     let region = a.bedrock_region.as_deref();
     analyst::validate_route(model(&p)?, region)?;
-    let manager = Analyst::new(model(&p)?, region)?;
-    cycle(
-        &p,
-        &plan,
-        &a.strategy,
-        &manager,
-        a.live_decision,
-        archived.then_some((a.block, a.status_note.as_deref())),
-    )?;
-    if !archived {
-        collection::expire(s.retention_days)?
+    if archived {
+        let manager = Analyst::new(model(&p)?, region)?;
+        cycle(
+            &p,
+            &plan,
+            &a.strategy,
+            &manager,
+            a.live_decision,
+            collection::replay(a.block, a.status_note.as_deref())?,
+            None,
+        )?;
+        return Ok(());
     }
-    Ok(())
+    live(
+        p,
+        Watch {
+            asset_class: a.asset_class,
+            interval: None,
+            cycles: 1,
+            strategy: a.strategy,
+            no_live_decision: !a.live_decision,
+            bedrock_region: a.bedrock_region,
+        },
+        false,
+    )
 }
 
 pub fn watch(a: Watch) -> Result<()> {
@@ -274,58 +260,88 @@ pub fn watch(a: Watch) -> Result<()> {
 
     let first = Settings::load()?.plan(&a.asset_class, true)?;
     checks(&p, &first, &a.strategy)?;
+    analyst::validate_route(model(&p)?, a.bedrock_region.as_deref())?;
+    live(p, a, true)
+}
+
+// Unblock the other side even if a worker unwinds during a scan.
+struct SignalOnExit<'a>(&'a AtomicBool);
+impl Drop for SignalOnExit<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+fn live(p: V, a: Watch, watch: bool) -> Result<()> {
+    let specialist = !a.no_live_decision
+        && (!watch || (p["use_decision_model"] == true && a.bedrock_region.is_none()));
+    let feed = Feed::default();
+    thread::scope(|scope| {
+        let collector = scope.spawn(|| {
+            let _close = SignalOnExit(&feed.closed);
+            schedule::produce(
+                &feed,
+                &a.asset_class,
+                a.cycles,
+                a.interval,
+                specialist,
+                watch,
+            )
+        });
+        let result = {
+            let _cancel_unbounded = (a.cycles == 0).then(|| SignalOnExit(&feed.shutdown));
+            consume(&feed, &p, &a, specialist, watch)
+        };
+        collector
+            .join()
+            .map_err(|_| anyhow::anyhow!("Public collector panicked"))??;
+        result
+    })
+}
+
+fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Result<()> {
     let mut manager = None;
-    let specialist =
-        !a.no_live_decision && p["use_decision_model"] == true && a.bedrock_region.is_none();
-    let mut last_news = None::<(String, Instant)>;
     let mut count = 0;
+    let mut skipped = 0;
     let mut failures = 0;
     let mut report = json!({"started_ts":now(),"cards_generated":[],"errors":[]});
-    while !crate::stopping() && (a.cycles == 0 || count < a.cycles) {
-        if crate::control::paused()? {
-            if a.cycles == 1 {
-                return Ok(());
+    while !crate::stopping() {
+        let done = feed.closed.load(Ordering::Acquire);
+        let sample = feed.pending.lock().unwrap().take();
+        let Some(sample) = sample else {
+            if done {
+                break;
             }
-            // Release the managed model while parked. Keep the watch lock,
-            // CLI options and remaining cycle count until resume or stop.
-            manager = None;
-            thread::sleep(Duration::from_millis(250));
-            continue;
-        }
-        let start = Instant::now();
-        let analyst = match &manager {
-            Some(analyst) => analyst,
-            None => manager.insert(Analyst::new(model(&p)?, a.bedrock_region.as_deref())?),
-        };
-        if crate::control::paused()? {
-            continue;
-        }
-        count += 1;
-        let s = Settings::load()?;
-        let interval = a.interval.unwrap_or(s.interval);
-        let full = s.plan(&a.asset_class, true)?;
-        let key = serde_json::to_string(&full)?;
-        let due = last_news
-            .as_ref()
-            .is_none_or(|(k, t)| *k != key || t.elapsed().as_secs() >= s.news_interval);
-        let plan = if due {
-            full
-        } else {
-            s.plan(&a.asset_class, false)?
-        };
-        eprintln!(
-            "Cycle {count} · {} · news {}",
-            plan.asset(),
-            if due { "on" } else { "deferred" }
-        );
-        let (field, row) = match cycle(&p, &plan, &a.strategy, analyst, specialist, None) {
-            Ok(row) => {
-                if due {
-                    last_news = Some((key, start))
-                }
-                collection::expire(s.retention_days)?;
-                ("cards_generated", row)
+            if watch && crate::control::paused()? {
+                manager = None;
             }
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        skipped += sample.number - count - 1;
+        count = sample.number;
+        let plan = sample.plan;
+        let result = sample.result.and_then(|bundle| {
+            checks(p, &plan, &a.strategy)?;
+            let analyst = match &manager {
+                Some(existing) => existing,
+                None => manager.insert(Analyst::new(model(p)?, a.bedrock_region.as_deref())?),
+            };
+            cycle(
+                p,
+                &plan,
+                &a.strategy,
+                analyst,
+                specialist,
+                bundle,
+                Some(feed),
+            )
+        });
+        if !watch {
+            return result.map(|_| ());
+        }
+        let (field, row) = match result {
+            Ok(row) => ("cards_generated", row),
             Err(_) if crate::stopping() => break,
             Err(err) => {
                 failures += 1;
@@ -342,25 +358,25 @@ pub fn watch(a: Watch) -> Result<()> {
             items.remove(0);
         }
         report["asset_class"] = json!(plan.asset());
-        report["cycles_completed"] = json!(count - failures);
+        report["cycles_completed"] = json!(count - skipped - failures);
+        report["cycles_skipped"] = json!(skipped);
         report["cycles_failed"] = json!(failures);
         report["updated_ts"] = json!(now());
         save_json(state().join("audit/watch_soak.json"), &report)?;
         if count == a.cycles {
             break;
         }
-        let sleep = Duration::from_secs(interval)
-            .saturating_sub(start.elapsed())
-            .max(Duration::from_secs(1));
-        let until = Instant::now() + sleep;
-        while !crate::stopping() && !crate::control::paused()? && Instant::now() < until {
-            thread::sleep(Duration::from_millis(250))
-        }
+    }
+    // The collector can still be checking both sizes after the last private
+    // turn. Advertise the idle model only after it has actually been released.
+    drop(manager);
+    if let Ok(id) = std::env::var("INVOCATION_ID") {
+        report["scan_invocation"] = json!(id);
     }
     report["stopped_utc"] = json!(chrono::Utc::now().to_rfc3339());
     save_json(state().join("audit/watch_soak.json"), &report)?;
     ensure!(
-        count == 0 || failures < count,
+        count == 0 || failures < count - skipped,
         "All {failures} cycles failed"
     );
     Ok(())

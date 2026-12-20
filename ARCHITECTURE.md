@@ -23,11 +23,15 @@ The [collector](rust/collection.rs) reads your selection of **data feeds** and r
 
 EdgeForager sends the collector a [list of what to request](rust/plan.rs). Providers can see the selected symbols, search terms, timing and network address. Your private question, holdings and spending limits stay out of those requests. For the two exchanges on Base, the collector asks about both standard amounts so the request does not reveal which one you chose.
 
+A [public scheduler](rust/scan/schedule.rs) hands off each new snapshot without waiting for the private model. If either standard amount shows a positive cross-exchange difference before gas, the collector can take five additional observations in the same public sandbox. They are marked as follow-ups. The provider can infer the public sampling rule.
+
 **What moves to step 2?** A copy of the data as it appeared at the time, including sources and any missing information. EdgeForager saves that copy so later changes to a news story cannot rewrite what the agent saw.
 
 ## 2. Explore the idea in OpenShell B
 
 The [OpenClaw researcher](rust/analyst.rs) receives the saved data, your private question and your limits. [EdgeForager](rust/scan.rs) calculates costs and checks whether the amount fits your budget. The agent can compare the prices and look at what happened to similar ideas in the past.
+
+For local live scans the host prepares a [bounded history](rust/research/history.rs) of earlier evidence. The agent can search prices, screened news, quotes and settled outcomes inside B. Search terms stay in the private environment. Missing data produces a gap in the evidence. No search starts a public request.
 
 With a local model, the researcher can ask another OpenClaw agent to check a specific point. For example, would buying a larger amount erase the price difference? Both agents work from the same evidence in B. OpenShell blocks them from contacting the data providers.
 
@@ -66,7 +70,7 @@ Host processes, model services, OpenShell, local storage and the dashboard remai
 
 ### How Base price checks work
 
-For a dedicated live Base scan, the collector requests 0.07 and 0.70 WETH. The host selects the route and size privately. After the decision it requests both sizes again, at least one minute after the original observation and subject to a five-minute deadline. [Paper settlements](rust/decisions/memory.rs) compare the original route and size with later evidence. Each new scan can draw on outcomes that were already settled when the scan began.
+For a dedicated live Base scan, the collector requests 0.07 and 0.70 WETH. The host selects the route and size privately. The collector keeps checking both sizes on its public schedule. The host selects a fresh observation after the decision and at least one minute after the original quote, within the five-minute deadline. Analysis time affects which observations qualify for delivery. Shared resources, source delays and timer restarts can still affect network timing. [Paper settlements](rust/decisions/memory.rs) compare the original route and size with later evidence. Each new scan can draw on outcomes that were already settled when the scan began.
 
 ### What the dashboard stores
 

@@ -3,6 +3,28 @@ use crate::{guest_binary, root};
 use std::{io::BufReader, process::Child};
 use wait_timeout::ChildExt;
 
+#[derive(Debug)]
+pub(crate) struct StudyWindowEnded;
+
+impl std::fmt::Display for StudyWindowEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Research time exhausted")
+    }
+}
+
+impl std::error::Error for StudyWindowEnded {}
+
+// Setup and turn budgets are rounded down separately. The broker can run out
+// of time just before the scheduler's absolute deadline.
+fn chat_budget(role: &str, limit: Duration, elapsed: Duration) -> Result<Duration> {
+    let left = limit.saturating_sub(elapsed);
+    if role == "research" && left <= Duration::from_secs(5) {
+        return Err(StudyWindowEnded.into());
+    }
+    ensure!(!left.is_zero(), "Agent timed out");
+    Ok(left)
+}
+
 fn openshell(seconds: u64) -> Command {
     let mut cmd = clean("timeout");
     cmd.args(["--kill-after=5", &seconds.to_string(), "openshell"]);
@@ -254,11 +276,15 @@ impl Sandbox {
                     if verify && completed == 0 {
                         probes["analyst"] = self.process()?;
                     }
-                    let time = Duration::from_secs(limit)
-                        .checked_sub(start.elapsed())
-                        .context("Agent timed out")?;
+                    let budget = Duration::from_secs(limit);
+                    let time = chat_budget(role, budget, start.elapsed())?;
                     let requested = Instant::now();
-                    let (stream, reply) = model.chat(chat, time)?;
+                    let (stream, reply) = match model.chat(chat, time) {
+                        Err(e) if role == "research" && start.elapsed() >= budget => {
+                            return Err(e.context(StudyWindowEnded));
+                        }
+                        result => result?,
+                    };
                     trace.complete(requested.elapsed());
                     send_frame(&mut pipe, if stream { "stream" } else { "json" }, &reply)?;
                     completed += 1;
@@ -322,4 +348,25 @@ fn reject_wide_or_stale_policies() {
         p["policy"]["network_policies"] = bad;
         assert!(!policy_ok(&p, "test"));
     }
+}
+
+#[test]
+fn stop_new_study_requests_before_broker_timeout() {
+    let limit = Duration::from_secs(180);
+    for elapsed in [175, 180, 181] {
+        let error = chat_budget("research", limit, Duration::from_secs(elapsed)).unwrap_err();
+        assert!(error.is::<StudyWindowEnded>());
+    }
+    assert_eq!(
+        chat_budget("research", limit, Duration::from_secs(174))
+            .unwrap()
+            .as_secs(),
+        6
+    );
+    assert_eq!(
+        chat_budget("analyst", limit, Duration::from_secs(179))
+            .unwrap()
+            .as_secs(),
+        1
+    );
 }

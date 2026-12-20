@@ -15,43 +15,9 @@ use uuid::Uuid;
 
 const LIVE: &str = "live-openshell-a";
 const QUOTE_AGE: i64 = 1200;
-const CAPTURE_AGE: i64 = 15;
-const RECHECK_SECONDS: i64 = 60;
+pub(crate) const CAPTURE_AGE: i64 = 15;
+pub(crate) const RECHECK_SECONDS: i64 = 60;
 pub(crate) const RECHECK_AGE: i64 = 5 * 60;
-
-/// Return the next minute checkpoint after analysis, leaving one second for
-/// the RPC head to advance. Late decisions get a single immediate refresh.
-pub(crate) fn refresh_after(elapsed_ms: i64) -> Option<std::time::Duration> {
-    let elapsed = elapsed_ms.max(0);
-    if elapsed >= RECHECK_AGE * 1000 {
-        return None;
-    }
-    let minute = RECHECK_SECONDS * 1000;
-    let checkpoint = ((elapsed + minute - 1) / minute).max(1) * minute;
-    let target = checkpoint.min((RECHECK_AGE - CAPTURE_AGE) * 1000);
-    let delay = (target + 1000 - elapsed).max(1000);
-    (elapsed + delay < RECHECK_AGE * 1000).then(|| std::time::Duration::from_millis(delay as u64))
-}
-
-#[test]
-fn refresh_is_after_the_decision_and_inside_the_window() {
-    for (decision, refresh) in [
-        (0, 61),
-        (59, 61),
-        (60, 61),
-        (103, 121),
-        (181, 241),
-        (260, 286),
-        (295, 296),
-    ] {
-        assert_eq!(
-            refresh_after(decision * 1000).unwrap().as_secs() as i64,
-            refresh - decision
-        );
-    }
-    assert!(refresh_after(299_000).is_none());
-    assert!(refresh_after(300_000).is_none());
-}
 
 fn strval(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
@@ -224,7 +190,7 @@ fn authoritative(bundle: &Value, fit: &Value) -> Value {
 use crate::{home, now, read_json, research, root, save_json, state};
 pub use alerts::{deliver, demo_alert, demo_preview, notifications};
 pub use channels::configure_alerts;
-pub use memory::{MemoryArgs, memory, memory_md, recall, settle, settle_follow};
+pub use memory::{MemoryArgs, memory, memory_md, recall, scan_recall, settle, settle_follow};
 pub use settings::{ConnectArgs, EdgeArgs, connect, default_rules, edge, oms, rules};
 
 fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {

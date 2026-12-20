@@ -32,7 +32,7 @@ fn optional(n: &V) -> f64 {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Quote {
+pub(crate) struct Quote {
     pub t: i64,
     pub b: u64,
     base: u64,
@@ -126,6 +126,12 @@ impl Quote {
         }
         let (_, _, _, a, z) = top.unwrap();
         (a, z)
+    }
+    pub(crate) fn public_gap(&self) -> bool {
+        (0..2).any(|size| {
+            let (buy, sell, _) = self.amounts(self.best(size), size);
+            sell > buy
+        })
     }
     fn amounts(&self, (a, z): (usize, usize), index: usize) -> (i128, i128, i128) {
         let buy = self.pools[a][1 + 2 * index] as i128;

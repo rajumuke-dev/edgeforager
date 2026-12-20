@@ -18,3 +18,16 @@ Network access, sandbox startup and inference are outside this benchmark. End-to
 - Chromium checks covered the dashboard from 320 to 1280 pixels wide. They exercised navigation, the clipboard action, public request previews, settings persistence, invalid symbols and private instructions.
 
 These checks cover the listed cases. Provider availability and model outputs can vary. Live AWS Bedrock billing and external Telegram or WhatsApp delivery were not exercised.
+
+## Independent collection and local history · 20 December 2026
+
+Two disposable live Base scans used OpenShell, OpenClaw and a synthetic loopback model with a deliberate 17-second delay on each first response. External delivery was disabled. These checks exercised the development build during implementation.
+
+| Check | Observed result |
+|---|---|
+| Collection during inference | Initial block 73,083,331 arrived at 22:50:42 UTC. The next scheduled block 73,083,435 arrived at 22:51:03 while the fixture was still delaying its response. The first card was saved at 22:51:13. |
+| Local history inside B | The first search covered 12,541 prior Base observations. The second covered 12,542, including the first scan and excluding the later confirmation already on disk. Both searches returned two rows. |
+| Post-decision checks | Both cards recorded a recheck, at blocks 73,083,753 and 73,084,055 respectively. Both had delivery disabled. The five independent checks following the last primary had block timestamps 64, 124, 184, 244 and 289 seconds later. All seven public request hashes matched. |
+| Extra sampling | In a separate test build the trigger was forced on one ordinary public snapshot. Five later heads arrived with block timestamps 1, 5, 15, 30 and 44 seconds after the initial block. All six public request hashes matched. Each extra record had the original trigger block and `quotes_only=true`. |
+
+The forced trigger exercises sampling and handoff. The production trigger is tested separately with recorded and synthetic quotes. These checks do not measure the frequency of natural events, prove confidentiality of all traffic or assess investment performance. The sandbox shell also returned a warning about a denied write to `/proc/self/oom_score_adj` alongside the tool output. The history results reached the model and both cards completed without relaxing permissions.

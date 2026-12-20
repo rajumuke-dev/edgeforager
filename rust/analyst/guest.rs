@@ -204,6 +204,13 @@ fn run() -> Result<()> {
     )
 }
 fn tools(args: &[String]) -> Result<()> {
+    if args.first().is_some_and(|s| s == "history") {
+        println!(
+            "{}",
+            crate::research::history::search(&staged("history")?, args)?
+        );
+        return Ok(());
+    }
     let snap = staged("snapshot")?;
     let mut answer = json!({});
     let defaults = [
@@ -255,6 +262,7 @@ fn tools(args: &[String]) -> Result<()> {
                 "recall_lessons",
                 "compare_sizes",
                 "past_failures",
+                "history",
                 "read_status",
                 "read_social",
                 "triage",

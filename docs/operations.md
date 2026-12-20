@@ -62,7 +62,35 @@ Use `./edgeforager collection` to inspect saved settings. Add `--dry-run` to a `
 ./edgeforager memory show
 ```
 
-A crypto-only run without `--live` uses archived quotes. Other markets use live collection. Dedicated live Base scans request both sizes again at the next minute checkpoint after the decision, even if the analyst rejects the finding. The original five-minute deadline applies throughout. Dispatch also requires a second quote no more than 15 seconds old. Mixed-market scans use general ranking. A `REVIEW` card invites human investigation. EdgeForager places no orders.
+A crypto-only run without `--live` uses archived quotes. Other markets use live collection. Dedicated live Base scans take both sizes on the public schedule for every verdict. The host selects an eligible quote observed after the decision. The original five-minute deadline applies throughout. Dispatch also requires a second quote no more than 15 seconds old. Mixed-market scans use general ranking. A `REVIEW` card invites human investigation. EdgeForager places no orders.
+
+### Collection during analysis
+
+The public scheduler and analyst run concurrently inside each live command. `watch --cycles N` counts N scheduled public attempts. The watcher saves each successful snapshot, keeps the most recent waiting one and counts superseded work in `state/audit/watch_soak.json` under `cycles_skipped`. Slow inference can produce fewer cards than snapshots. The scheduler respects Stop. Pause suspends new primary scans while existing checks can finish. The standalone `collect` command remains independent of research controls.
+
+A dedicated Base scan can use a later regular snapshot for confirmation. If regular scans are farther apart or end, the scheduler targets additional two-size checks 61, 121, 181, 241 and 286 seconds after the latest fresh primary. A new fresh primary resets that schedule. Only a quote observed strictly after the decision, at least 60 seconds after the original and fresh at dispatch can qualify. A late or missing observation blocks delivery. **A one-off live Base run or the last cycle of a finite watch can stay open for nearly five minutes**, even if the decision was quick or failed. This keeps public timing independent of the verdict. The system timer still starts separate invocations. Machine load, downtime and slow providers can affect timing.
+
+For any public plan containing Base, a positive sale-minus-purchase difference before gas across the two exchanges for either standard size triggers extra sampling. `collect`, live `run` and `watch` request both sizes at target offsets of 1, 5, 15, 30 and 45 seconds. A collector allows one burst per minute, with no overlap or recursive triggers. Late slots can be skipped and a failed burst stops early. The actual block time is authoritative. The public audit and staged snapshot record the trigger block and target offset under `request_descriptor.event`. These selective observations have `quotes_only=true`. They can supply later evidence but cannot open new replay signals or trigger alerts. The provider still sees the markets, timing and public pattern. A positive gross difference can disappear after gas.
+
+### Searching local history
+
+On a live local scan, the analyst inside OpenShell B can use these commands. They operate on a temporary read-only copy of evidence known before the snapshot cutoff. No host database is mounted. The analyst decides whether to use the tool.
+
+```bash
+/sandbox/agent agent-worker tools history quotes --scheduled-only --size 0.07 --min-net-bps 0
+/sandbox/agent agent-worker tools history prices NVDA --limit 3
+/sandbox/agent agent-worker tools history news "interest rates" --source www.federalreserve.gov
+/sandbox/agent agent-worker tools history outcomes FALSE_POSITIVE
+```
+
+Searches support a literal term, an exact source, inclusive `--since` and exclusive `--before` in Unix seconds. Each returns up to 10 rows, newest first, with coverage dates, match count and the number of omitted rows. Quote results count the best routes across all matching rows for the requested size, even when only a few examples are displayed. The data is a bounded sample. Empty results do not establish absence. Quote time refers to the block. Price and news times refer to local receipt. Outcome time refers to settlement.
+
+* Base history includes up to 16,384 earlier quotes, with the best route and modeled net basis points independently for both sizes. Use `--scheduled-only` for signal counts. A later best route can differ from the original route.
+* Other markets include up to 4,096 prices from the latest 512 saved snapshots for that market selection.
+* News considers up to 512 latest known story versions for that market. Withdrawn and quarantined text stays out. Dedicated crypto history also requires a successful specialist screen.
+* Up to 256 prior outcomes come from the same strategy and existing settlement visibility checks.
+
+The additional history file is limited to local live analysis. Hosted scans retain their existing context. A local endpoint operator remains trusted. Archive checks, validation and historical studies use their separate evidence rules. Never interpret a later discovery as evidence available earlier.
 
 ### Optional text screening
 
@@ -99,7 +127,7 @@ Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan require
 ./edgeforager watch --cycles 5 --no-live-decision
 ```
 
-Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data directory. It rereads the public settings each cycle. A command-line `--interval` takes precedence. News runs on the first cycle, after relevant plan changes and on the first eligible cycle after the news interval. A slow scan can exceed the target interval. The watcher reuses the selected model. Local specialist screening depends on the saved profile and can be disabled with `--no-live-decision`.
+Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data directory. It rereads the public settings each cycle. A command-line `--interval` takes precedence. News runs on the first cycle, after relevant plan changes and on the first eligible cycle after the news interval. Slow public feeds can exceed the target interval. Missed collection slots are skipped. The watcher reuses the selected model. Local specialist screening depends on the saved profile and can be disabled with `--no-live-decision`.
 
 ### Connect Telegram or WhatsApp
 

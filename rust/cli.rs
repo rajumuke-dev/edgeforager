@@ -412,7 +412,8 @@ pub fn run() -> Result<()> {
             if dry_run {
                 println!("{}", serde_json::to_string_pretty(&p)?)
             } else {
-                let v = collection::live(&p, live_decision)?;
+                let mut bursts = collection::Bursts::default();
+                let v = bursts.collect(&p, live_decision)?;
                 research::validation::after_collection(&v);
                 collection::expire(settings.retention_days)?;
                 println!("{v:#}");

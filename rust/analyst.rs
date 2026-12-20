@@ -13,6 +13,7 @@ use model::Model;
 pub use model::{model_reserve_bytes, models, probe, validate_route};
 pub use resources::resources;
 use sandbox::Sandbox;
+pub(crate) use sandbox::StudyWindowEnded;
 use serde_json::{Value as V, json};
 use std::{
     env, fs,
@@ -155,7 +156,7 @@ impl Study {
 {"idea":{"name":"Small gaps","size_weth":0.07,"min_net_bps":0.5,"news_terms":[],"lookback_seconds":3600,"horizon_seconds":60},"objection":"Latency may consume the gap.","probability":null}"#;
         sb.turn(&self.0, prompt, "validator", 180, false)
     }
-    pub fn turn(&self, dir: &Path, prompt: &str, timeout: u64) -> Result<V> {
+    pub fn turn(&self, dir: &Path, prompt: &str, timeout: u64, automatic: bool) -> Result<V> {
         let start = Instant::now();
         self.0.check()?;
         ensure!(timeout > 0, "No research time remaining");
@@ -185,13 +186,12 @@ impl Study {
             elapsed < timeout,
             "Study setup exceeded the remaining research time"
         );
-        let raw = sb.turn(
-            &self.0,
-            &format!("{prompt}\n{HELPER}"),
-            "research",
-            timeout - elapsed,
-            false,
-        )?;
+        let prompt = if automatic {
+            prompt.to_owned()
+        } else {
+            format!("{prompt}\n{HELPER}")
+        };
+        let raw = sb.turn(&self.0, &prompt, "research", timeout - elapsed, false)?;
         let text = raw["text"].as_str().context("Missing research result")?;
         ensure!(!text.trim().is_empty(), "Empty research result");
         Ok(
@@ -246,6 +246,15 @@ fn analyze_with(manager: &Model, input: &V, live_decision: bool, verify: bool) -
             serde_json::to_vec_pretty(value)?,
         )?;
     }
+    let mut history = "";
+    if manager.provider() == "edgeforager-local"
+        && input["verification"] != true
+        && bundle["source_mode"] == "live-openshell-a"
+    {
+        let view = crate::research::history::build(bundle, &input["prior_outcomes"])?;
+        fs::write(dir.join("history.json"), serde_json::to_vec(&view)?)?;
+        history = "Search prior local evidence with /sandbox/agent agent-worker tools history KIND [literal] [--source NAME] [--since UNIX_SECONDS] [--before UNIX_SECONDS] [--limit 1..10]. KIND is quotes (Base best net bps per size), prices (symbols), news (latest known revisions) or outcomes (settled cases). Times are UTC. Use history quotes --scheduled-only --size 0.07 --min-net-bps 0 for nonnegative scheduled gaps. When you use history, state the total matches and number of examples returned in your summary. Rows are only the newest examples. For route claims use best_route_counts_all_matches for the selected size. Never generalize from displayed rows to omitted matches. Follow-only quotes are selectively sampled. Missing history is unknown. Never treat history as a fresh price.";
+    }
     let memory = temp.path().join("MEMORY.md");
     fs::write(&memory, crate::decisions::memory_md(&input["recall"]))?;
     manager.check()?;
@@ -266,7 +275,7 @@ fn analyze_with(manager: &Model, input: &V, live_decision: bool, verify: bool) -
         "This is a historical paper exercise. Evaluate the example portfolio at observation time. Historical quotes deliberately omit current news and network status. Judge the quoted economics and private limits using the supplied evidence. Perform a single exec of this exact read-only command, then decide based on its output and finish immediately.\n/sandbox/agent agent-worker tools portfolio_fit edge_score read_status triage --limits".to_owned()
     } else {
         format!(
-            "Investigate what merits human review. Begin with one exec of the combined evidence command below. It returns the private mandate, eligibility, prices, scores and portfolio fit. Use the supplied block field even when it is a timestamp. Decide immediately if the evidence is sufficient. For a specific unresolved question choose up to two more targeted checks, then finish. Avoid dumping whole files. You can use /sandbox/inputs and /sandbox/workspace or run the same tool with read_status, read_social, read_oms or recall_lessons. {helper}\n/sandbox/agent agent-worker tools portfolio_fit edge_score market_overview triage --limits"
+            "Investigate what merits human review. Begin with one exec of the combined evidence command below. It returns the private mandate, eligibility, prices, scores and portfolio fit. Use the supplied block field even when it is a timestamp. Decide immediately if the evidence is sufficient. For a specific unresolved question choose up to two more targeted checks, then finish. Avoid dumping whole files. You can use /sandbox/inputs and /sandbox/workspace or run the same tool with read_status, read_social, read_oms or recall_lessons. {history} {helper}\n/sandbox/agent agent-worker tools portfolio_fit edge_score market_overview triage --limits"
         )
     };
     let prompt = format!(
