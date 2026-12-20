@@ -62,6 +62,24 @@ Two local Inkling 2 Mini sessions with thinking enabled examined 9,408 historica
 
 The trial produced no validated trading opportunity. No wallet or message was involved. The full historical run uses the local `../dex-lab` archive. A fresh checkout contains only the small recorded examples for tests.
 
+## Automatic studies on the Spark
+
+The [optional Linux user timer](../deploy/systemd/alphalock-swarm.timer) runs a low-priority capacity check about a minute after the previous check or study ends. It expects the five-minute `alphalock-scan.timer`, an existing Alpha Lock profile and a managed local llama.cpp model. See the [installation commands](../README.md#use-spare-capacity-on-the-spark). Use `./alphalock swarm` for status or `./alphalock swarm --once` to request the same guarded check immediately.
+
+- A successful live Base scan must have a new block observed within ten minutes. The matching scheduled quote must pass validation and be present in the discovery data. Each block gets at most one attempt. Missed work never queues.
+- The scanner must be idle with at least 165 seconds until its next scheduled start. Manual and automatic studies share a single lock. Each study has at most four minutes and aims to stop 30 seconds before the next scan to allow cleanup.
+- Before starting, the host checks three samples over roughly four seconds. GPU utilization must stay at or below 20% across samples, CPU time must be at least half idle, and temperatures must be below 65°C on the GPU and 75°C in the monitored thermal zones. Both temperature readings are required. Keep 10 GiB of free disk and room in memory for two model loads plus the system reserve below.
+- CPU and GPU activity determine admission. The guard continues checking memory and temperatures during inference. A new unrelated workload may still contend with a running study. The service never stops another user's work.
+- Two researchers work in sequence for one round on WETH/USDC. Each chooses its approach. The host replays supported proposals on the available history. This is exploratory work on the same data. Use a separate chronological holdout to check a claim. The swarm cannot trade, send alerts, change the scanner or update its memory.
+
+The dashboard shows the last check and latest successful study. The command also shows the report path relative to `~/.alphalock/state/research/`. Reports and small manifests persist locally. Automatic runs discard temporary copies of quote and news files after staging and research. The source archive stays intact.
+
+To pause future launches, run `systemctl --user disable --now alphalock-swarm.timer`. To also end an active study, run `systemctl --user stop alphalock-swarm.service`. Restart automatic checks with `systemctl --user enable --now alphalock-swarm.timer`. These controls leave the live scan timer alone.
+
+### First scheduled trial
+
+On 20 December 2026 the timer waited during the 09:15 UTC scan and started a two-session study at 09:16:40. Inkling 2 Mini reviewed a dataset with 12,112 scheduled quotes and 12 news versions. OpenShell denied the outbound probe. The study finished at 09:18:45, 77 seconds before the next scheduled scan. GPU temperature peaked at 58°C, the hottest thermal zone reached 66.7°C and available memory stayed at or above 70.8 GiB. There was too little news history to evaluate the one proposed rule. The trial verified scheduling and isolation for this run. It established no trading edge.
+
 ## Memory and temperature
 
 Alpha Lock checks Linux available memory and applicable cgroup restrictions, the GPU temperature and system thermal zones. The [NVIDIA utility](https://docs.nvidia.com/deploy/nvidia-smi/index.html) supplies the GPU temperature. On this Spark the GPU memory counters returned unavailable, so the guard uses available system memory. The dashboard shows a reading at page load and the last scanner peaks.

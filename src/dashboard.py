@@ -97,6 +97,49 @@ def _render_resources() -> str:
             f'<div class="muted">{html.escape(last)}</div><div class="flag">{html.escape(detail)}</div></section>')
 
 
+def _render_auto_swarm(path: Path, *, now: float | None = None) -> str:
+    """Read only the scheduler summary. Never load agent text or follow a report path."""
+    now = time.time() if now is None else now
+    try:
+        row = json.loads(path.read_text())
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError, RecursionError):
+        row = None
+    if not isinstance(row, dict):
+        row = {}
+
+    def stamp(ts: float) -> str:
+        return datetime.fromtimestamp(ts, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+
+    checked = utc_seconds(row.get("checked_utc"))
+    state = row.get("status")
+    reason = row.get("reason")
+    if not checked or not 0 < checked <= now:
+        state, reason = "unknown", "No valid check time is available."
+        updated = ""
+    else:
+        updated = f'Last check · {stamp(checked)}'
+        if now - checked > 900:
+            state, reason = "stale", "No update for over 15 minutes. Current activity is unknown."
+        elif state not in ("running", "waiting", "completed", "failed", "paused"):
+            state, reason = "unknown", "The latest check could not be read."
+    if not isinstance(reason, str) or not reason.isprintable() or len(reason) > 240:
+        reason = ""
+    last = utc_seconds(row.get("last_success_utc"))
+    summary = "No completed study recorded."
+    if last and 0 < last <= now:
+        summary = f"Last completed study · {stamp(last)}"
+        count = row.get("last_proposals")
+        if type(count) is int and 0 <= count < 1_000_000:
+            summary += f" · {count:,} proposal" + ("" if count == 1 else "s")
+    badge = {"running": "badge ok", "completed": "badge ok", "failed": "badge rej",
+             "stale": "badge rej"}.get(state, "score")
+    return (f'<section class="panel dex"><div class="card-head"><h2>Automatic research swarm</h2>'
+            f'<span class="{badge}">{state.capitalize()}</span><span class="muted">{updated}</span></div>'
+            f'<div>{html.escape(reason)}</div><div class="metrics">{summary}</div></section>')
+
+
 def _render_dex_alerts(path: Path, *, now: float | None = None) -> str:
     """Show only aggregate statistics and fixed labels, never raw card or delivery data."""
     now = time.time() if now is None else now
@@ -303,6 +346,7 @@ def render_dashboard_html() -> str:
     <div class="muted">100% Local on DGX Spark · Strict CSP (zero external scripts/fonts/telemetry) · Active chat model: <code>{esc(profile.get('active_chat_model', 'unset'))}</code> · Decision specialist: <code>{esc(profile.get('active_decision_model', 'unset'))}</code></div>
   </div>
   {_render_dex_alerts(AUDIT_DIR / "dex_alerts.jsonl")}
+  {_render_auto_swarm(AUDIT_DIR / "auto_swarm.json")}
   {_render_resources()}
   <div class="grid">
     <div class="panel">

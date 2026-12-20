@@ -286,7 +286,8 @@ def run_watch_loop(
 
     try:
         print(f"[watch] Starting local model '{profile.active_chat_model}' (fail-closed, zero cloud fallback)...")
-        ready = manager.start(profile.active_chat_model)
+        with live_priority():
+            ready = manager.start(profile.active_chat_model)
         print(f"[watch] Model ready: {ready}")
 
         cycle_num = 0

@@ -1,0 +1,20 @@
+[Unit]
+Description=Alpha Lock spare-capacity local research
+After=openshell-gateway.service
+ConditionPathExists=%h/.alphalock/profile.json
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:%h/.local/node/current/bin:/usr/local/cuda/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+Nice=10
+CPUWeight=10
+IOWeight=10
+IOSchedulingClass=idle
+ExecStart=%h/.local/bin/alphalock swarm --once
+TimeoutStartSec=5min
+TimeoutStopSec=60s
+KillMode=mixed
+StandardOutput=null
+StandardError=null

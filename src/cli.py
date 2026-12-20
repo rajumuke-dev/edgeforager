@@ -625,9 +625,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     from .research import add_commands
+    from .auto_swarm import run as swarm_run
     from .resources import ResourceLimitError
 
     add_commands(sub)
+    swarm = sub.add_parser("swarm", help="Show automatic research status")
+    swarm.add_argument("--once", action="store_true", help="Check capacity and run one eligible study")
+    swarm.set_defaults(func=swarm_run)
     sub.add_parser("resources", help="Check local memory and thermal headroom").set_defaults(func=cmd_resources)
 
     # 1. init (alias: setup)

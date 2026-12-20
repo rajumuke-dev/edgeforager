@@ -33,7 +33,7 @@ The dashboard defaults to [localhost](http://127.0.0.1:18895/). Use `./alphalock
 
 ### Explore an idea inside the offline vault
 
-The [research guide](docs/research-vault.md) covers independent OpenClaw sessions, news revisions, chronological evaluation and local resource limits. Research runs on demand and cannot send alerts.
+The [research guide](docs/research-vault.md) covers independent OpenClaw sessions, news revisions, chronological evaluation and local resource limits. Research can run on demand or when the Spark has spare capacity. Research results stay local and cannot send alerts.
 
 ```bash
 ./alphalock resources
@@ -82,6 +82,19 @@ systemctl --user enable --now alphalock-scan.timer
 systemctl --user list-timers alphalock-scan.timer
 # To stop periodic scans
 systemctl --user disable --now alphalock-scan.timer
+```
+
+### Use spare capacity on the Spark
+
+With the five-minute scan timer running, enable the optional [automatic research swarm](docs/research-vault.md#automatic-studies-on-the-spark). Two independent OpenClaw sessions share one local model. Each new live scan can trigger at most one study. The live scanner has priority.
+
+```bash
+install -m 0644 deploy/systemd/alphalock-swarm.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now alphalock-swarm.timer
+./alphalock swarm
+# Stop future studies without interrupting the live scanner
+systemctl --user disable --now alphalock-swarm.timer
 ```
 
 ## Verification
