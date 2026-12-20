@@ -22,6 +22,7 @@ from .memory_engine import (
     DuplicateSettlement, LIVE_SOURCE, is_production_strategy, load_settlements, settle_card_outcome, utc_seconds,
 )
 from .notifier import format_card_summary
+from .resources import live_priority
 
 
 _POSITION_SIGN = {
@@ -293,6 +294,7 @@ def run_watch_loop(
         while not stop_flag["stop"]:
             if max_cycles > 0 and cycle_num >= max_cycles:
                 break
+            manager.check_resources()
             cycle_num += 1
             t0 = time.monotonic()
             print(f"\n[watch] === Cycle {cycle_num}{f'/{max_cycles}' if max_cycles else ''} ({asset_class}) ===")
@@ -300,16 +302,17 @@ def run_watch_loop(
                 # Honor alert changes between cycles, including opt-out. Keep model
                 # and research settings fixed for the lifetime of this watch process.
                 profile.notifications = load_profile().notifications
-                res = run_single_cycle(
-                    profile,
-                    block=None,
-                    strategy_id=strategy_id,
-                    live=True,
-                    live_decision=live_decision,
-                    asset_class=asset_class,
-                    manager=manager,
-                    broker=broker,
-                )
+                with live_priority():
+                    res = run_single_cycle(
+                        profile,
+                        block=None,
+                        strategy_id=strategy_id,
+                        live=True,
+                        live_decision=live_decision,
+                        asset_class=asset_class,
+                        manager=manager,
+                        broker=broker,
+                    )
                 print(format_card_summary(res["card"]))
                 soak["cycles_completed"] += 1
                 soak["cards_generated"].append({
@@ -346,6 +349,7 @@ def run_watch_loop(
                 time.sleep(min(backoff, interval_seconds))
                 backoff = min(backoff * 2, 120)
 
+            soak["resources"] = manager.resource_report()
             soak["updated_utc"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
             (AUDIT_DIR / "watch_soak.json").write_text(json.dumps(soak, indent=2) + "\n")
 
@@ -364,6 +368,7 @@ def run_watch_loop(
         signal.signal(signal.SIGTERM, prev_term)
         broker.stop()
         manager.stop()
+        soak["resources"] = manager.resource_report()
         soak["stopped_utc"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         (AUDIT_DIR / "watch_soak.json").write_text(json.dumps(soak, indent=2) + "\n")
         print(f"\n[watch] Stopped cleanly. Soak telemetry saved to {AUDIT_DIR / 'watch_soak.json'}")

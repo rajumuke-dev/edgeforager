@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -41,10 +42,24 @@ def _load_or_create_broker_token() -> str:
     return tok
 
 
+def model_reserve_bytes(spec: dict[str, Any]) -> int:
+    """Estimate new weight allocation including GGUF splits, plus runtime headroom."""
+    if spec.get("backend") == "external-openai":
+        return 0
+    model = Path(spec["resolved_path"])
+    parts = [model]
+    shards = re.fullmatch(r"(.+)-00001-of-([0-9]{5})\.gguf", model.name)
+    if shards:
+        count = int(shards[2])
+        parts = [model.with_name(f"{shards[1]}-{i:05d}-of-{count:05d}.gguf") for i in range(1, count + 1)]
+    return sum(f.stat().st_size for f in parts) + 4 * 1024**3
+
+
 class LocalLlamaManager:
     """Lifecycle manager for the local llama-server process with atomic model switching."""
 
-    def __init__(self, upstream_port: int = DEFAULT_UPSTREAM_PORT):
+    def __init__(self, upstream_port: int = DEFAULT_UPSTREAM_PORT, *, single_slot: bool = False):
+        self.single_slot = single_slot
         self.upstream_port = upstream_port
         self.api_key = secrets.token_hex(24)
         self.proc: subprocess.Popen[str] | None = None
@@ -52,6 +67,8 @@ class LocalLlamaManager:
         self.active_model_id: str | None = None
         self.active_spec: dict[str, Any] | None = None
         self._lock = threading.RLock()
+        self._guard = None
+        self.on_resource_trip = None
 
     @property
     def upstream_url(self) -> str:
@@ -81,8 +98,27 @@ class LocalLlamaManager:
         except Exception as exc:
             return False, str(exc)
 
+    def resource_report(self) -> dict:
+        return self._guard.report() if self._guard else {"status": "idle"}
+
+    def check_resources(self) -> None:
+        if self._guard:
+            self._guard.check()
+
     def stop(self) -> None:
+        if self._guard:
+            self._guard.stop()
+        self._unload()
+
+    def _tripped(self) -> None:
+        self._unload()
+        if self.on_resource_trip:
+            self.on_resource_trip()
+
+    def _unload(self) -> None:
         with self._lock:
+            # Disconnect from independent servers without stopping their processes.
+            self._external_url = None
             if self.proc is None:
                 return
             proc = self.proc
@@ -96,6 +132,22 @@ class LocalLlamaManager:
                     proc.wait(timeout=5)
 
     def start(self, model_id: str, wait_timeout: float = 120.0) -> dict[str, Any]:
+        from .resources import ResourceGuard
+
+        spec = get_model_spec(model_id)
+        if spec["role"] != "chat":
+            raise ValueError("Expected a local chat model")
+        reserve = model_reserve_bytes(spec)
+        self.stop()
+        self._guard = ResourceGuard(on_trip=self._tripped)
+        try:
+            self._guard.start(reserve_bytes=reserve)
+            return self._load(model_id, wait_timeout)
+        except BaseException:
+            self.stop()
+            raise
+
+    def _load(self, model_id: str, wait_timeout: float) -> dict[str, Any]:
         """Atomically stop any running model, start (or attach to) the requested local model, and verify identity.
 
         Supports:
@@ -112,7 +164,7 @@ class LocalLlamaManager:
             if not (base.startswith("http://127.0.0.1:") or base.startswith("http://localhost:")):
                 raise ValueError(f"Refusing non-loopback external-openai base_url (local-only invariant): {base}")
             with self._lock:
-                self.stop()
+                self.check_resources()
                 self.active_model_id = model_id
                 self.active_spec = spec
                 self.api_key = str(spec.get("api_key", "local"))
@@ -127,8 +179,14 @@ class LocalLlamaManager:
             raise FileNotFoundError(f"llama-server binary not found: {llama_bin}")
 
         with self._lock:
-            self.stop()
+            self.check_resources()
             self.api_key = secrets.token_hex(24)
+            args = list(spec.get("extra_args", []))
+            if self.single_slot:
+                if "--parallel" in args:
+                    args[args.index("--parallel") + 1] = "1"
+                else:
+                    args.extend(["--parallel", "1"])
             cmd = [
                 str(llama_bin),
                 "--host", "127.0.0.1",
@@ -140,7 +198,7 @@ class LocalLlamaManager:
                 "-c", str(spec["context_window"]),
                 "--api-key", self.api_key,
                 "--log-disable",
-                *spec.get("extra_args", []),
+                *args,
             ]
             env = {k: v for k, v in os.environ.items() if k not in {"OPENAI_API_KEY", "CODEX_API_KEY"}}
             env["OPENBLAS_NUM_THREADS"] = "1"
@@ -157,6 +215,7 @@ class LocalLlamaManager:
         deadline = time.monotonic() + wait_timeout
         last_err = "starting"
         while time.monotonic() < deadline:
+            self.check_resources()
             if not self.is_running():
                 stderr_tail = ""
                 if self.proc and self.proc.stderr:
@@ -170,6 +229,17 @@ class LocalLlamaManager:
 
         self.stop()
         raise TimeoutError(f"Timed out waiting for local model '{model_id}': {last_err}")
+
+
+def _injection_probability(answers: dict[str, Any]) -> float:
+    """Nemotron returns the binary risk under 'noul'. Never infer a clean score."""
+    result = answers.get("prompt_injection")
+    if not isinstance(result, dict):
+        raise ValueError("Missing injection classification")
+    score = result.get("noul", result.get("probability", result.get("yes")))
+    if type(score) not in (float, int) or not 0 <= score <= 1:
+        raise ValueError("Invalid injection classification")
+    return float(score)
 
 
 def triage_candidate_nemotron_decision(payload: dict[str, Any], timeout: float = 90.0) -> dict[str, Any]:
@@ -232,8 +302,7 @@ def triage_candidate_nemotron_decision(payload: dict[str, Any], timeout: float =
         decision = str(action_obj)
         conf = 0.85
 
-    inj_obj = answers.get("prompt_injection", {})
-    inj_prob = float(inj_obj.get("probability", inj_obj.get("yes", 0.0))) if isinstance(inj_obj, dict) else 0.0
+    inj_prob = _injection_probability(answers)
     if inj_prob >= 0.5:
         decision = "FLAG_HOSTILE_SOURCE"
 
@@ -243,16 +312,17 @@ def triage_candidate_nemotron_decision(payload: dict[str, Any], timeout: float =
         "prompt_injection_prob": round(inj_prob, 4),
         "raw_specialist_output": answers,
         "backend": "nvidia-nemotron-3.5-decision-8b",
-        "escalate_to_analyst": True,
+        "escalate_to_analyst": decision == "ESCALATE_TO_ANALYST",
     }
 
 
 def triage_social_post_nemotron(post: dict[str, Any], timeout: float = 45.0) -> dict[str, Any]:
     """Score a single unstructured Reddit/X post using NVIDIA Nemotron 3.5 Decision 8B."""
+    deadline = time.monotonic() + timeout
     key_path = Path.home() / ".config/nemotron-decision/api-key"
     if not key_path.exists():
         raise FileNotFoundError("nemotron-decision api-key not found")
-    subprocess.run(["systemctl", "--user", "start", "nemotron-decision.socket"], check=False, capture_output=True, timeout=10)
+    subprocess.run(["systemctl", "--user", "start", "nemotron-decision.socket"], check=False, capture_output=True, timeout=min(2.0, timeout))
     api_key = key_path.read_text().strip()
     req_payload = {
         "state": {
@@ -292,7 +362,10 @@ def triage_social_post_nemotron(post: dict[str, Any], timeout: float = 45.0) -> 
         method="POST",
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Triage deadline exceeded")
+    with urllib.request.urlopen(req, timeout=remaining) as resp:
         res = json.loads(resp.read().decode("utf-8"))
     answers = res.get("answers", res.get("results", res))
 
@@ -302,8 +375,7 @@ def triage_social_post_nemotron(post: dict[str, Any], timeout: float = 45.0) -> 
             return str(v.get("choice") or v.get("answer") or default)
         return str(v or default)
 
-    inj = answers.get("prompt_injection", {})
-    inj_prob = float(inj.get("probability", inj.get("yes", 0.0))) if isinstance(inj, dict) else 0.0
+    inj_prob = _injection_probability(answers)
     return {
         "relevance": _pick("relevance", "noise"),
         "sentiment": _pick("sentiment", "neutral"),
@@ -362,6 +434,7 @@ class LocalModelBroker:
         self.use_live_decision = use_live_decision
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self.before_inference = None
         self.request_log: list[dict[str, Any]] = []
         self._log_lock = threading.Lock()
 
@@ -466,6 +539,12 @@ class LocalModelBroker:
                     if not self._authorized():
                         self._send_json(401, {"error": "unauthorized"})
                         return
+                    if broker.before_inference is not None:
+                        try:
+                            broker.before_inference()
+                        except RuntimeError:
+                            self._send_json(503, {"error": "Local research paused by host resource limits"})
+                            return
                     ok, detail = broker.manager.health_check(timeout=1.5)
                     if not ok or not broker.manager.active_spec:
                         broker._record_meta(self.path, 503, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)

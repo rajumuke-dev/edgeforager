@@ -1,0 +1,8 @@
+{
+  "name": "Positive small gap after crypto discussion",
+  "size_weth": 0.07,
+  "min_net_bps": 0,
+  "news_terms": ["ethereum", "crypto"],
+  "lookback_seconds": 86400,
+  "horizon_seconds": 60
+}

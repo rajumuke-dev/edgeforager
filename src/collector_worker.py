@@ -61,7 +61,6 @@ HN_QUERIES = {
     "stocks": "nvidia OR stocks OR earnings",
     "commodities": "oil OR energy OR natural gas",
     "prediction-markets": "polymarket OR prediction market",
-    "crypto": "ethereum OR crypto",
     "all": "markets OR oil OR ethereum",
 }
 
@@ -206,7 +205,7 @@ def fetch_yahoo_quotes(asset_class: str) -> tuple[list[dict], list[str]]:
                 "asset_class": asset_class,
                 "venue": "futures-energy" if asset_class == "commodities" else "equities-public",
                 "symbol": sym,
-                "name": meta.get("shortName") or label,
+                "name": label,  # fixed public label, never untrusted feed prose
                 "price": round(price, 4),
                 "prev_close": round(prev, 4),
                 "change_pct": round(chg_pct, 3),
@@ -277,28 +276,49 @@ def fetch_polymarket_events(limit: int = 6) -> tuple[list[dict], list[dict], lis
     return instruments, posts, errors
 
 
-def fetch_hn_discussions(asset_class: str, limit: int = 4) -> tuple[list[dict], list[str]]:
+def _fetch_hn_query(asset_class: str, query: str, limit: int) -> tuple[list[dict], list[str]]:
     posts, errors = [], []
-    query = HN_QUERIES.get(asset_class, HN_QUERIES["all"])
     try:
         url = f"https://hn.algolia.com/api/v1/search_by_date?tags=story&query={urllib.parse.quote(query)}&hitsPerPage={limit}"
         req = urllib.request.Request(url, headers={"User-Agent": "AlphaLock-Collector/0.2"})
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for hit in data.get("hits", [])[:limit]:
+            story_id = hit.get("objectID")
+            if not story_id or not str(story_id).isdecimal():
+                continue
             posts.append({
-                "id": f"hn-{hit.get('objectID', '')}",
+                "id": f"hn-{story_id}",
                 "platform": "hackernews",
                 "channel": f"hn/{asset_class}",
                 "title": str(hit.get("title") or "")[:200],
                 "excerpt": str(hit.get("story_text") or hit.get("url") or "")[:300],
-                "score": int(hit.get("points") or 0),
-                "num_comments": int(hit.get("num_comments") or 0),
-                "created_utc": int(hit.get("created_at_i") or 0),
+                # Preserve nulls. The host must never substitute the fetch time
+                # for missing publication or engagement metadata.
+                "score": hit.get("points"),
+                "num_comments": hit.get("num_comments"),
+                "created_utc": hit.get("created_at_i"),
             })
     except Exception as exc:
         errors.append(f"hn: {exc}")
     return posts, errors
+
+
+def fetch_hn_discussions(asset_class: str, limit: int = 4) -> tuple[list[dict], list[str]]:
+    # Separate fixed searches prevent a literal OR from making both words
+    # mandatory. Read all queries even if one fails or returns enough stories.
+    queries = ("ethereum", "crypto") if asset_class == "crypto" else (HN_QUERIES.get(asset_class, HN_QUERIES["all"]),)
+    by_id, errors = {}, []
+    for query in queries:
+        posts, failures = _fetch_hn_query(asset_class, query, limit)
+        errors.extend(failures)
+        for post in posts:
+            previous = by_id.get(post["id"])
+            if previous and any(previous[k] != post[k] for k in ("title", "excerpt", "created_utc")):
+                # Two different texts cannot be ordered reliably within one capture.
+                post["conflicting"] = True
+            by_id[post["id"]] = post
+    return list(by_id.values()), errors
 
 
 def main() -> None:
@@ -337,7 +357,6 @@ def main() -> None:
         social_posts.extend(p_posts)
         errors.extend(errs)
     if ac in ("crypto", "all"):
-        quotes = fetch_base_dex_quotes(args.pinned_block)
         if args.pinned_block is None and not args.quotes_only:
             status = fetch_status_feed()
         else:
@@ -348,6 +367,11 @@ def main() -> None:
         hn_posts, hn_errs = fetch_hn_discussions(ac)
         social_posts.extend(hn_posts)
         errors.extend(hn_errs)
+
+    # Anchor the quote after slower public text requests. Host availability
+    # still determines when a story may first participate in a decision.
+    if ac in ("crypto", "all"):
+        quotes = fetch_base_dex_quotes(args.pinned_block)
 
     payload = {
         "request_capture": capture.report(args.capture_id, args.pinned_block, quotes_only=args.quotes_only),

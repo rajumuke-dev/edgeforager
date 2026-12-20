@@ -6,6 +6,10 @@
 
 The supplied timer starts a Base crypto scan every five minutes. Approved public quotes enter through OpenShell A. OpenClaw on the host directs research tools in OpenShell B. The host checks a second quote before sending an optional alert. The arrows between OpenClaw and B represent tool requests and responses.
 
+## Independent research
+
+[The research vault](docs/research-vault.md) branches off the archived public data. A fresh, offline team explores only the discovery period. The host freezes data-only proposals before testing any later period. Its reports stay separate from live outcomes and messaging. The local resource guard supervises managed model runs on both paths.
+
 ## What runs where
 
 | Component | Data and responsibilities | Boundary |

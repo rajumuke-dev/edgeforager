@@ -256,6 +256,8 @@ def run_single_cycle(
     edge_rules: EdgeRules | None = None,
 ) -> dict[str, Any]:
     """Execute one full end-to-end cycle: Collector -> Handoff -> OpenShell B Analyst -> Validator -> Card."""
+    if status_note is not None and live and is_production_strategy(strategy_id):
+        raise ValueError("A manual status note is limited to historical or verification runs")
     if pinned_block is not None and (not live or pinned_block != block):
         raise ValueError("Pinned block must match the requested live collection block")
     if asset_class == "crypto":
@@ -341,16 +343,17 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
     owns_broker = manager is None or broker is None
     if owns_broker:
         manager = LocalLlamaManager()
-        manager.start(profile.active_chat_model)
         broker = LocalModelBroker(
             manager,
             port=broker_port,
             decision_model_id=profile.active_decision_model,
             use_live_decision=live_decision,
         )
-        broker.start()
-
     try:
+        if owns_broker:
+            broker.start()
+            manager.start(profile.active_chat_model)
+        manager.check_resources()
         ensure_analyst_profile(profile.active_chat_model, broker.port, broker.token, memory_path.parent)
 
         # Ensure OpenShell B sandbox exists before staging inputs
@@ -381,6 +384,7 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
         prompt = build_analyst_prompt(bundle["snapshot_id"], bundle["block"],
                                       asset_class=bundle.get("asset_class", asset_class), paper=verification)
         turn = run_analyst_turn(prompt, session_id=f"av-{strategy_id}-{block}-{int(time.time())}", timeout=180)
+        manager.check_resources()
         expected_alias = get_model_spec(profile.active_chat_model)["alias"]
         if (not turn["ok"] or turn["provider"] != "alphalock-local" or turn["model"] != expected_alias
                 or turn["fallback_used"] or "exec" not in turn["tools"]):
@@ -607,12 +611,24 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_resources(args: argparse.Namespace) -> int:
+    from .resources import read_resources
+    print(json.dumps(read_resources(), indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="alphalock",
         description="AlphaLock: Private local market research with two-OpenShell isolation on DGX Spark",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    from .research import add_commands
+    from .resources import ResourceLimitError
+
+    add_commands(sub)
+    sub.add_parser("resources", help="Check local memory and thermal headroom").set_defaults(func=cmd_resources)
 
     # 1. init (alias: setup)
     p_init = sub.add_parser("init", aliases=["setup"], help="Day-1 setup for interests, venues, portfolio, and local models")
@@ -714,4 +730,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if getattr(args, "send_alert", False) and args.suite != "demo":
         parser.error("--send-alert is only available for --suite demo")
-    return args.func(args)
+    try:
+        return args.func(args)
+    except ResourceLimitError as exc:
+        parser.exit(1, f"Alpha Lock stopped local inference. {exc}\n")
+    except (OSError, ValueError) as exc:
+        if args.cmd in ("backtest", "research"):
+            parser.error(str(exc))
+        raise

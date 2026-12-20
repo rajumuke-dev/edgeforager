@@ -19,7 +19,7 @@
     "crypto": {
       "label": "Crypto & DeFi",
       "default_venues": ["base-dex"],
-      "hn_query": "ethereum OR crypto"
+      "hn_queries": ["ethereum", "crypto"]
     }
   },
   "venues": {

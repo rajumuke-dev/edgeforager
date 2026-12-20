@@ -18,6 +18,7 @@ from .config import AUDIT_DIR, CARDS_DIR, PROFILE_PATH, list_models, load_profil
 from .edge_rules import load_edge_rules
 from .memory_engine import compute_track_record, load_lessons, utc_seconds
 from .oms_bridge import load_oms_context
+from .resources import read_resources
 
 DEFAULT_DASHBOARD_PORT = 18895
 
@@ -63,6 +64,37 @@ _DEX_DELIVERY = {
     "failed": "Alert delivery failed",
     "pending": "Alert delivery pending",
 }
+
+
+def _render_resources() -> str:
+    """Show a point-in-time host reading, plus last scanner peak when available."""
+    sample = read_resources()
+    if not sample["supported"]:
+        return '<section class="panel"><h2>Local resources</h2>Monitoring unavailable on this host.</section>'
+    def units(value, divisor=1, suffix="°C"):
+        return f"{value / divisor:.1f}{suffix}" if type(value) in (int, float) else "Unavailable"
+    limit = sample["limits"]
+    values = {
+        "Available memory": units(sample["memory_available_bytes"], 1024**3, " GiB"),
+        "Memory reserve": units(sample["memory_floor_bytes"], 1024**3, " GiB"),
+        "GPU": units(sample["gpu_temperature_c"]),
+        "Hottest thermal zone": units(sample["thermal_temperature_c"]),
+    }
+    last = ""
+    try:
+        previous = json.loads((AUDIT_DIR / "watch_soak.json").read_text()).get("resources") or {}
+        if previous.get("tripped"):
+            last = "Last scan stopped by resource guard. " + str(previous.get("reason", ""))
+        elif previous.get("samples"):
+            last = ("Last scan · Peak GPU " + units(previous["peak_gpu_c"])
+                    + " · Lowest available memory " + units(previous["min_available_bytes"], 1024**3, " GiB"))
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        pass
+    cells = "".join(f"<div><dt>{label}</dt><dd>{value}</dd></div>" for label, value in values.items())
+    detail = sample["reason"] or " · ".join(sample["warnings"])
+    return (f'<section class="panel"><h2>Local resources · At page load</h2><dl class="dex-counts">{cells}</dl>'
+            f'<div>Application stop limits · GPU {limit["gpu_c"]}°C · Thermal zone {limit["thermal_c"]}°C</div>'
+            f'<div class="muted">{html.escape(last)}</div><div class="flag">{html.escape(detail)}</div></section>')
 
 
 def _render_dex_alerts(path: Path, *, now: float | None = None) -> str:
@@ -271,6 +303,7 @@ def render_dashboard_html() -> str:
     <div class="muted">100% Local on DGX Spark · Strict CSP (zero external scripts/fonts/telemetry) · Active chat model: <code>{esc(profile.get('active_chat_model', 'unset'))}</code> · Decision specialist: <code>{esc(profile.get('active_decision_model', 'unset'))}</code></div>
   </div>
   {_render_dex_alerts(AUDIT_DIR / "dex_alerts.jsonl")}
+  {_render_resources()}
   <div class="grid">
     <div class="panel">
       <h2>Local Model Catalog</h2>

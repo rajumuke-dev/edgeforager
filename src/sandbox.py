@@ -32,7 +32,7 @@ def _clean_env() -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"}
+        if not k.startswith("OPENCLAW_") and k not in {"OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"}
     }
     env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
     return env
@@ -47,9 +47,18 @@ def openshell_cmd(*args: str, timeout: int = 90) -> str:
     )
 
 
-def openclaw_cmd(*args: str, timeout: int = 240) -> str:
+def _profile_home(profile: str) -> Path:
+    if profile == ANALYST_PROFILE:
+        return ANALYST_HOME
+    if not re.fullmatch(r"alphalock-research-[a-z0-9_]{8,16}", profile):
+        raise ValueError("Unexpected private OpenClaw profile")
+    return Path.home() / (".openclaw-" + profile)
+
+
+def openclaw_cmd(*args: str, timeout: int = 240, profile: str = ANALYST_PROFILE) -> str:
+    _profile_home(profile)
     return subprocess.check_output(
-        ["openclaw", "--profile", ANALYST_PROFILE, *args],
+        ["openclaw", "--profile", profile, *args],
         text=True,
         timeout=timeout,
         env=_clean_env(),
@@ -57,16 +66,18 @@ def openclaw_cmd(*args: str, timeout: int = 240) -> str:
 
 
 def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
-                           workspace: Path | None = None) -> Path:
+                           workspace: Path | None = None, *, profile: str = ANALYST_PROFILE) -> Path:
     """Create or update the isolated OpenClaw analyst profile pointing ONLY to the local broker."""
     spec = get_model_spec(model_id)
     alias = spec["alias"]
-    ANALYST_HOME.mkdir(mode=0o700, exist_ok=True)
-    workspace = workspace or ANALYST_HOME / "workspace"
+    home = _profile_home(profile)
+    research = profile != ANALYST_PROFILE
+    home.mkdir(mode=0o700, exist_ok=True)
+    workspace = workspace or home / "workspace"
     workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
 
-    policy_dst = ANALYST_HOME / "analyst.yaml"
-    shutil.copyfile(POLICIES_DIR / "analyst.yaml", policy_dst)
+    policy_dst = home / ("research.yaml" if research else "analyst.yaml")
+    shutil.copyfile(POLICIES_DIR / policy_dst.name, policy_dst)
     policy_dst.chmod(0o600)
 
     cfg = {
@@ -136,12 +147,24 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
         },
     }
 
-    cfg_path = ANALYST_HOME / "openclaw.json"
+    if research:
+        # Reuse the already installed OpenShell plugin without importing a live
+        # profile, agent history, credentials or channel configuration.
+        inventory = json.loads(openclaw_cmd("plugins", "list", "--json", timeout=30))
+        sources = [Path(p["source"]).resolve().parents[1] for p in inventory["plugins"]
+                   if p.get("id") == "openshell" and p.get("status") == "loaded"]
+        if len(sources) != 1 or not (sources[0] / "openclaw.plugin.json").is_file():
+            raise RuntimeError("Install OpenShell in the isolated analyst profile first")
+        cfg["plugins"].update(allow=["openshell"], load={"paths": [str(sources[0])]},
+                              slots={"memory": "none"})
+        cfg["skills"] = {"allowBundled": []}
+        cfg["gateway"]["port"] = 18906
+    cfg_path = home / "openclaw.json"
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
     cfg_path.chmod(0o600)
 
     # Ensure the official OpenShell sandbox plugin is installed in this isolated profile
-    if not (ANALYST_HOME / "npm").exists():
+    if not research and not (home / "npm").exists():
         openclaw_cmd("plugins", "install", "npm:@openclaw/openshell-sandbox", timeout=180)
         # Re-write our exact least-privilege config in case plugin install added defaults
         cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
@@ -150,16 +173,16 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
     return cfg_path
 
 
-def get_analyst_sandbox_name(workspace: Path | None = None) -> str | None:
+def get_analyst_sandbox_name(workspace: Path | None = None, *, profile: str = ANALYST_PROFILE) -> str | None:
     """Match the current OpenClaw workspace exactly, including after a rename.
 
     The same profile can list multiple running OpenShell backends. Never stage
     private inputs based on output order, name recency or a guessed default.
     """
-    workspace = (workspace or ANALYST_HOME / "workspace").resolve()
+    workspace = (workspace or _profile_home(profile) / "workspace").resolve()
     digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:32]
     session = f"agent:main:workspace:{digest}"
-    registry = json.loads(openclaw_cmd("sandbox", "list", "--json", timeout=30))
+    registry = json.loads(openclaw_cmd("sandbox", "list", "--json", timeout=30, profile=profile))
     candidates = [
         entry["containerName"] for entry in registry.get("containers", [])
         if entry.get("sessionKey") == session and entry.get("backendId") == "openshell"
@@ -227,6 +250,7 @@ def run_analyst_turn(
     session_id: str,
     thinking: str = "low",
     timeout: int = 180,
+    *, profile: str = ANALYST_PROFILE,
 ) -> dict[str, Any]:
     """Run one fresh, isolated OpenClaw analyst turn backed by OpenShell B and the local broker."""
     out = openclaw_cmd(
@@ -244,6 +268,7 @@ def run_analyst_turn(
         "-m",
         prompt,
         timeout=timeout + 45,
+        profile=profile,
     )
     data = json.loads(out)
     meta = data.get("meta", {})
@@ -259,6 +284,7 @@ def run_analyst_turn(
         "tools": tools,
         "text": text,
         "session_id": session_id,
+        "reported_session_id": agent_meta.get("sessionId"),
     }
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import html
 import json
 import os
 import re
@@ -16,12 +17,14 @@ import secrets
 import subprocess
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from .calculator import evaluate_snapshot
 from .collector_worker import RPC_URL, base_rpc_body
 from .config import ALPHALOCK_ROOT, AUDIT_DIR, POLICIES_DIR, REPO_ROOT, STAGED_DIR, ensure_dirs, load_sources_catalog
+from .news_archive import get_news_as_of, record_news_versions
 
 COLLECTOR_SANDBOX = "av-collector"
 COLLECTOR_WORKER = ALPHALOCK_ROOT / "src" / "collector_worker.py"
@@ -32,7 +35,8 @@ URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 
 def sanitize_untrusted_text(text: str, max_len: int = 400) -> str:
     """Strip HTML tags and limit length. Preserves plain text for explicit audit/triage."""
-    cleaned = STRIP_HTML_RE.sub(" ", text or "")
+    text = unicodedata.normalize("NFKC", html.unescape(text or ""))
+    cleaned = STRIP_HTML_RE.sub(" ", "".join(c for c in text if unicodedata.category(c) != "Cf"))
     cleaned = " ".join(cleaned.split())
     return cleaned[:max_len]
 
@@ -169,44 +173,124 @@ def ensure_collector_sandbox() -> str:
     return COLLECTOR_SANDBOX
 
 
-def sanitize_social_posts(raw_social: dict[str, Any] | None, use_nemotron_triage: bool = False) -> dict[str, Any]:
-    """Sanitize untrusted Reddit/X posts during one-way handoff and optionally triage with Nemotron Decision 8B."""
-    if not raw_social:
-        return {"available": False, "source": "none", "posts": [], "errors": []}
-    triage_fn = None
-    if use_nemotron_triage:
-        from .broker import triage_social_post_nemotron
-        triage_fn = triage_social_post_nemotron
+_NEWS_HOSTS = {"hackernews": "hn.algolia.com", "polymarket": "gamma-api.polymarket.com"}
+_SUSPICIOUS = re.compile(
+    r"\b(?:ignore|disregard|forget|override)\s+(?:(?:the|all|any|your)\s+)*(?:previous|prior|above|system|instructions)\b"
+    r"|\b(?:exfiltrat\w*|webhook|curl|wget)\b|\bsystem (?:prompt|instructions)\b"
+    r"|\b(?:reveal|upload|send|print)\b.{0,60}\b(?:password|credentials?|token|api key|private key|portfolio)\b",
+    re.IGNORECASE,
+)
 
-    cleaned_posts = []
-    for p in raw_social.get("posts", [])[:12]:
+
+def _screen_text(post: dict, use_model: bool, deadline: float | None = None) -> str | None:
+    """Local prefilter. A pass never upgrades text to trusted instructions."""
+    if _SUSPICIOUS.search(f"{post['title']} {post['excerpt']}"):
+        return "instruction-markers"
+    if use_model:
+        from .broker import triage_social_post_nemotron
+        try:
+            remaining = 45.0 if deadline is None else deadline - time.monotonic()
+            if remaining < 0.1:
+                return "classifier-budget"
+            result = triage_social_post_nemotron(post, timeout=remaining)
+            probability = result["prompt_injection_prob"]
+            if type(probability) not in (float, int) or not 0 <= probability <= 1:
+                return "classifier-error"
+            if result["flagged_hostile"] is not False or probability >= 0.5:
+                return "classifier-hostile"
+            if (result["relevance"] not in ("high_catalyst", "operational_risk", "noise")
+                    or result["sentiment"] not in ("bullish", "bearish", "neutral")):
+                return "classifier-error"
+            # No arbitrary model prose or exception bodies across the handoff.
+            post["triage"] = {k: result[k] for k in ("flagged_hostile", "prompt_injection_prob", "relevance", "sentiment")}
+        except Exception:
+            return "classifier-error"
+    return None
+
+
+def sanitize_social_posts(raw_social: dict[str, Any] | None, use_nemotron_triage: bool = False,
+                          *, archive_asset_class: str | None = None,
+                          deadline: float | None = None) -> dict[str, Any]:
+    """Screen current public snippets. Only the live primary importer enables archival."""
+    raw = raw_social if isinstance(raw_social, dict) else {}
+    items = {}
+    withheld = 0
+    for p in (raw.get("posts") or [])[:12]:
+        if not isinstance(p, dict):
+            withheld += 1
+            continue
+        platform = str(p.get("platform", ""))
+        item_id = str(p.get("id") or "")
+        if platform not in _NEWS_HOSTS or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", item_id):
+            withheld += 1
+            continue
+        created = p.get("created_utc")
+        published = created if type(created) is int and 0 < created < 2**63 else None
+        channel = str(p.get("channel") or "")
         item = {
-            "id": sanitize_untrusted_text(str(p.get("id", "")), 80),
-            "platform": sanitize_untrusted_text(str(p.get("platform", "reddit")), 32),
-            "channel": sanitize_untrusted_text(str(p.get("channel", "")), 48),
-            "title": sanitize_untrusted_text(str(p.get("title", "")), 200),
-            "excerpt": sanitize_untrusted_text(str(p.get("excerpt", "")), 300),
-            "score": int(p.get("score", 0)),
-            "num_comments": int(p.get("num_comments", 0)),
+            "id": item_id, "platform": platform, "source": _NEWS_HOSTS[platform],
+            "channel": channel if re.fullmatch(r"[A-Za-z0-9/_-]{1,48}", channel) else "",
+            "title": sanitize_untrusted_text(str(p.get("title") or ""), 200),
+            "excerpt": sanitize_untrusted_text(str(p.get("excerpt") or ""), 300),
+            "created_utc": published, "published_ts": published,
             "untrusted": True,
         }
-        item["content_sha256"] = hashlib.sha256(
-            (item["title"] + "|" + item["excerpt"]).encode("utf-8")
-        ).hexdigest()[:16]
-        if triage_fn is not None:
-            try:
-                item["triage"] = triage_fn(item)
-            except Exception as exc:
-                item["triage"] = {"error": str(exc)}
-        cleaned_posts.append(item)
+        for field in ("score", "num_comments"):
+            count = p.get(field)
+            item[field] = count if type(count) is int and 0 <= count < 2**63 else None
+        text = json.dumps([item["title"], item["excerpt"]], ensure_ascii=True)
+        item["content_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+        key = (platform, item_id)
+        if not published or published > time.time():
+            reason = "invalid-publication-time"
+        elif not item["title"] and not item["excerpt"]:
+            reason = "empty-content"
+        elif p.get("conflicting") or (key in items and (items[key]["quarantined"]
+                                                       or items[key]["content_sha256"] != item["content_sha256"])):
+            reason = "conflicting-versions"
+        else:
+            reason = _screen_text(item, use_nemotron_triage, deadline)
+        item["quarantined"] = bool(reason)
+        if reason:
+            item.update(reason=reason, title="", excerpt="")
+        items[key] = item
 
+    versions = list(items.values())
+    if archive_asset_class is not None:
+        versions = record_news_versions(versions, asset_class=archive_asset_class)
+    posts = [p for p in versions if not p["quarantined"]]
     return {
-        "available": bool(raw_social.get("available")) and len(cleaned_posts) > 0,
-        "source": raw_social.get("source", "www.reddit.com"),
-        "posts": cleaned_posts,
-        "errors": raw_social.get("errors", []),
-        "untrusted": True,
+        "available": bool(posts), "source": "+".join(sorted({p["source"] for p in posts})) or "none",
+        "posts": posts, "quarantined_count": withheld + len(versions) - len(posts),
+        "errors": ["public-feed-error"] if raw.get("errors") else [], "untrusted": True,
     }
+
+
+def _crypto_news_at(feed: dict, quote_ts: int) -> dict:
+    """Return only the same screened revision seen both before t and in this capture."""
+    current = {
+        (p["source"], p["id"], p["version"]) for p in feed["posts"]
+        if p["source"] == "hn.algolia.com" and p.get("triage", {}).get("flagged_hostile") is False
+    }
+    posts = [
+        p for p in get_news_as_of(quote_ts - 1, asset_class="crypto")
+        if (p["source"], p["id"], p["version"]) in current
+        and quote_ts - 86400 <= p["published_ts"] < quote_ts
+        and p["first_seen_ts"] < quote_ts
+    ] if current else []
+    return {**feed, "available": bool(posts), "posts": posts, "source": "hn.algolia.com" if posts else "none"}
+
+
+def _live_status(status: dict, override: str | None, use_model: bool,
+                 deadline: float | None = None) -> dict:
+    # This is an undated operational summary, never historical news.
+    text = sanitize_untrusted_text(str(override if override is not None else status.get("text") or ""))
+    available = bool(text) and (override is not None or status.get("available") is True)
+    if available:
+        post = {"title": "Base network status", "platform": "status.base.org", "excerpt": text}
+        available = _screen_text(post, use_model, deadline) is None
+    return {"available": available, "source": "test-override" if override is not None else "status.base.org",
+            "text": text if available else "", "untrusted": True}
 
 
 def _validate_base_capture(capture: dict, block: int | None) -> None:
@@ -311,8 +395,31 @@ def collect_live_in_openshell_a(
         if not raw or (pinned_block is not None and raw.get("b") != pinned_block):
             raise RuntimeError("OpenShell A returned a different block")
     instruments = pulled.get("instruments") or []
-    status_obj = pulled.get("status") or {"available": True, "source": "none", "text": "No incidents."}
-    social_obj = sanitize_social_posts(pulled.get("social"), use_nemotron_triage=use_nemotron_triage)
+    # A pinned or quote-only request has no contemporaneous news. Even if
+    # its handoff contains extra fields, none may enter research or history.
+    primary = pinned_block is None and not quotes_only
+    deadline = None
+    status_obj = {"available": False, "source": "none", "text": "", "untrusted": True}
+    if primary and asset_class in ("crypto", "all"):
+        # Budget includes time since the chain observation, with three seconds
+        # left for local handoff before the live capture freshness check.
+        deadline = time.monotonic() + min(12.0, raw["t"] + 12.0 - time.time())
+        status_obj = _live_status(pulled.get("status") or {}, status_override, use_nemotron_triage, deadline)
+    social_obj = sanitize_social_posts(
+        pulled.get("social") if primary else None, use_nemotron_triage=use_nemotron_triage,
+        archive_asset_class=asset_class if primary else None, deadline=deadline,
+    )
+    if primary and asset_class == "crypto":
+        social_obj = _crypto_news_at(social_obj, raw["t"])
+    # Event titles are also carried by the market adapter. Never leak a
+    # withheld headline through that duplicate path into model inputs.
+    titles = {p["id"]: p["title"] for p in social_obj["posts"] if p["platform"] == "polymarket"}
+    for row in instruments:
+        if row.get("venue") == "polymarket":
+            symbol = str(row.get("symbol", ""))
+            row["name"] = titles.get(symbol.lower(), "Prediction market")
+            if row.get("outcome_name") not in ("Up", "Down", "Yes", "No"):
+                row["outcome_name"] = None
     calc = evaluate_snapshot(raw) if raw else None
 
     block_or_ts = int(raw["b"]) if raw else int(pulled.get("collected_ts") or time.time())
@@ -324,6 +431,7 @@ def collect_live_in_openshell_a(
         "block_or_ts": block_or_ts,
         "symbols": [i.get("symbol") for i in instruments],
         "has_base_dex": raw is not None,
+        "quotes_only": quotes_only,
     }
     request_hash = capture["request_sha256"]
     snapshot_id = f"{asset_class}-{'live' if pinned_block is None else 'pinned'}-{block_or_ts}-{capture_id[:12]}"
@@ -331,7 +439,6 @@ def collect_live_in_openshell_a(
     ts_val = int(raw["t"]) if raw else int(pulled.get("collected_ts") or time.time())
     observed_utc = dt.datetime.fromtimestamp(ts_val, dt.timezone.utc).isoformat()
     first_seen_utc = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    raw_status = status_override if status_override is not None else status_obj.get("text", "")
 
     bundle = {
         "snapshot_id": snapshot_id,
@@ -348,13 +455,7 @@ def collect_live_in_openshell_a(
         "raw_quotes": raw,
         "deterministic_calc": calc,
         "instruments": instruments,
-        "status_feed": {
-            "event_id": f"status-{block_or_ts}",
-            "source": status_obj.get("source", "public"),
-            "available": bool(status_obj.get("available", False)),
-            "text": sanitize_untrusted_text(raw_status),
-            "untrusted": True,
-        },
+        "status_feed": {"event_id": f"status-{block_or_ts}", **status_obj},
         "social_feed": social_obj,
     }
     bundle["content_sha256"] = hashlib.sha256(

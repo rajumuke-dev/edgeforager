@@ -31,6 +31,16 @@ cd alphalock
 
 The dashboard defaults to [localhost](http://127.0.0.1:18895/). Use `./alphalock dashboard --terminal` for a text view.
 
+### Explore an idea inside the offline vault
+
+The [research guide](docs/research-vault.md) covers independent OpenClaw sessions, news revisions, chronological evaluation and local resource limits. Research runs on demand and cannot send alerts.
+
+```bash
+./alphalock resources
+./alphalock research --agents 3
+./alphalock backtest --idea config/ideas/news.json
+```
+
 ### Customize your research
 
 ```bash
