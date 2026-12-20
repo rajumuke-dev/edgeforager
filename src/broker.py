@@ -174,7 +174,8 @@ class LocalLlamaManager:
         self._external_url = None
         if not spec["installed"]:
             raise FileNotFoundError(f"Local model weights not found: {spec['resolved_path']}")
-        llama_bin = Path(os.environ.get("ALPHALOCK_LLAMA_SERVER") or spec["llama_server_bin"]).expanduser()
+        override = os.environ.get("EDGEFORAGER_LLAMA_SERVER") or os.environ.get("ALPHALOCK_LLAMA_SERVER")
+        llama_bin = Path(override or spec["llama_server_bin"]).expanduser()
         if not llama_bin.exists():
             raise FileNotFoundError(f"llama-server binary not found: {llama_bin}")
 

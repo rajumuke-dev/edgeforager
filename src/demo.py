@@ -28,7 +28,7 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
     broker.start()
 
     try:
-        print("=== AlphaLock Reproducible Competition Demo (DGX Spark · Two-OpenShell Isolation) ===")
+        print("=== EdgeForager Reproducible Competition Demo (DGX Spark · Two-OpenShell Isolation) ===")
         manager.start("inkling-2-mini")
 
         # ACT 1: Paired Privacy Test (Identical Public Requests -> Opposite Private Conclusions)

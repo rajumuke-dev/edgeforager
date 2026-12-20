@@ -154,7 +154,7 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(list(archive.iter_news_versions())[0]["reason"], "conflicting-versions")
 
     def test_pinned_and_recheck_bundles_ignore_any_distributed_text(self):
-        raw = json.loads((collector.ALPHALOCK_ROOT / "config/replay/quotes.jsonl").read_text())
+        raw = json.loads((collector.EDGEFORAGER_ROOT / "config/replay/quotes.jsonl").read_text())
         def fake_shell(cmd, **_):
             if "download" in cmd:
                 Path(cmd[-1]).write_text(json.dumps({

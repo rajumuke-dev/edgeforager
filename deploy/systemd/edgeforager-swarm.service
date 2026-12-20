@@ -1,7 +1,8 @@
 [Unit]
-Description=Alpha Lock spare-capacity local research
+Description=EdgeForager spare-capacity local research
 After=openshell-gateway.service
-ConditionPathExists=%h/.alphalock/profile.json
+ConditionPathExists=|%h/.edgeforager/profile.json
+ConditionPathExists=|%h/.alphalock/profile.json
 
 [Service]
 Type=oneshot
@@ -12,7 +13,7 @@ Nice=10
 CPUWeight=10
 IOWeight=10
 IOSchedulingClass=idle
-ExecStart=%h/.local/bin/alphalock swarm --once
+ExecStart=%h/.local/bin/edgeforager swarm --once
 TimeoutStartSec=5min
 TimeoutStopSec=60s
 KillMode=mixed

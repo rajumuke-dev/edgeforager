@@ -23,7 +23,7 @@ class TestChannelSetup(unittest.TestCase):
         self.enterContext(patch.object(self.stdout, "isatty", return_value=True))
 
     def test_discover_main_and_named_profiles_before_linking(self):
-        for suffix in ("-work", "-alphalock-analyst", "-bad name"):
+        for suffix in ("-work", "-edgeforager-analyst", "-alphalock-analyst", "-bad name"):
             path = self.home / (".openclaw" + suffix)
             path.mkdir()
             (path / "openclaw.json").write_text('{"channels":{"whatsapp":{}}}')
@@ -63,7 +63,7 @@ class TestChannelSetup(unittest.TestCase):
         self.cli.assert_not_called()
 
     def test_installed_account_self_only_from_verified_identity(self):
-        creds = self.home / ".openclaw-alphalock-alerts/credentials/whatsapp/default"
+        creds = self.home / ".openclaw-edgeforager-alerts/credentials/whatsapp/default"
         creds.mkdir(parents=True)
         path = creds / "creds.json"
         path.write_text(json.dumps({"me": {"id": "12025550101:2@s.whatsapp.net"}, "secret": "PRIVATE"}))
@@ -71,7 +71,7 @@ class TestChannelSetup(unittest.TestCase):
             self.assertEqual(setup.whatsapp_self_target(), "+12025550101")
             self.assertIsNone(setup.whatsapp_self_target(account="other"))
             self.assertIsNone(setup.whatsapp_self_target(profile="../main"))
-            self.assertIsNone(setup.whatsapp_self_target(profile="alphalock-analyst"))
+            self.assertIsNone(setup.whatsapp_self_target(profile="edgeforager-analyst"))
             path.write_text('{"me":{"id":"123456789@lid"}}')
             self.assertIsNone(setup.whatsapp_self_target())
         with patch.object(setup, "_json", return_value={"id": "+12025550101", "accountId": "other"}):
@@ -126,7 +126,7 @@ class TestChannelSetup(unittest.TestCase):
         self.cli.assert_not_called()
 
     def test_new_whatsapp_uses_native_guided_add_and_login(self):
-        unlinked = setup.Connection("alphalock-alerts", "whatsapp", "default", False)
+        unlinked = setup.Connection("edgeforager-alerts", "whatsapp", "default", False)
         self.cli.side_effect = None
         self.cli.return_value = subprocess.CompletedProcess([], 0)
         with patch.object(setup, "discover_connections", return_value=[]), \
@@ -135,7 +135,7 @@ class TestChannelSetup(unittest.TestCase):
                 patch.object(setup, "whatsapp_self_target", return_value=None), \
                 patch("builtins.input", side_effect=["2", "1", "1", "1", "y", "1", "+12025550101", "2", "n"]):
             notif = setup.configure_notifications()
-        self.assertEqual(notif.openclaw_profile, "alphalock-alerts")
+        self.assertEqual(notif.openclaw_profile, "edgeforager-alerts")
         self.assertEqual(self.cli.call_count, 2)
         add, login = [call.args[0] for call in self.cli.call_args_list]
         self.assertEqual(add[-3:], ["add", "--channel", "whatsapp"])
@@ -166,7 +166,7 @@ class TestChannelSetup(unittest.TestCase):
         self.cli.assert_not_called()
 
     def test_dedicated_gateway_only_with_consent_and_recheck(self):
-        conn = setup.Connection("alphalock-alerts", "whatsapp", "default", False)
+        conn = setup.Connection("edgeforager-alerts", "whatsapp", "default", False)
         with patch("builtins.input", return_value="n"):
             self.assertFalse(setup._start_alert_gateway(conn))
         self.assertFalse(setup._start_alert_gateway(replace(conn, profile="")))
@@ -178,7 +178,7 @@ class TestChannelSetup(unittest.TestCase):
             self.assertTrue(setup._connected(conn))
         self.assertEqual(self.cli.call_count, 3)
         for call in self.cli.call_args_list:
-            self.assertEqual(call.args[0][:3], ["openclaw", "--profile", "alphalock-alerts"])
+            self.assertEqual(call.args[0][:3], ["openclaw", "--profile", "edgeforager-alerts"])
             self.assertNotIn("--force", call.args[0])
         settings = json.loads(self.cli.call_args_list[0].kwargs["input"])
         self.assertEqual(settings["gateway"], {"mode": "local", "bind": "loopback", "port": 19872})

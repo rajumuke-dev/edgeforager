@@ -1,0 +1,314 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="176" height="176"
+     id="mo" role="img" aria-label="Mo scouting inside a sealed glass cube" data-state="idle">
+  <defs>
+    <radialGradient id="crown" cx=".39" cy=".23" r=".8">
+      <stop stop-color="#fffdf6"/><stop offset=".38" stop-color="#f2e7ff"/>
+      <stop offset=".8" stop-color="#b19add"/><stop offset="1" stop-color="#8067b5"/>
+    </radialGradient>
+    <radialGradient id="shade">
+      <stop stop-color="#100b2e" stop-opacity=".8"/><stop offset="1" stop-color="#100b2e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pearl" x2=".25" y2="1">
+      <stop stop-color="#fffefa"/><stop offset=".7" stop-color="#fff6f7"/><stop offset="1" stop-color="#af94db"/>
+    </linearGradient>
+    <!-- Refraction and reflected light on the two panes and the sealed rim. -->
+    <linearGradient id="bevel" x2=".68" y2="1">
+      <stop stop-color="#189e8b"/><stop offset=".2" stop-color="#7afde2"/>
+      <stop offset=".46" stop-color="#d1fff9"/><stop offset=".65" stop-color="#3ae6c1"/>
+      <stop offset="1" stop-color="#26b09e"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2=".08">
+      <stop stop-color="#a6fff8" stop-opacity=".2"/><stop offset=".18" stop-color="#fff"/>
+      <stop offset=".45" stop-color="#a6fff8" stop-opacity=".1"/><stop offset=".94" stop-color="#fff"/>
+    </linearGradient>
+    <radialGradient id="gloss">
+      <stop stop-color="white"/><stop offset=".36" stop-color="#fff" stop-opacity=".53"/>
+      <stop offset="1" stop-color="#b1efff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2=".4">
+      <stop stop-color="#33749b"/><stop offset=".2" stop-color="#234975"/>
+      <stop offset=".7" stop-color="#293867"/><stop offset="1" stop-color="#389fb5"/>
+    </linearGradient>
+    <radialGradient id="abyss" cx=".52" cy=".64" r=".66">
+      <stop stop-color="#51457e"/><stop offset=".75" stop-color="#2b265c"/><stop offset="1" stop-color="#191a3e"/>
+    </radialGradient>
+    <radialGradient id="gold">
+      <stop stop-color="#ffffec"/><stop offset=".22" stop-color="#ffffbd"/>
+      <stop offset=".5" stop-color="#ffdb48"/><stop offset=".8" stop-color="#ffa126"/>
+      <stop offset="1" stop-color="#fff18c"/>
+    </radialGradient>
+    <radialGradient id="porcelain" cx=".63" cy=".24" r=".77">
+      <stop stop-color="#fff4fb"/><stop offset=".28" stop-color="#ead9fa"/>
+      <stop offset=".58" stop-color="#b4a1e3"/><stop offset=".83" stop-color="#8770bb"/>
+      <stop offset="1" stop-color="#c49cdc"/>
+    </radialGradient>
+    <radialGradient id="bounce" cx=".98" cy=".6" r=".65">
+      <stop stop-color="#fff6ba"/><stop offset=".35" stop-color="#ffce91"/>
+      <stop offset=".7" stop-color="#ffad94" stop-opacity=".58"/><stop offset="1" stop-color="#ffa6c3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sky" cx=".61" cy=".62" r=".65">
+      <stop offset=".77" stop-color="#8c99ff" stop-opacity="0"/>
+      <stop offset=".93" stop-color="#93caff" stop-opacity=".7"/><stop offset="1" stop-color="#eafaff"/>
+    </radialGradient>
+    <linearGradient id="rim" x1=".05" x2=".89" y2=".26">
+      <stop stop-color="#aca5ff"/><stop offset=".23" stop-color="#d0fbff"/><stop offset=".73" stop-color="#ffedfa"/>
+      <stop offset="1" stop-color="#fff0a1"/>
+    </linearGradient>
+    <radialGradient id="curl" cx=".52" cy=".63" r=".68">
+      <stop offset=".26" stop-color="#9467ae"/><stop offset=".55" stop-color="#b997d6"/>
+      <stop offset=".8" stop-color="#f4ddfb"/><stop offset=".98" stop-color="#e7fcff"/>
+    </radialGradient>
+    <linearGradient id="finger" x1=".5" x2=".65" y2=".9">
+      <stop stop-color="#fff4fa"/><stop offset=".29" stop-color="#f1d9ee"/>
+      <stop offset=".65" stop-color="#bf97ce"/><stop offset=".94" stop-color="#866bb4"/>
+    </linearGradient>
+    <radialGradient id="tail" cx=".45" cy=".12" r=".9">
+      <stop stop-color="#342253"/><stop offset=".35" stop-color="#735193"/>
+      <stop offset=".7" stop-color="#ad8bce"/><stop offset=".93" stop-color="#9a7fd8"/>
+      <stop offset="1" stop-color="#c7b2ef"/>
+    </radialGradient>
+    <radialGradient id="sclera" cx=".59" cy=".25" r=".91">
+      <stop stop-color="#fffaf5"/><stop offset=".59" stop-color="#f5eaf7"/>
+      <stop offset=".9" stop-color="#d1bbde"/><stop offset="1" stop-color="#a27cb3"/>
+    </radialGradient>
+    <linearGradient id="reflected" x1="0" y1="0" x2="1" y2=".41">
+      <stop stop-color="#ffb988" stop-opacity="0"/><stop offset="1" stop-color="#ffe294" stop-opacity=".78"/>
+    </linearGradient>
+    <radialGradient id="ink" cx=".5" cy=".8" r=".7">
+      <stop stop-color="#633658"/><stop offset=".7" stop-color="#271733"/><stop offset="1" stop-color="#402039"/>
+    </radialGradient>
+    <linearGradient id="tongue" x2=".5" y2="1">
+      <stop stop-color="#fd6172"/><stop offset="1" stop-color="#ff9983"/>
+    </linearGradient>
+    <g id="pupil">
+      <ellipse rx="12" ry="15" fill="url(#ink)"/>
+      <circle cx="3" cy="-7" r="3.5" fill="#fff"/>
+    </g>
+    <path id="head" d="M-191 4 C-189-87-109-167 0-167 113-167 189-86 189 7
+                        C189 109 114 169 2 169-90 169-192 112-191 4Z"/>
+    <path id="tuft" d="M21-102 C-23-90-72-127-38-170 C10-228-60-235-82-210
+                       C-105-184-74-172-74-191 C-59-167-128-148-143-197
+                       C-157-246-94-291-31-275 C27-262 61-191 30-163 Q1-130 34-127 Q57-110 21-102Z"/>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2=".6">
+      <stop stop-color="#a6f9ff" stop-opacity=".24"/>
+      <stop offset=".36" stop-color="#78d5ff" stop-opacity=".025"/>
+      <stop offset="1" stop-color="#85e4ff" stop-opacity=".09"/>
+    </linearGradient>
+    <clipPath id="interior"><path d="M16 65H184V233H16Z"/></clipPath>
+    <radialGradient id="light">
+      <stop stop-color="#ffc34e" stop-opacity=".65"/><stop offset="1" stop-color="#ffad31" stop-opacity="0"/>
+    </radialGradient>
+    <path id="glint" d="M0-14 Q1-1 14 0 Q1 1 0 14 Q-1 1-14 0 Q-1-1 0-14Z"/>
+    <!-- The five scouts share one set of shapes. -->
+    <g id="orb">
+      <path d="M-11 8 Q-15 21 -3 23 C5 24 1 29 -2 27 C7 32 10 23 4 19 Q2 17 8 10Z"/>
+      <ellipse rx="17" ry="16"/>
+      <path d="M-1-9 C4-13-7-15-5-21 C-2-30 11-25 7-20 Q5-18 5-21
+               C4-24-3-22 1-18 Q7-12 2-9" stroke-linecap="round"/>
+      <ellipse cx="-6" cy="-11" rx="3.6" ry="1.6" fill="white" stroke="none" opacity=".58" transform="rotate(-28 -6 -11)"/>
+    </g>
+    <path id="point" d="M10 7 Q18 1 24-1 C30-4 30 0 25 2 Q29 6 23 6 L13 12Z"/>
+    <path id="palm" d="M-8 15 Q-3 22 5 17 C9 18 10 14 7 13 Q5 11 1 14 L-2 14"/>
+    <ellipse id="shadow" rx="22" ry="10" fill="url(#shade)" stroke="none"/>
+  </defs>
+  <style>
+    #mo { overflow: visible; flex: none; }
+    #mo .crew, #mo .team-shadow, #mo[data-team] .solo { display: none; }
+    #mo[data-team] .crew, #mo[data-team] .team-shadow { display: inline; }
+    #mo[data-state="searching"] #mo-light { display: none; }
+    #mo[data-state="searching"] .lit { opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      #mo[data-team] .partner { animation: mo-share 3.6s ease-in-out infinite; }
+      #mo[data-team] .partner:nth-of-type(2) { animation-delay: -1.8s; }
+      #mo[data-team] .partner:nth-of-type(3) { animation-delay: -.7s; }
+      #mo[data-team] .partner:nth-of-type(4) { animation-delay: -2.7s; }
+      #mo[data-team] .partner:nth-of-type(5) { animation-delay: -1.3s; }
+      #mo[data-team] .idea { animation: mo-pass 3.6s ease-in-out infinite; }
+    }
+    @keyframes mo-share {
+      0%, 100% { transform: translate(-2px, 2px); }
+      25% { transform: translate(1px, -3px); }
+      42% { transform: translate(2px, -2px); }
+      75% { transform: translate(-1px, 2px); }
+    }
+    @keyframes mo-pass {
+      0%, 100% { transform: translate(-5px, 2px) scale(.83); }
+      25%, 75% { transform: translateY(-3px) scale(1.15); }
+      50% { transform: translate(5px, -1px) scale(.83); }
+    }
+  </style>
+  <g stroke="#1a1425" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- One large square pane, tilted 18° upwards. Depth recedes below and to the left. -->
+    <g transform="translate(137 108) rotate(-18) scale(.92) translate(-100 -149)">
+      <path fill="url(#abyss)" stroke="#0c7668" stroke-width="8" d="M14 63H186V235L155 270H-17V98Z"/>
+      <!-- The rear walls meet the floor well below the lid. -->
+      <path fill="url(#wall)" fill-opacity=".85" stroke="none" d="M-17 98 14 63H186L155 98Z"/>
+      <path fill="url(#wall)" fill-opacity=".75" stroke="none" d="M155 98 186 63V235L155 270Z"/>
+      <path fill="none" stroke="#73dedd" stroke-opacity=".38" d="M-17 98H155V270 M155 98 186 63"/>
+      <path fill="none" stroke="#befaff" stroke-width=".6" stroke-opacity=".54" d="M-17 98H155V270 M155 98 186 63"/>
+      <path fill="url(#wall)" fill-opacity=".41" stroke="none" d="M-17 98 14 63V235L-17 270Z M-17 270 14 235H186L155 270Z"/>
+      <ellipse class="team-shadow" cx="72" cy="215" rx="36" ry="15" fill="url(#shade)" stroke="none"/>
+      <g fill="#fff8fa" stroke="none">
+        <circle cx="32" cy="110" r="1.2"/><circle cx="116" cy="78" r="1.4"/><circle cx="101" cy="93" r=".9"/>
+        <circle cx="123" cy="224" r="1.1"/><circle cx="175" cy="128" r="1.1"/><circle cx="32" cy="218" r="1"/>
+        <circle cx="26" cy="183" r="1.4"/><circle cx="153" cy="78" r="1.3"/><circle cx="75" cy="210" r="1"/>
+        <circle cx="32" cy="135" r="1"/><circle cx="118" cy="81" r="1"/><circle cx="175" cy="174" r="1"/>
+        <use href="#glint" transform="translate(3 139) scale(.39)"/>
+      </g>
+      <g clip-path="url(#interior)">
+        <!-- Both views look straight down through the same tilted lid. -->
+        <g transform="translate(100 149) scale(1.087) rotate(18) translate(-137 -108)"
+           fill="url(#crown)" stroke="#473469" stroke-width=".72">
+          <!-- The face, arms, curl and shadow are independent of the glass. -->
+          <g class="solo" transform="scale(.20415)" stroke="none">
+            <ellipse id="mo-shadow" cx="0" cy="0" rx="206" ry="79" fill="url(#shade)" transform="translate(545 862) rotate(-14)"/>
+            <g id="mo-float" transform="translate(548 548)">
+              <g id="mo-point">
+                <path id="reach" fill="url(#finger)" d="M77 114 Q128 89 183 70 C240 36 276 14 288 30
+                  C303 49 268 59 241 68 C288 86 247 137 221 96 Q153 149 92 162Z"/>
+                <use href="#reach" fill="url(#bounce)" class="lit"/>
+                <path d="M182 70 C240 36 276 14 288 30 M241 68 Q255 75 253 91"
+                      fill="none" stroke="#fff1c2" stroke-width="3" opacity=".67"/>
+                <path d="M241 68 Q228 64 221 68 M221 96 Q224 90 229 92" stroke="#bb6f91" stroke-width="2.5" fill="none"/>
+              </g>
+              <path id="mo-tail" fill="url(#tail)" d="M-78 123 C-155 185-126 298-17 325
+                C67 349 77 284 42 280 Q20 280 36 288 C69 312-25 315 6 265
+                C27 232 124 247 117 92Z"/>
+              <use href="#mo-tail" class="lit" fill="url(#bounce)" opacity=".64"/>
+              <ellipse cx="-13" cy="152" rx="126" ry="76" fill="url(#shade)" opacity=".7"/>
+              <path id="paw" d="M-85 134 C-127 176-87 278 10 224 C34 269 79 217 60 190
+                C43 162 13 166-27 181 Q-46 160-39 152Z" fill="url(#porcelain)"/>
+              <use href="#paw" class="lit" fill="url(#bounce)" opacity=".83"/>
+              <path d="M12 223 Q34 222 34 239 M32 202 Q54 213 51 227" fill="none" stroke="#9a6997" stroke-width="3"/>
+              <g id="mo-nod">
+                <use href="#head" fill="url(#porcelain)"/>
+                <use href="#head" fill="url(#sky)"/>
+                <use href="#head" class="lit" fill="url(#bounce)"/>
+                <use href="#head" stroke="url(#rim)" stroke-width="3" opacity=".85" fill="none"/>
+                <g id="mo-curl">
+                  <ellipse cx="-22" cy="-113" rx="85" ry="31" fill="url(#shade)" opacity=".55"/>
+                  <use href="#tuft" fill="url(#curl)"/>
+                  <use href="#tuft" fill="url(#sky)"/>
+                  <use href="#tuft" class="lit" fill="url(#bounce)" opacity=".72"/>
+                  <path d="M-143-197 C-157-246-94-291-31-275 C27-262 61-191 30-163"
+                        opacity=".8" fill="none" stroke="url(#rim)" stroke-width="3"/>
+                  <ellipse cx="-57" cy="-257" rx="38" ry="10" fill="url(#gloss)"/>
+                </g>
+                <g id="mo-left" transform="translate(50 45) rotate(18)">
+                  <ellipse rx="70" ry="73" fill="url(#sclera)"/>
+                  <ellipse class="lit" rx="70" ry="73" fill="url(#reflected)"/>
+                  <ellipse rx="70" ry="73" stroke="#3b1e46" stroke-width="5.3" fill="none"/>
+                  <use href="#pupil" transform="translate(37 -22)"/>
+                </g>
+                <g id="mo-right" transform="translate(158 -16) rotate(-10) scale(.5 .92)">
+                  <ellipse rx="70" ry="73" fill="url(#sclera)"/>
+                  <ellipse class="lit" rx="70" ry="73" fill="url(#reflected)"/>
+                  <ellipse rx="70" ry="73" stroke="#3b1e46" stroke-width="6.2" fill="none"/>
+                  <use href="#pupil" transform="translate(36 6)"/>
+                </g>
+                <g id="mo-mouth" transform="translate(108 102) rotate(-28) scale(1.08 1.3)">
+                  <path d="M-29 0 Q0 6 29 0 C19 38-19 38-29 0Z" fill="#651938" stroke="#5f2549" stroke-width="3"/>
+                  <path d="M-19 15 Q-1 3 16 19 Q0 36-19 15" fill="url(#tongue)"/>
+                </g>
+              </g>
+            </g>
+            <g id="mo-light" transform="translate(910 535)">
+              <circle r="178" fill="url(#light)"/>
+              <circle r="97" fill="url(#light)"/>
+              <path d="M-65 0 C-65-12-23-6-6-59 Q0-77 6-59 C23-6 65-12 65 0
+                       C65 12 23 6 6 59 Q0 77-6 59 C-23 6-65 12-65 0Z"
+                    fill="url(#gold)" stroke="#ffe785" stroke-width="3.5"/>
+              <use href="#glint" fill="#fffedd" transform="scale(2.7)"/>
+            </g>
+            <g id="mo-sparks" fill="#ffe787" opacity="0">
+              <use href="#glint" x="-97" y="-70"/><use href="#glint" x="27" y="-122"/>
+              <use href="#glint" x="59" y="104"/><circle cx="-49" cy="-124" r="5"/>
+              <circle cx="80" cy="-54" r="6"/><circle cx="-54" cy="106" r="5"/>
+            </g>
+          </g>
+          <g class="crew">
+            <defs>
+              <g id="distant">
+                <use href="#orb"/>
+                <ellipse fill="url(#pearl)" cx="0" cy="7" rx="6.6" ry="6.1"/>
+                <ellipse fill="url(#pearl)" cx="11" cy="5" rx="5.1" ry="5.8"/>
+                <g fill="#211732" stroke="none"><circle cx="3" cy="9" r="1.4"/><circle cx="13" cy="7" r="1.2"/></g>
+                <path d="M4 13 Q7 14 10 11 Q8 17 4 13" fill="#ff9995"/>
+              </g>
+              <g id="profile">
+                <use href="#orb"/>
+                <ellipse cx="7" cy="3" rx="6.4" ry="7" fill="url(#pearl)"/>
+                <ellipse cx="15" cy="-3" rx="2.8" ry="5.2" fill="url(#pearl)"/>
+                <g fill="#211732" stroke="none"><circle cx="11" cy="2" r="1.35"/><circle cx="16" cy="-4" r="1.1"/></g>
+                <path d="M10 10 Q14 9 15 5 Q16 11 10 10" fill="#ff9995"/>
+                <use href="#palm"/>
+              </g>
+            </defs>
+            <g opacity=".8">
+              <use href="#shadow" transform="translate(101 103) scale(.74)"/>
+              <use href="#shadow" transform="translate(145 94) scale(.69)"/>
+              <use href="#shadow" x="81" y="163"/>
+              <use href="#shadow" x="174" y="149"/>
+              <use href="#shadow" transform="translate(122 185) scale(1.4 1.2)"/>
+            </g>
+            <g>
+              <g class="partner"><use href="#distant" transform="translate(106 77) scale(.77)"/></g>
+              <g class="partner">
+                <g transform="translate(149 72) scale(-.73 .73)">
+                  <use href="#distant"/>
+                  <path d="M-9 14 Q-2 20 2 16 C4 13 8 16 6 18 Q1 24-8 19"/>
+                </g>
+              </g>
+              <g class="partner">
+                <g transform="translate(84 119) scale(1.03)">
+                  <use href="#point"/>
+                  <use href="#profile"/>
+                </g>
+              </g>
+              <g class="partner">
+                <g transform="translate(179 109) scale(-1 1)">
+                  <use href="#profile"/>
+                  <path d="M8 16 Q17 23 21 12 C23 7 16 6 16 12 L12 13"/>
+                </g>
+              </g>
+              <g class="partner">
+                <g transform="translate(134 158) scale(1.18)">
+                  <path d="M-11 5 Q-23 6-20-6 C-20-10-13-9-15-5 L-11-1Z M10 4 Q24 1 18-9 C16-12 12-9 14-6 L11-4Z"/>
+                  <use href="#orb"/>
+                </g>
+              </g>
+            </g>
+            <g transform="translate(131 110)">
+              <g class="idea" stroke="none">
+                <circle r="40" fill="url(#light)"/>
+                <use href="#glint" fill="#ffae3c"/>
+                <use href="#glint" transform="scale(.67)" fill="#fffbad"/>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+      <!-- The lid always covers the scene, including the top of the jump. -->
+      <rect x="14" y="63" width="172" height="172" fill="url(#glass)" stroke="none"/>
+      <path fill="#c8fffa" fill-opacity=".19" stroke="none"
+            d="M16 97 57 65H76L16 112Z M141 233 184 196V207L153 233Z
+               M-14 150 11 127V146L-14 169Z M-14 178 11 155V161L-14 184Z"/>
+      <g fill="none">
+        <path stroke="#197973" stroke-width="6.5" d="M14 63-17 98V270H155L186 235 M14 235-17 270"/>
+        <path stroke="url(#bevel)" stroke-width="4.3" d="M14 63-17 98V270H155L186 235 M14 235-17 270"/>
+        <path stroke="#bcfff2" stroke-width="1" d="M-16 98V267H157 M12 235-15 266"/>
+        <rect x="14" y="63" width="172" height="172" rx="3.6" stroke="#0e716f" stroke-width="8.6"/>
+        <rect x="14" y="63" width="172" height="172" rx="3.6" stroke="url(#bevel)" stroke-width="6.8"/>
+        <rect x="14" y="63" width="172" height="172" rx="3.6" stroke="#63ffce" stroke-width="4.2"/>
+        <rect x="14" y="62" width="172" height="172" rx="3.6" stroke="url(#edge)" stroke-width="1.4"/>
+        <rect x="18.5" y="67.5" width="163" height="163" rx="2" stroke="#88eff7" opacity=".4" stroke-width="1"/>
+      </g>
+      <g fill="url(#gloss)" stroke="none">
+        <ellipse cx="14" cy="98" rx="3" ry="17"/>
+        <ellipse cx="185" cy="181" rx="3" ry="16"/>
+        <ellipse cx="95" cy="234" rx="24" ry="3.5"/>
+        <ellipse cx="169" cy="62" rx="14" ry="3.5"/>
+      </g>
+    </g>
+  </g>
+</svg>

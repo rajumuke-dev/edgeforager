@@ -23,11 +23,14 @@ from typing import Any
 
 from .calculator import evaluate_snapshot
 from .collector_worker import RPC_URL, base_rpc_body
-from .config import ALPHALOCK_ROOT, AUDIT_DIR, POLICIES_DIR, REPO_ROOT, STAGED_DIR, ensure_dirs, load_sources_catalog
+from .config import (
+    AUDIT_DIR, EDGEFORAGER_ROOT, POLICIES_DIR, REPO_ROOT, STAGED_DIR, USER_HOME, ensure_dirs, load_sources_catalog,
+)
 from .news_archive import get_news_as_of, record_news_versions
 
-COLLECTOR_SANDBOX = "av-collector"
-COLLECTOR_WORKER = ALPHALOCK_ROOT / "src" / "collector_worker.py"
+# Reuse the original policy-bound OpenShell collector on existing installations.
+COLLECTOR_SANDBOX = "av-collector" if USER_HOME.name == ".alphalock" else "edgeforager-collector"
+COLLECTOR_WORKER = EDGEFORAGER_ROOT / "src" / "collector_worker.py"
 
 STRIP_HTML_RE = re.compile(r"<[^>]+>")
 URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -48,7 +51,7 @@ def load_archived_block(block: int, use_follow: bool = False) -> dict[str, Any]:
     path = REPO_ROOT / rel
     if not path.is_file():
         # The repository ships the exact public Base rows used in the demo.
-        path = ALPHALOCK_ROOT / "config" / "replay" / path.name
+        path = EDGEFORAGER_ROOT / "config" / "replay" / path.name
     for line in path.read_text().splitlines():
         if not line:
             continue
@@ -377,7 +380,7 @@ def collect_live_in_openshell_a(
         env=env,
     )
 
-    with tempfile.TemporaryDirectory(prefix="av-handoff-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="edgeforager-handoff-") as tmp:
         local_dst = Path(tmp) / "public_snapshot.json"
         subprocess.check_call(
             ["openshell", "sandbox", "download", sb, "/sandbox/workspace/public_snapshot.json", str(local_dst)],

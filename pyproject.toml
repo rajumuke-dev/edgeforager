@@ -1,18 +1,27 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "alphalock"
+name = "edgeforager"
 version = "0.1.0"
-description = "Private, local-first quantitative market research with two-OpenShell isolation and OpenClaw"
+description = "Self-hosted market research with OpenClaw and NVIDIA OpenShell"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 
+[project.urls]
+Repository = "https://github.com/weijianzhg/edgeforager"
+
 [project.scripts]
+edgeforager = "src.cli:main"
 alphalock = "src.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
+
+[tool.setuptools.package-data]
+src = ["assets/mo.png", "assets/mo-solo.png", "assets/mo.svg", "assets/mo.js"]

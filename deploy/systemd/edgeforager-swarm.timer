@@ -1,11 +1,11 @@
 [Unit]
-Description=Check the Spark for spare research capacity
+Description=EdgeForager spare research capacity check
 
 [Timer]
 OnStartupSec=45s
 OnUnitInactiveSec=60s
 AccuracySec=2s
-Unit=alphalock-swarm.service
+Unit=edgeforager-swarm.service
 
 [Install]
 WantedBy=timers.target

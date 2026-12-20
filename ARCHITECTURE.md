@@ -1,14 +1,12 @@
-# AlphaLock architecture
+# EdgeForager architecture
 
-![Alpha Lock architecture diagram](docs/architecture.svg)
+A live scan separates public collection from private analysis. OpenClaw and the model run on your machine. Two OpenShell sandboxes give the collector and the analyst’s tools different permissions.
 
-[Full-size PNG](docs/architecture.png) · [Editable SVG](docs/architecture.svg) · [Engineering priorities](docs/improvements.md)
+[![The public collector feeds the host. OpenClaw calls isolated analyst tools. The host validates a local card and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
 
-The supplied timer starts a Base crypto scan every five minutes. Approved public quotes enter through OpenShell A. OpenClaw on the host directs research tools in OpenShell B. The host checks a second quote before sending an optional alert. The arrows between OpenClaw and B represent tool requests and responses.
+[Full-size PNG](docs/architecture.png) · [Editable SVG](docs/architecture.svg) · [Run the checks](docs/operations.md#integration-tests)
 
-## Independent research
-
-[The research vault](docs/research-vault.md) branches off the archived public data. A fresh, offline team explores only the discovery period. The host freezes data-only proposals before testing any later period. Its reports stay separate from live outcomes and messaging. The local resource guard supervises managed model runs on both paths.
+Read the numbered steps down the left. The two arrows at step 2 show tool calls and results. The dashed arrow at step 3 is optional. Only the host has the configured chat destination.
 
 ## What runs where
 
@@ -17,7 +15,7 @@ The supplied timer starts a Base crypto scan every five minutes. Approved public
 | OpenShell A | Fetches the selected public market universe, status and discussion feeds | [Collector policy](policies/collector.yaml) restricts endpoints. The collector receives the asset class and, for a historical check, a block number. Private portfolio inputs stay out of its command. |
 | Trusted host | Runs OpenClaw, the local model broker, scoring, optional Nemotron triage, validation, storage and the dashboard | These processes can handle sensitive information. OpenShell B's policy does not cover the host, its plugins or local model servers. |
 | OpenShell B | Executes the analyst's `exec` tool on staged quotes, rules, portfolio data and filtered history | [Analyst policy](policies/analyst.yaml) permits Python to call the local broker's health and triage routes. Public web and messaging destinations are outside that policy. |
-| Optional host sender | Sends a template-based notification through a separately configured channel | The sender reuses the selected OpenClaw Telegram or WhatsApp account. A new WhatsApp connection defaults to the separate `alphalock-alerts` profile. Channel credentials and the destination are excluded from the staged analyst profile. |
+| Optional host sender | Sends a template-based notification through a separately configured channel | The sender reuses the selected OpenClaw Telegram or WhatsApp account. A new WhatsApp connection defaults to the separate `edgeforager-alerts` profile. Channel credentials and the destination are excluded from the staged analyst profile. |
 
 [OpenClaw orchestration](src/sandbox.py) runs on the host. The analyst profile selects one local provider with no configured fallback. Its tools run inside B. The host stages the inputs with read-only permissions. The tool workspace is writable. The file permission probe tests one staged input, so its result applies to that file and operation.
 
@@ -30,6 +28,10 @@ The [broker](src/broker.py) supports managed `llama-server` and operator-run loo
 3. **Check the original opportunity.** The second quote must come from a later block observed strictly after the decision and at least 60 seconds after the first quote. Both quotes must be at most 15 seconds old when captured. The follow-up must arrive within 120 seconds of the first quote. For an alert, the [host](src/dex_alerts.py) reprices the original route and size and checks costs, funding, portfolio limits, trading rules and score again. A missing, early or stale quote blocks the alert.
 
 The [private dashboard](src/dashboard.py) summarizes the last 24 hours of scans, confirmations and sends. It shows the most common reasons a scan stopped, including delivery restrictions.
+
+## Independent research
+
+The [research vault](docs/research-vault.md) uses a separate disposable sandbox for historical studies. Researchers can inspect the discovery period and share scratch files. The host freezes their proposed rules before evaluating later quotes. Reports stay separate from live memory and messaging.
 
 ## What the checks establish
 
@@ -49,6 +51,6 @@ For stocks and futures, grading requires a fresh exchange quote for the same ins
 
 [The host sender](src/notifier.py) checks freshness, validation, portfolio fit and score. Live defaults are 70/100 and a one-hour cooldown per topic and destination. Local receipts suppress duplicate sends. The selected Telegram or WhatsApp chat can receive a reminder or an explanation composed from approved public fields. The sender omits model prose, account holdings and position sizes. Even a reminder reveals timing. A historical demo uses separate eligibility and duplicate tracking.
 
-## Extension points
+## Extending the system
 
-[Interfaces](src/interfaces.py) define market, feed, scoring, portfolio and notification integrations. Local plugins run with host privileges. Future work includes longer-term storage and additional read-only portfolio adapters.
+[Interfaces](src/interfaces.py) define market, feed, scoring, portfolio and notification integrations. Local plugins run with host privileges. See the [contributor guide](CONTRIBUTING.md) for code locations and the [engineering priorities](docs/improvements.md) for known limitations.

@@ -1,9 +1,10 @@
-"""Local-only, zero-external-asset dashboard for AlphaLock (127.0.0.1:18895).
+"""Local-only, zero-external-asset dashboard for EdgeForager (127.0.0.1:18895).
 
 Strict CSP: no external scripts, fonts, images, or telemetry ever leave the Spark.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import time
@@ -16,11 +17,14 @@ from typing import Any
 
 from .config import AUDIT_DIR, CARDS_DIR, PROFILE_PATH, list_models, load_profile
 from .edge_rules import load_edge_rules
-from .memory_engine import compute_track_record, load_lessons, utc_seconds
+from .memory_engine import LIVE_SOURCE, compute_track_record, is_production_strategy, load_lessons, utc_seconds
 from .oms_bridge import load_oms_context
-from .resources import read_resources
+from .resources import dashboard_activity, read_resources
 
 DEFAULT_DASHBOARD_PORT = 18895
+ASSETS = Path(__file__).with_name("assets")
+MO_IMAGE = ASSETS / "mo.png"
+MO_SVG = (ASSETS / "mo.svg").read_text(encoding="utf-8")
 
 
 def _audit_rows(path: Path) -> Iterator[dict[str, Any]]:
@@ -203,9 +207,67 @@ def _load_cards(limit: int = 20) -> list[dict[str, Any]]:
     return [json.loads(f.read_text()) for f in files]
 
 
+def _revision() -> str:
+    """Detect new cards and completed DEX rechecks without rereading the ledger on every poll."""
+    def modified(path: Path) -> int:
+        try:
+            return path.stat().st_mtime_ns
+        except FileNotFoundError:
+            return 0
+
+    return "-".join(str(modified(path)) for path in (
+        CARDS_DIR, AUDIT_DIR / "dex_alerts.jsonl", AUDIT_DIR / "auto_swarm.json",
+    ))
+
+
+def _latest_live(cards: list[dict[str, Any]]) -> dict[str, Any] | None:
+    latest = None
+    latest_ts = 0.0
+    now = time.time()
+    for card in cards:
+        if card.get("source_mode") != LIVE_SOURCE or not is_production_strategy(card.get("strategy_id")):
+            continue
+        ts = utc_seconds(card.get("created_utc"))
+        if ts and latest_ts < ts <= now:
+            latest, latest_ts = card, ts
+    return latest
+
+
+def _mo_result(cards: list[dict[str, Any]]) -> tuple[str, str]:
+    """Return a fixed message and an opaque token only for a validated lead."""
+    latest = _latest_live(cards)
+    if latest is None:
+        note = ("I’ll bring my findings here after your first live scan." if not cards
+                else "I couldn’t find a live scan among these cards.")
+        return note, ""
+
+    when = datetime.fromtimestamp(utc_seconds(latest["created_utc"]), timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+    note = "I couldn’t verify the evidence in this scan."
+    lead = ""
+    if latest.get("rejected_by_validator") is False and latest.get("validator_flags") == []:
+        verdict = latest.get("verdict")
+        if verdict == "REVIEW":
+            card_id = latest.get("card_id")
+            dex = (latest.get("authoritative_numbers") or {}).get("mode") == "base-dex"
+            if dex and not any(row.get("card_id") == card_id and row.get("confirmed") is True
+                               for row in _audit_rows(AUDIT_DIR / "dex_alerts.jsonl")):
+                note = "I haven’t confirmed this lead on a second quote."
+            else:
+                note = "I found a lead worth a closer look."
+                if card_id:
+                    lead = hashlib.sha256(card_id.encode()).hexdigest()[:16]
+        elif verdict == "REJECT":
+            note = "I checked this lead and ruled it out."
+        elif verdict == "EXPIRED":
+            note = "This lead expired before I could confirm it."
+    return f"{note} <span>Last live card · {when}</span>", lead
+
+
 def render_dashboard_html() -> str:
     profile = load_profile().to_dict() if PROFILE_PATH.exists() else {}
+    revision = _revision()
     cards = _load_cards()
+    report, lead = _mo_result(cards)
     collector_logs = _load_recent_jsonl(AUDIT_DIR / "collector_requests.jsonl", limit=8)
     proof_path = AUDIT_DIR / "m2_proof.json"
     m2_proof = json.loads(proof_path.read_text()) if proof_path.exists() else None
@@ -302,21 +364,30 @@ def render_dashboard_html() -> str:
     proof_html = (
         f"<pre>{esc(json.dumps(m2_proof, indent=2))}</pre>"
         if m2_proof
-        else "<p class='muted'>Run <code>alphalock verify --suite m2</code> to generate the live security proof report.</p>"
+        else "<p class='muted'>Run <code>edgeforager verify --suite m2</code> to generate the live security proof report.</p>"
     )
 
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>AlphaLock · Private Local Research</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EdgeForager · Private market research</title>
+<script src="/mo.js" defer></script>
+<link rel="icon" href="/mo.png" type="image/png">
 <style>
   body {{ font-family: system-ui, -apple-system, sans-serif; background: #0b0f14; color: #e6edf3; margin: 0; padding: 24px; line-height: 1.5; }}
   h1, h2 {{ margin: 0 0 12px 0; }}
   .wrap {{ max-width: 1080px; margin: 0 auto; }}
-  .banner {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 16px 20px; margin-bottom: 20px; }}
-  .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }}
-  .panel {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 16px; }}
+  .banner {{ display: flex; align-items: center; gap: 18px; background: radial-gradient(circle at 8% 50%, #302654, transparent 30%), #111923; border: 1px solid #303454; border-radius: 14px; padding: 20px; margin-bottom: 20px; }}
+  .banner h1 {{ margin: 0; font-size: 32px; letter-spacing: -1px; }}
+  .banner p {{ margin: 3px 0; overflow-wrap: anywhere; }}
+  .banner [hidden] {{ display: none; }}
+  #report span {{ display: block; color: #a6b6c9; font-size: 13px; }}
+  .banner strong, .banner a {{ color: #77e2cc; }}
+  .banner a {{ display: inline-block; margin-top: 4px; font-size: 14px; }}
+  .grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }}
+  .panel {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 16px; overflow-x: auto; }}
   .dex {{ margin-bottom: 20px; }}
   .dex h2, .dex .metrics {{ margin: 0; }}
   .dex-counts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }}
@@ -337,20 +408,34 @@ def render_dashboard_html() -> str:
   th, td {{ text-align: left; padding: 6px 8px; border-bottom: 1px solid #1f2b3a; }}
   pre {{ background: #0d131a; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }}
   code {{ font-family: ui-monospace, SFMono-Regular, monospace; }}
+  @media (max-width: 760px) {{
+    body {{ padding: 12px; overflow-wrap: anywhere; }}
+    .grid {{ grid-template-columns: minmax(0, 1fr); }}
+    .banner {{ padding: 14px; gap: 10px; align-items: flex-start; }}
+    #mo {{ width: 32%; height: auto; }}
+    .banner h1 {{ font-size: clamp(20px, 6.2vw, 24px); }}
+    h2 {{ font-size: 19px; }}
+  }}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="banner">
-    <h1>AlphaLock · Private Research Dashboard</h1>
-    <div class="muted">100% Local on DGX Spark · Strict CSP (zero external scripts/fonts/telemetry) · Active chat model: <code>{esc(profile.get('active_chat_model', 'unset'))}</code> · Decision specialist: <code>{esc(profile.get('active_decision_model', 'unset'))}</code></div>
-  </div>
+  <header class="banner" data-revision="{revision}">
+    {MO_SVG}
+    <div>
+      <h1>EdgeForager</h1>
+      <p role="status"><strong>Mo</strong> · <span id="activity" hidden></span><span id="report" data-lead="{lead}">{report}</span></p>
+      <a href="#findings">View research cards ({len(cards)}) ↓</a>
+    </div>
+  </header>
+  <main>
   {_render_dex_alerts(AUDIT_DIR / "dex_alerts.jsonl")}
   {_render_auto_swarm(AUDIT_DIR / "auto_swarm.json")}
   {_render_resources()}
   <div class="grid">
     <div class="panel">
       <h2>Local Model Catalog</h2>
+      <p class="muted">Chat model · <code>{esc(profile.get('active_chat_model', 'unset'))}</code><br>Decision specialist · <code>{esc(profile.get('active_decision_model', 'unset'))}</code></p>
       <table><tr><th>ID</th><th>Role</th><th>Model</th><th>Status</th></tr>{models_rows}</table>
     </div>
     <div class="panel">
@@ -371,12 +456,13 @@ def render_dashboard_html() -> str:
       <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No verified mistakes recorded yet.</li>'}</ul>
     </div>
   </div>
-  <h2>Ranked Research Findings ({len(ranked_cards)})</h2>
-  {''.join(findings_html) or '<p class="muted">No findings yet. Run <code>./alphalock run --live</code>.</p>'}
+  <h2 id="findings">Ranked Research Findings ({len(ranked_cards)})</h2>
+  {''.join(findings_html) or '<p class="muted">No findings yet. Run <code>./edgeforager run --live</code>.</p>'}
   <div class="panel" style="margin-top:20px;">
     <h2>Security & Isolation Proof (OpenShell A + B + Nemotron Decision 8B + Validator)</h2>
     {proof_html}
   </div>
+  </main>
 </div>
 </body>
 </html>"""
@@ -388,21 +474,32 @@ def serve_dashboard(port: int = DEFAULT_DASHBOARD_PORT) -> None:
             pass
 
         def do_GET(self) -> None:
-            if self.path not in ("/", "/index.html"):
+            if self.path == "/mo.png":
+                body = MO_IMAGE.read_bytes()
+                content_type = "image/png"
+            elif self.path == "/mo.js":
+                body = (ASSETS / "mo.js").read_bytes()
+                content_type = "text/javascript; charset=utf-8"
+            elif self.path == "/mo.json":
+                body = json.dumps({**dashboard_activity(), "revision": _revision()}).encode()
+                content_type = "application/json"
+            elif self.path in ("/", "/index.html"):
+                body = render_dashboard_html().encode("utf-8")
+                content_type = "text/html; charset=utf-8"
+            else:
                 self.send_error(404)
                 return
-            body = render_dashboard_html().encode("utf-8")
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", "private, max-age=3600" if content_type == "image/png" else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"AlphaLock local dashboard listening on http://127.0.0.1:{port}/ (Ctrl-C to stop)")
+    print(f"EdgeForager local dashboard listening on http://127.0.0.1:{port}/ (Ctrl-C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

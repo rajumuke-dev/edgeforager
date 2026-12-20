@@ -1,72 +1,75 @@
-# Contributing to AlphaLock
+# Contributing to EdgeForager
 
-AlphaLock is built with **zero mandatory third-party Python dependencies** so it runs cleanly inside minimal OpenShell microVMs and on any workstation.
+Start with the [offline replay](README.md#try-it-offline) and the [architecture](ARCHITECTURE.md). The [engineering priorities](docs/improvements.md) describe known issues and the behavior a fix should demonstrate.
 
-## Running Tests Locally
+## Run the tests
 
-Fast deterministic unit tests (no GPU, no internet, no OpenShell required):
+Use Linux and Python 3.11 or later. The offline tests and CLI use only the standard library. Run these commands from the repository root.
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 ./edgeforager --help
 ```
 
-Full end-to-end verification on a machine with OpenClaw + OpenShell + local models:
+For a focused change, select one test file. For example, after changing order sizing, run `python3 -m unittest discover -s tests -p 'test_sizing.py'`.
 
-```bash
-alphalock verify --suite m1 --test-model-switch
-alphalock verify --suite m2
-alphalock verify --suite demo
-```
+Changes to model routing, sandbox policies or public requests also need [integration checks](docs/operations.md#integration-tests). Report which checks ran and which needed hardware or services you did not have.
 
-## Extending AlphaLock for Your Own Workflow
+## Find the right code
 
-All extension points are defined as typed Python `Protocol`s in `src/interfaces.py`:
+| Area | Start here |
+|---|---|
+| CLI and scan lifecycle | [Commands](src/cli.py) · [Watcher](src/watch.py) |
+| Public feeds | [Worker](src/collector_worker.py) · [Import and screening](src/collector.py) · [Source catalog](config/sources.json) |
+| Private analysis | [OpenClaw profile](src/sandbox.py) · [Local broker](src/broker.py) · [Analyst tools](src/research_tools.py) |
+| Prices and decisions | [Calculator](src/calculator.py) · [Scoring](src/alpha_score.py) · [Validator](src/validator.py) |
+| Historical research | [Studies](src/research.py) · [Replay](src/idea_replay.py) · [Memory](src/memory_engine.py) |
+| Results and messages | [Dashboard](src/dashboard.py) · [Confirmation](src/dex_alerts.py) · [Delivery](src/notifier.py) |
 
-### 1. Add a Custom Local Model (Ollama, vLLM, MLX-LM, or New GGUF)
-Edit `config/models.json`. For any local OpenAI-compatible server (e.g., Ollama on port `11434`):
+## Use a local model server
+
+For an existing OpenAI-compatible server, add a member under `models` in [config/models.json](config/models.json). This example assumes the local server exposes a tool-capable model under the alias `qwen3:32b`. Set the alias and limits to match your server. The broker appends `/v1/chat/completions` to the loopback URL.
 
 ```json
-"my-ollama-model": {
-  "role": "chat",
-  "backend": "external-openai",
-  "base_url": "http://127.0.0.1:11434",
-  "api_key": "ollama",
-  "display_name": "My Local Ollama Model",
-  "alias": "qwen3:32b",
-  "model_path": "/dev/null",
-  "context_window": 32768,
-  "max_tokens": 2048,
-  "reasoning": true
+{
+  "my-ollama-model": {
+    "role": "chat",
+    "backend": "external-openai",
+    "base_url": "http://127.0.0.1:11434",
+    "api_key": "ollama",
+    "display_name": "My local model",
+    "alias": "qwen3:32b",
+    "model_path": "/dev/null",
+    "context_window": 32768,
+    "max_tokens": 2048,
+    "reasoning": true
+  }
 }
 ```
-Then run `alphalock models use my-ollama-model`.
 
-### 2. Write a Custom Quantitative Edge Scorer Plugin
-Drop a Python file at `~/.alphalock/plugins/my_factor.py` exporting a `SCORER` matching `EdgeScorer`:
+Here `/dev/null` is a placeholder for the catalog's path check. Start the endpoint separately and select it with `./edgeforager models use my-ollama-model` after setup. Use a server you trust with private inputs. Keep credentials out of the repository.
 
-```python
-class MyFactorScorer:
-    name = "my_factor"
-    def score(self, bundle, portfolio_fit, portfolio, oms_context=None):
-        return {
-            "schema_version": 1,
-            "asset_class": bundle.get("asset_class", "stocks"),
-            "instrument": "MY_SIGNAL",
-            "expected_edge_bps": 35.0,
-            "modeled_cost_bps": 5.0,
-            "edge_to_cost_ratio": 7.0,
-            "alpha_score": 82.0,
-            "conviction_tier": "HIGH",
-        }
+## Add a public feed
 
-SCORER = MyFactorScorer()
-```
+1. Add the public instrument list to [config/sources.json](config/sources.json) and implement the corresponding fixed requests in [the worker](src/collector_worker.py). The catalog alone does not change the worker.
+2. Limit the [collector policy](policies/collector.yaml) to the required host, HTTP method and path. Leave the [analyst policy](policies/analyst.yaml) closed to public sites.
+3. Include a small synthetic fixture or a sample you have permission to redistribute. Test malformed and stale responses and confirm that changing private positions or prompts cannot change the public request.
 
-### 3. Add a New Public Market or Feed Adapter
-1. Add the public host + strict `GET`/`POST` path rule to `policies/collector.yaml`.
-2. Add the fixed public universe entry to `config/sources.json`.
-3. Implement the fetcher in `src/collector_worker.py` (must use Python stdlib only and accept zero private user state).
+## Extend scoring
 
-## Pull Request Guidelines
-- Preserve the two-OpenShell boundary: never pass private profile, OMS, or prompt data into OpenShell A.
-- Keep deterministic calculations outside the LLM and covered by unit tests in `tests/`.
+The [interfaces](src/interfaces.py) define the `EdgeScorer` protocol and a loader for a local Python module exporting `SCORER`. A module under `~/.edgeforager/plugins/` runs with host privileges when loaded. The [scan path](src/cli.py) currently calls [the built-in scorer](src/alpha_score.py) directly. Adding a file alone will not change live results.
+
+Keep costs, funding checks and position limits deterministic. Test threshold values and missing data. A model verdict must never override a failed validation check.
+
+## Before opening a pull request
+
+- Describe the user-visible change, how to reproduce it and the tests you ran.
+- Flag changes to network access, data retention, model routing or alert delivery. Document any new endpoints in the [architecture](ARCHITECTURE.md).
+- Use synthetic examples. Remove keys, private paths, positions, recipient IDs and raw session logs from screenshots and fixtures.
+- If you change [the diagram](docs/architecture.svg), update [the PNG](docs/architecture.png) too. On Linux with GDK Pixbuf and the SVG loader installed, run `gdk-pixbuf-thumbnailer -s 1680 docs/architecture.svg docs/architecture.png`.
+
+## Contribution terms
+
+You retain copyright in your original work. Under section 5 of the [Apache License 2.0](LICENSE), contributions intentionally submitted for inclusion in EdgeForager are licensed under the same terms unless you explicitly state otherwise or a separate agreement applies.
+
+Submit only material you have the right to contribute. For third-party code or data, include its source, applicable license and any required notices in your pull request.

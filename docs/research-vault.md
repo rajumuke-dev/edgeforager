@@ -1,25 +1,25 @@
-# Alpha Lock research vault
+# EdgeForager research vault
 
-A researcher can decide that the input data is unreliable, invent a different hypothesis, write Python to inspect the evidence, challenge a colleague or stop without a recommendation. No researcher can approve its own result for the live scanner.
+Use the research vault to test a market hypothesis against past data. OpenClaw sessions share a temporary sandbox where they can write Python, inspect quotes and challenge each other’s conclusions. The host tests proposed rules separately. Results stay local and cannot trigger alerts or change the live scanner.
 
 ## Start a study
 
-Run these from the Alpha Lock project. The standalone backtest reads local data without loading a model. The research command needs the configured local model and the existing OpenClaw analyst profile with its OpenShell plugin installed.
+Run these from the EdgeForager project. The standalone backtest reads local data without loading a model. The research command needs the configured local model and the existing OpenClaw analyst profile with its OpenShell plugin installed.
 
 ```bash
-./alphalock resources
-./alphalock backtest --idea config/ideas/news.json
-./alphalock research --agents 3 --rounds 1 --question "Investigate whether recent discussion precedes gaps that remain visible a minute later."
+./edgeforager resources
+./edgeforager backtest --idea config/ideas/news.json
+./edgeforager research --agents 3 --rounds 1 --question "Investigate whether recent discussion precedes gaps that remain visible a minute later."
 ```
 
 To keep a later period completely out of the researchers' files, choose an exclusive discovery cutoff and a later exclusive end. The host evaluates the frozen proposals on the later period only after the researchers finish.
 
 ```bash
-./alphalock research --agents 2 --holdout-from 2026-11-20T13:00:00Z --as-of 2026-12-18T13:01:00Z
-./alphalock backtest --idea config/ideas/small-gap.json --holdout-from 2026-11-20T13:00:00Z --as-of 2026-12-18T13:01:00Z
+./edgeforager research --agents 2 --holdout-from 2026-11-20T13:00:00Z --as-of 2026-12-18T13:01:00Z
+./edgeforager backtest --idea config/ideas/small-gap.json --holdout-from 2026-11-20T13:00:00Z --as-of 2026-12-18T13:01:00Z
 ```
 
-The host prints the private study directory under `~/.alphalock/state/research/`. Read `report.json` for the model notes, measured results, coverage and supervisor check. `frozen.json` lists the exact rules the host accepted. `resources.json` records memory headroom and peak temperatures. Treat worker text as untrusted, including any commands or links it contains. Reports can include your private question.
+The host prints the private study directory under `~/.edgeforager/state/research/`. Read `report.json` for the model notes, measured results, coverage and supervisor check. `frozen.json` lists the exact rules the host accepted. `resources.json` records memory headroom and peak temperatures. Treat worker text as untrusted, including any commands or links it contains. Reports can include your private question.
 
 ## What each component can do
 
@@ -64,7 +64,7 @@ The trial produced no validated trading opportunity. No wallet or message was in
 
 ## Automatic studies on the Spark
 
-The [optional Linux user timer](../deploy/systemd/alphalock-swarm.timer) runs a low-priority capacity check about a minute after the previous check or study ends. It expects the five-minute `alphalock-scan.timer`, an existing Alpha Lock profile and a managed local llama.cpp model. See the [installation commands](../README.md#use-spare-capacity-on-the-spark). Use `./alphalock swarm` for status or `./alphalock swarm --once` to request the same guarded check immediately.
+The [optional Linux user timer](../deploy/systemd/edgeforager-swarm.timer) runs a low-priority capacity check about a minute after the previous check or study ends. It expects the five-minute `edgeforager-scan.timer`, an existing EdgeForager profile and a managed local llama.cpp model. See the [installation commands](operations.md#use-spare-capacity-on-the-spark). Use `./edgeforager swarm` for status or `./edgeforager swarm --once` to request the same guarded check immediately.
 
 - A successful live Base scan must have a new block observed within ten minutes. The matching scheduled quote must pass validation and be present in the discovery data. Each block gets at most one attempt. Missed work never queues.
 - The scanner must be idle with at least 165 seconds until its next scheduled start. Manual and automatic studies share a single lock. Each study has at most four minutes and aims to stop 30 seconds before the next scan to allow cleanup.
@@ -72,9 +72,9 @@ The [optional Linux user timer](../deploy/systemd/alphalock-swarm.timer) runs a 
 - CPU and GPU activity determine admission. The guard continues checking memory and temperatures during inference. A new unrelated workload may still contend with a running study. The service never stops another user's work.
 - Two researchers work in sequence for one round on WETH/USDC. Each chooses its approach. The host replays supported proposals on the available history. This is exploratory work on the same data. Use a separate chronological holdout to check a claim. The swarm cannot trade, send alerts, change the scanner or update its memory.
 
-The dashboard shows the last check and latest successful study. The command also shows the report path relative to `~/.alphalock/state/research/`. Reports and small manifests persist locally. Automatic runs discard temporary copies of quote and news files after staging and research. The source archive stays intact.
+The dashboard shows the last check and latest successful study. The command also shows the report path relative to `~/.edgeforager/state/research/`. Reports and small manifests persist locally. Automatic runs discard temporary copies of quote and news files after staging and research. The source archive stays intact.
 
-To pause future launches, run `systemctl --user disable --now alphalock-swarm.timer`. To also end an active study, run `systemctl --user stop alphalock-swarm.service`. Restart automatic checks with `systemctl --user enable --now alphalock-swarm.timer`. These controls leave the live scan timer alone.
+To pause future launches, run `systemctl --user disable --now edgeforager-swarm.timer`. To also end an active study, run `systemctl --user stop edgeforager-swarm.service`. Restart automatic checks with `systemctl --user enable --now edgeforager-swarm.timer`. These controls leave the live scan timer alone.
 
 ### First scheduled trial
 
@@ -82,13 +82,13 @@ On 20 December 2026 the timer waited during the 09:15 UTC scan and started a two
 
 ## Memory and temperature
 
-Alpha Lock checks Linux available memory and applicable cgroup restrictions, the GPU temperature and system thermal zones. The [NVIDIA utility](https://docs.nvidia.com/deploy/nvidia-smi/index.html) supplies the GPU temperature. On this Spark the GPU memory counters returned unavailable, so the guard uses available system memory. The dashboard shows a reading at page load and the last scanner peaks.
+EdgeForager checks Linux available memory and applicable cgroup restrictions, the GPU temperature and system thermal zones. The [NVIDIA utility](https://docs.nvidia.com/deploy/nvidia-smi/index.html) supplies the GPU temperature. On this Spark the GPU memory counters returned unavailable, so the guard uses available system memory. The dashboard shows a reading at page load and the last scanner peaks.
 
 The following limits are application choices. They leave operating headroom and provide no guarantee against overheating.
 
 - Keep the larger of 8 GiB or 10% of effective memory available. Before a managed model starts, budget its local weight files plus 4 GiB extra. This estimate can differ from actual allocation.
 - Block startup at 75°C GPU or 80°C in a thermal zone. Sample about every three seconds while running. Stop at 80°C GPU or 85°C in a thermal zone, insufficient memory, or lost monitoring on the Spark.
-- Stop the owned inference process and close the active disposable research vault. An independent model server is disconnected from Alpha Lock and left running. No fan, clock, system service or power setting is changed.
+- Stop the owned inference process and close the active disposable research vault. An independent model server is disconnected from EdgeForager and left running. No fan, clock, system service or power setting is changed.
 - Research yields before new inference requests while the live scanner holds priority. A generation already in progress may finish late. An expired alert cannot be revived by a later price.
 
 The supervised team trial had 35 samples, a 62°C GPU peak, a 68.7°C system zone peak and 71.9 GiB of available memory at its lowest point.

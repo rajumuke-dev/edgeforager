@@ -125,7 +125,7 @@ def sync_openclaw_memory_md(recall: dict[str, Any] | None = None) -> Path:
     lessons = recall["relevant_lessons"]
 
     lines = [
-        "# AlphaLock Validated Research Memory",
+        "# EdgeForager Validated Research Memory",
         "",
         "This file is maintained ONLY by the trusted host validator from settled, verified market outcomes.",
         "Raw untrusted external text is never written here.",

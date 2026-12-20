@@ -1,6 +1,6 @@
-# Alpha Lock on DGX Spark · 20 December 2026
+# EdgeForager on DGX Spark · 20 December 2026
 
-The five-stage run took 157 seconds. The analyst used Inkling 2 Mini with low reasoning effort through the local OpenClaw profile. Its tool execution ran in OpenShell. The run also used the local Nemotron 3.5 Decision 8B service. No order was placed.
+These results were recorded before the [EdgeForager rename](operations.md#existing-installations). The original evidence retains the identifiers used at the time. The five-stage run took 157 seconds. The analyst used Inkling 2 Mini with low reasoning effort through the local OpenClaw profile. Its tool execution ran in OpenShell. The run also used the local Nemotron 3.5 Decision 8B service. No order was placed.
 
 ## The paired comparison
 
@@ -28,4 +28,4 @@ The same 0.07 WETH PancakeSwap-to-Uniswap quote at block 66,205,626 was −0.089
 - **Validation.** The host rejected a proposal with a wrong block even when the smaller quote passed the cost and portfolio screens. Stopping the local model returned HTTP 503 from the broker.
 - **Delivery.** The trusted host reused OpenClaw's existing Telegram connection. OpenClaw returned a send receipt for one clearly labeled historical demo in a private chat. The alert omitted the private order size, account details and model prose. There is no read confirmation.
 
-Run `./alphalock verify --suite demo` to repeat the research and preview the alert locally. Live feeds and model judgments can change. Add `--send-alert` only when a message to the selected destination is intended. Delivery requires opportunity details to be enabled and duplicate alerts are suppressed.
+Run `./edgeforager verify --suite demo` to repeat the research and preview the alert locally. Live feeds and model judgments can change. Add `--send-alert` only when a message to the selected destination is intended. Delivery requires opportunity details to be enabled and duplicate alerts are suppressed.

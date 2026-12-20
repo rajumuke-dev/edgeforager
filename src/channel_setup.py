@@ -1,4 +1,4 @@
-"""Interactive host-only OpenClaw setup. Never copy credentials into Alpha Lock."""
+"""Interactive host-only OpenClaw setup. Never copy credentials into EdgeForager."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -11,9 +11,9 @@ import subprocess
 import sys
 from typing import Any
 
-from .config import NotificationConfig
+from .config import NotificationConfig, openclaw_profile
 from .notifier import (
-    ALERT_PROFILE, _send, openclaw_command, selected_profile, valid_account, valid_profile, valid_target,
+    ALERT_PROFILES, _send, openclaw_command, selected_profile, valid_account, valid_profile, valid_target,
 )
 
 
@@ -137,8 +137,10 @@ def _whatsapp_number(value: Any) -> str | None:
     return value if value.startswith("+") and valid_target("whatsapp", value) else None
 
 
-def whatsapp_self_target(account: str = "default", profile: str = ALERT_PROFILE) -> str | None:
+def whatsapp_self_target(account: str = "default", profile: str | None = None) -> str | None:
     """Use the linked account's own identity only, never an allowlist or a recent chat."""
+    if profile is None:
+        profile = openclaw_profile("alerts")
     if not valid_account(account) or not valid_profile(profile):
         return None
     me = _json(profile, "directory", "self", "--channel", "whatsapp", "--account", account)
@@ -212,9 +214,9 @@ def _link() -> Connection | None:
     if choice == 2:
         return None
     channel = ("whatsapp", "telegram")[choice]
-    profile_choice = _choose(["Alpha Lock alerts", "Main OpenClaw"], "Use which profile?",
+    profile_choice = _choose(["EdgeForager alerts", "Main OpenClaw"], "Use which profile?",
                              default=0 if channel == "whatsapp" else 1)
-    profile = (ALERT_PROFILE, "")[profile_choice]
+    profile = (openclaw_profile("alerts"), "")[profile_choice]
     print("OpenClaw will guide you through linking. Enter any credentials only in its own setup.")
     if not _interactive(profile, "add", "--channel", channel):
         print("OpenClaw setup did not finish.")
@@ -228,10 +230,10 @@ def _link() -> Connection | None:
 
 def _start_alert_gateway(conn: Connection) -> bool:
     """Opt in to a dedicated loopback service. Never start, install or replace main."""
-    if (conn.profile != ALERT_PROFILE or conn.channel not in {"whatsapp", "telegram"}
+    if (conn.profile not in ALERT_PROFILES or conn.channel not in {"whatsapp", "telegram"}
             or not valid_account(conn.account) or not sys.stdin.isatty() or not sys.stdout.isatty()):
         return False
-    if not _yes("Install or start Alpha Lock’s local alerts service on port 19872 "
+    if not _yes("Install or start EdgeForager’s local alerts service on port 19872 "
                 "and disable incoming messages for this alerts account?"):
         return False
     settings = {"dmPolicy": "disabled", "groupPolicy": "disabled"}
@@ -241,7 +243,7 @@ def _start_alert_gateway(conn: Connection) -> bool:
         "gateway": {"mode": "local", "bind": "loopback", "port": 19872},
         "channels": {conn.channel: {"accounts": {conn.account: settings}}},
     }
-    command, env = openclaw_command(ALERT_PROFILE)
+    command, env = openclaw_command(conn.profile)
 
     def run(*args: str, data: str | None = None) -> bool:
         try:
@@ -260,7 +262,7 @@ def _start_alert_gateway(conn: Connection) -> bool:
 def _connected(conn: Connection) -> bool:
     if conn.ready:
         return True
-    if conn.profile == ALERT_PROFILE:
+    if conn.profile in ALERT_PROFILES:
         accounts = _accounts(conn.profile, conn.channel)
         if not accounts:
             if not _start_alert_gateway(conn):
@@ -343,7 +345,7 @@ def test_setup_notification(notif: NotificationConfig) -> dict[str, Any]:
             and valid_account(notif.account) and valid_target(notif.channel, notif.target)):
         expected = Connection(profile, notif.channel, notif.account, True)
         if expected in _accounts(profile, notif.channel):
-            status = _send(notif, "Alpha Lock · Setup test\nThis chat is ready for research alerts. No trade was placed.")
+            status = _send(notif, "EdgeForager · Setup test\nThis chat is ready for research alerts. No trade was placed.")
         else:
             status = "disconnected"
     return {"delivered_externally": status == "sent", "reason": status, "mode": notif.mode}

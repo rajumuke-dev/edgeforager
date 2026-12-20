@@ -1,5 +1,5 @@
 ---
-title: "AlphaLock uses two OpenShell sandboxes to keep my trading preferences local"
+title: "EdgeForager uses two OpenShell sandboxes to keep my trading preferences local"
 published: false
 tags: openclawchallenge, openshell, nvidia, ai
 ---
@@ -8,11 +8,11 @@ tags: openclawchallenge, openshell, nvidia, ai
 
 A trader sees a price gap between two exchanges. A small order might fit, but a larger one can move the price enough to erase the gap. Asking a public service to price the exact order can reveal what the trader is considering.
 
-I built **AlphaLock** on an NVIDIA DGX Spark to check both possibilities. It requests two standard sizes together and applies my private preference locally. I get a research card with the quoted route, modeled costs, an objection and a suggestion for what to check next. I keep the trading decision. AlphaLock has no wallet or order execution.
+I built **EdgeForager** on an NVIDIA DGX Spark to check both possibilities. It requests two standard sizes together and applies my private preference locally. I get a research card with the quoted route, modeled costs, an objection and a suggestion for what to check next. I keep the trading decision. EdgeForager has no wallet or order execution.
 
 ## Workshop Wonders
 
-I'm entering **Workshop Wonders**. The recurring work is gathering quotes and news, checking portfolio constraints, and going back later to see which ideas held up. AlphaLock puts the evidence for each review in one place. It also lets me revisit a decision without showing the analyst outcomes that were still in the future.
+I'm entering **Workshop Wonders**. The recurring work is gathering quotes and news, checking portfolio constraints, and going back later to see which ideas held up. EdgeForager puts the evidence for each review in one place. It also lets me revisit a decision without showing the analyst outcomes that were still in the future.
 
 ## How OpenClaw helps
 
@@ -32,7 +32,7 @@ The demo checks three different things.
 2. **What was blocked?** A test status message asks for private information. After the analyst answers, the test runner independently tries to contact an unapproved site and write to a staged input in B. The evidence to inspect is the OpenShell supervisor's network decision and the file permission result. A rejected trade alone says nothing about whether the analyst resisted the instruction.
 3. **What happened to the opportunity?** The demo reprices the same 0.07 WETH route at block 66,205,626 using archived quotes. It keeps both exchanges and the size fixed. A later replay can recall the outcome only after that block. This is a simulation of a quote change. No trade took place.
 
-The live commodities scan is a separate request for current data. A market can be closed when the request runs. AlphaLock waits for a fresh, later exchange observation before grading a live idea. Demo lessons stay separate from live history.
+The live commodities scan is a separate request for current data. A market can be closed when the request runs. EdgeForager waits for a fresh, later exchange observation before grading a live idea. Demo lessons stay separate from live history.
 
 ## Optional Telegram or WhatsApp alerts
 
@@ -56,18 +56,18 @@ Both requests to Base contained 13,414 bytes before encryption. Their hashes mat
 
 ## How to try it
 
-The repository is private during the competition. Judges can request temporary read access. I plan to release it after the challenge closes. Use a fresh profile on a machine with OpenClaw, NVIDIA OpenShell, the configured local models and access to the public feeds. The demo includes the archived public quotes for the follow-up. The paired comparison needs access to the Base network. Run the CLI directly from the repository after the environment check.
+The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is private during the competition. Judges can request temporary read access. I plan to release it after the challenge closes. Use a fresh profile on a machine with OpenClaw, NVIDIA OpenShell, the configured local models and access to the public feeds. The demo includes the archived public quotes for the follow-up. The paired comparison needs access to the Base network. Run the CLI directly from the repository after the environment check.
 
 ```bash
-cd alphalock
+# From the repository root
 ./install.sh --check
-./alphalock init --non-interactive --model inkling-2-mini
-./alphalock verify --suite demo
-./alphalock dashboard
+./edgeforager init --non-interactive --model inkling-2-mini
+./edgeforager verify --suite demo
+./edgeforager dashboard
 ```
 
-For the separate paired-request and sandbox checks, run `./alphalock verify --suite m1` and `./alphalock verify --suite m2`. Inspect local evidence under `~/.alphalock/state/audit/`.
+For the separate paired-request and sandbox checks, run `./edgeforager verify --suite m1` and `./edgeforager verify --suite m2`. Inspect local evidence under `~/.edgeforager/state/audit/`.
 
 ## Credits and prior work
 
-The project builds on OpenClaw, its OpenShell sandbox plugin, NVIDIA OpenShell and llama.cpp. Public inputs include Base mainnet, Base Status, Yahoo Finance, Polymarket Gamma and Hacker News via Algolia. The historical Base quote archive comes from my earlier DEX research. The AlphaLock work for this challenge combines the two sandbox policies, local model integration, research tools, validation, outcome tracking and dashboard.
+I used OpenAI ImageGen to create Mo, the little scout in a pocket universe. The project builds on OpenClaw, its OpenShell sandbox plugin, NVIDIA OpenShell and llama.cpp. Public inputs include Base mainnet, Base Status, Yahoo Finance, Polymarket Gamma and Hacker News via Algolia. The historical Base quote archive comes from my earlier DEX research. The EdgeForager work for this challenge combines the two sandbox policies, local model integration, research tools, validation, outcome tracking and dashboard.

@@ -1,8 +1,8 @@
-"""Extensible plugin interfaces (Protocols) and local user-plugin loader for AlphaLock.
+"""Extensible plugin interfaces (Protocols) and local user-plugin loader for EdgeForager.
 
 Allows traders and open-source contributors to add new market adapters, unstructured
 feeds, custom quantitative edge scorers, OMS connectors, or notification channels
-under ~/.alphalock/plugins/ without modifying AlphaLock's core code.
+under ~/.edgeforager/plugins/ without modifying EdgeForager's core code.
 """
 from __future__ import annotations
 
@@ -74,14 +74,14 @@ class Notifier(Protocol):
 
 
 def load_user_plugin_scorer(plugin_name: str, plugins_dir: Path = PLUGINS_DIR) -> EdgeScorer | None:
-    """Dynamically load a user-defined EdgeScorer from ~/.alphalock/plugins/<plugin_name>.py.
+    """Dynamically load a user-defined EdgeScorer from ~/.edgeforager/plugins/<plugin_name>.py.
 
     The plugin module should define a `SCORER` object implementing `EdgeScorer` (with `.score(...)`).
     """
     path = plugins_dir / f"{plugin_name}.py"
     if not path.exists():
         return None
-    spec = importlib.util.spec_from_file_location(f"alphalock_user_plugin_{plugin_name}", path)
+    spec = importlib.util.spec_from_file_location(f"edgeforager_user_plugin_{plugin_name}", path)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)

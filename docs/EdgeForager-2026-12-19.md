@@ -1,12 +1,12 @@
-# AlphaLock | Private market research on a DGX Spark
+# EdgeForager | Private market research on a DGX Spark
 
 **Decision record · 19 December 2026 · OpenClaw Challenge Round 2**
 
-**Product goal.** A trader gives a local agent a private research question. The agent keeps scanning public market data, investigates leads and remembers why past ideas failed. The trader decides whether to act. AlphaLock is the working name.
+**Product goal.** A trader gives a local agent a private research question. The agent keeps scanning public market data, investigates leads and remembers why past ideas failed. The trader decides whether to act.
 
 **Status.** The historical replay uses real archived quotes and hypothetical trades. These figures demonstrate why size and timing matter. The autonomous private deployment, disclosure tests and delivery controls still need end-to-end verification.
 
-[Open the interactive replay](private-research-plan/index.html) · [Working implementation plan](private-research-plan/plan.md) · [Competition brief](competition-brief.md)
+> **Historical design.** This proposal predates the [implemented architecture](../ARCHITECTURE.md). OpenClaw now runs on the host and its tools run in OpenShell B. See the [offline replay](../README.md#try-it-offline) and [verification report](verification-2026-12-20.md).
 
 ### Decisions to keep
 
@@ -57,7 +57,7 @@ The most favourable small quote was at block **66,205,625** on 5 December 2026. 
 | 0.70 WETH at the original block | −0.2655 |
 | 0.07 WETH one block later | −0.0898 |
 
-[Original observations](dex-lab/quotes.jsonl) · [Later quotes](dex-lab/follow.jsonl) · [Delay calculations](dex-lab/follow.json) · [Methods and limitations](dex-lab/README.md)
+[Sample quote](../config/replay/quotes.jsonl) · [Sample follow-ups](../config/replay/follow.jsonl) · [Replay results](base-replay-2026-12-20.json) · [Methods and limitations](base-calibration.md)
 
 ### First engineering test
 

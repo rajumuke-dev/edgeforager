@@ -1,6 +1,6 @@
 """OpenShell B (Private Analyst) + OpenClaw isolated profile management.
 
-- Configures a dedicated OpenClaw profile (`alphalock-analyst`) with:
+- Configures a dedicated OpenClaw profile (`edgeforager-analyst`) with:
   * models.mode = "replace" pointing ONLY to the local host model broker (127.0.0.1:18890)
   * fallbacks = [] (fail-closed, zero cloud fallback)
   * sandbox = {mode: "all", backend: "openshell", scope: "agent"} using policies/analyst.yaml
@@ -21,11 +21,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .config import ALPHALOCK_ROOT, POLICIES_DIR, get_model_spec
+from .config import EDGEFORAGER_ROOT, LOCAL_PROVIDER, POLICIES_DIR, get_model_spec, openclaw_profile
 
-ANALYST_PROFILE = "alphalock-analyst"
+ANALYST_PROFILE = openclaw_profile("analyst")
 ANALYST_HOME = Path.home() / f".openclaw-{ANALYST_PROFILE}"
-TOOLS_SRC = ALPHALOCK_ROOT / "src" / "research_tools.py"
+TOOLS_SRC = EDGEFORAGER_ROOT / "src" / "research_tools.py"
 
 
 def _clean_env() -> dict[str, str]:
@@ -50,7 +50,7 @@ def openshell_cmd(*args: str, timeout: int = 90) -> str:
 def _profile_home(profile: str) -> Path:
     if profile == ANALYST_PROFILE:
         return ANALYST_HOME
-    if not re.fullmatch(r"alphalock-research-[a-z0-9_]{8,16}", profile):
+    if not re.fullmatch(r"edgeforager-research-[a-z0-9_]{8,16}", profile):
         raise ValueError("Unexpected private OpenClaw profile")
     return Path.home() / (".openclaw-" + profile)
 
@@ -84,7 +84,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
         "models": {
             "mode": "replace",
             "providers": {
-                "alphalock-local": {
+                LOCAL_PROVIDER: {
                     "baseUrl": f"http://127.0.0.1:{broker_port}/v1",
                     "apiKey": broker_token,
                     "api": "openai-completions",
@@ -106,7 +106,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
                 "skipBootstrap": True,
                 "workspace": str(workspace.resolve()),
                 "model": {
-                    "primary": f"alphalock-local/{alias}",
+                    "primary": f"{LOCAL_PROVIDER}/{alias}",
                     "fallbacks": [],
                 },
                 "utilityModel": "",
@@ -211,7 +211,7 @@ def stage_inputs_into_sandbox(
     memory_path: Path | None = None,
 ) -> None:
     """Stage one-way snapshot, private mandate, OMS, edge rules, and distilled lessons read-only into OpenShell B."""
-    with tempfile.TemporaryDirectory(prefix="av-stage-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="edgeforager-stage-") as tmp:
         stage = Path(tmp)
         files = {
             "snapshot.json": bundle,

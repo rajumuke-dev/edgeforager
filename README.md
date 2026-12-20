@@ -1,111 +1,123 @@
-# AlphaLock
+<p align="center">
+  <a href="docs/mo-preview.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="src/assets/mo-solo.png">
+      <img src="docs/mo-preview.gif" width="224" height="224" alt="Mo searches for a lead, spots a golden spark and joins four other scouts inside a glass cube. Open the video preview.">
+    </picture>
+  </a>
+</p>
 
-Would a public quote still look interesting at **your** order size, after costs and portfolio limits? AlphaLock checks on an NVIDIA DGX Spark and produces a research card for human review. It has no wallet, signing keys or order execution.
+<h1 align="center">EdgeForager</h1>
 
-The repository is private during the OpenClaw Challenge Round 2 submission window. Open-source release is planned after 24 December 2026 at 07:59 GMT.
+<p align="center"><strong>Self-hosted market research with OpenClaw and NVIDIA OpenShell</strong></p>
 
-## How it works
+Meet [Mo](docs/mascot.md), your market scout. EdgeForager searches public markets for opportunities and checks them against your rules and portfolio on your own machine. Each research card brings back the evidence, the strongest objection and a suggested next check.
 
-[![Alpha Lock data flow across the trusted host and both OpenShell sandboxes](docs/architecture.svg)](docs/architecture.png)
+**Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Chat alerts are off by default.
 
-1. **OpenShell A** collects public quotes and discussion from approved sources. The Base query includes both standard sizes, 0.07 and 0.70 WETH.
-2. **The trusted host** adds your local rules, portfolio and eligible past outcomes. Python computes costs and scores. OpenClaw orchestrates the analyst on the host using a local model such as Inkling 2 Mini. Nemotron 3.5 Decision 8B can triage public text.
-3. **OpenShell B** runs OpenClaw's research tools against staged inputs. Its network policy allows specific local broker calls. A separate host validator checks the analyst's citations and proposed verdict.
-4. **You** see the results locally. A score ranks leads for review. It does not predict returns.
+[Try it offline](#try-it-offline) · [Architecture](#architecture) · [Live scans](#run-a-live-scan) · [User guide](docs/operations.md) · [Contributing](CONTRIBUTING.md) · [License](#license)
 
-See [the architecture and limits of the evidence](ARCHITECTURE.md) and the [prioritized engineering review](docs/improvements.md).
+## Try it offline
 
-## Quick start
+Would a price gap between two exchanges still cover costs a minute later? Replay a recorded WETH/USDC quote on Base with **Python 3.11+** on Linux.
 
-Use Python 3.11+, the OpenClaw CLI with its OpenShell plugin, a running OpenShell gateway and locally installed models. Check the paths in [config/models.json](config/models.json). The environment check does not install the CLI or download weights.
+The replay uses the standard library and the [included quotes](config/replay). After checkout, it runs without a GPU, model, account or network connection.
 
 ```bash
-cd alphalock
+git clone https://github.com/weijianzhg/edgeforager.git
+cd edgeforager
+./edgeforager backtest --idea config/ideas/small-gap.json \
+  --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
+```
+
+Look under `strategy` in the JSON output. The rule found **one signal** (`signals: 1`). The next check returned a quote (`observed: 1`), but the gap no longer covered costs (`positive: 0`).
+
+| Same route, 0.07 WETH | Estimated net after costs |
+|---|---:|
+| First quote | +0.0586 USDC |
+| Next block | −0.0898 USDC |
+| One minute later | −0.1208 USDC |
+
+The table shows the [recorded prices](docs/base-calibration.md#a-real-example) behind this example. No trade took place. See the [full replay study](docs/base-calibration.md) for the assumptions, sample size and limits.
+
+## Architecture
+
+[![Live scan flow. OpenShell A collects public data. OpenClaw and the local model use tools in OpenShell B. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
+
+On Base, the collector requests quotes for **both 0.07 and 0.70 WETH**. Your host picks the relevant size locally. About a minute later, the collector requests both again regardless of the verdict. Before sending an alert, the host rechecks the original route and size.
+
+OpenShell isolates the collector and the analyst’s tools. OpenClaw itself, the model server, plugins and the dashboard run on the trusted host. [Read the trust boundaries](ARCHITECTURE.md) or [inspect the recorded checks](docs/verification-2026-12-20.md).
+
+## Run a live scan
+
+The reference setup uses Linux on an NVIDIA DGX Spark. Before your first scan, check that you have the following.
+
+- OpenClaw and OpenShell on your path, with the OpenShell gateway running
+- A local model that can call tools, configured in [config/models.json](config/models.json)
+- Network access to the [approved feeds](policies/collector.yaml) and any [first-run downloads](docs/operations.md#prepare-the-host)
+
+From the repository root, check your environment and create a profile. Choose **Local only** for your first run. The installer checks existing tools and paths. It does not download model weights.
+
+```bash
 ./install.sh --check
-./alphalock models list
-# On a fresh installation only. Reinitializing replaces your profile.
-./alphalock setup
-./alphalock run --asset-class commodities --live --live-decision
-./alphalock dashboard
+./edgeforager setup
 ```
 
-The dashboard defaults to [localhost](http://127.0.0.1:18895/). Use `./alphalock dashboard --terminal` for a text view.
-
-### Explore an idea inside the offline vault
-
-The [research guide](docs/research-vault.md) covers independent OpenClaw sessions, news revisions, chronological evaluation and local resource limits. Research can run on demand or when the Spark has spare capacity. Research results stay local and cannot send alerts.
+Start the [local dashboard](http://127.0.0.1:18895/) in one terminal.
 
 ```bash
-./alphalock resources
-./alphalock research --agents 3
-./alphalock backtest --idea config/ideas/news.json
+./edgeforager dashboard
 ```
 
-### Customize your research
+Keep the dashboard open and run a scan in a second terminal.
 
 ```bash
-./alphalock config show --plugins
-./alphalock config edge --style mean_reversion --min-edge-bps 10 --min-ratio 2.0 --require-catalyst
-./alphalock config connect --trades /path/to/trades.csv --positions /path/to/oms.json --orderbook /path/to/orderbook.json
-./alphalock models use nemotron-3.5-lightning
-./alphalock watch --asset-class all --interval 60 --cycles 5
-./alphalock memory show
+./edgeforager run --asset-class crypto --live
 ```
 
-Monitoring uses public data, which can be delayed. A repeated closing quote cannot settle an earlier idea. Live memory and historical replay use separate views.
+Mo looks around during the scan and jumps when a new lead passes validation. For Base, Mo waits for the second quote to confirm the lead. [Watch the 10-second preview at 30 fps](docs/mo-preview.mp4).
 
-### Receive an alert in a chat you already use
+Use `./edgeforager dashboard --terminal` over SSH. A `REVIEW` verdict means the idea merits investigation. The score ranks candidates. It does not predict returns.
 
-Run `./alphalock setup` in a terminal. If you have an Alpha Lock profile, `./alphalock setup --alerts-only` keeps your research settings intact.
+### Market coverage
 
-1. Pick a detected OpenClaw Telegram or WhatsApp account, keep delivery local, or link a new account with OpenClaw. A new Telegram bot may need a private `/start` message first. For WhatsApp, scan the OpenClaw QR in **Linked devices**. No separate messaging library or bot token is needed in Alpha Lock.
-2. Confirm the recipient. You can select your own chat when the linked identity is unambiguous, choose a contact or group, or enter a chat ID. The host saves this routing in a local owner-only profile. It strips notification settings from analyst inputs.
-3. Choose a reminder or an explanation of the public opportunity. Send one optional setup test. The demo previews its historical message locally unless you explicitly run `./alphalock verify --suite demo --send-alert` with opportunity details enabled.
+| CLI value | What EdgeForager checks |
+|---|---|
+| `crypto` | WETH/USDC on Base across PancakeSwap and Uniswap, including size, costs and a second quote |
+| `stocks` | Price moves in a fixed list of US equities and ETFs |
+| `commodities` | Energy and metals futures, including oil, natural gas and gold |
+| `prediction-markets` | Public Polymarket events for observation only |
 
-A live alert requires a validated `REVIEW`, positive modeled edge, portfolio fit and a score of at least 70/100 by default. Stocks and commodities use a 20-minute freshness limit. Watch-only prediction events are excluded. Repeated quotes are suppressed and each topic has a one-hour cooldown per destination. A labeled historical demo uses its own 45-point threshold and deduplication record. A gateway receipt confirms submission to the messaging service.
+See the [source list](config/sources.json) for exact instruments. Public prices can be delayed. Use `crypto` for the dedicated Base checks. The combined `all` scan uses [different ranking logic](docs/improvements.md).
 
-For Base, choose exactly **0.07 or 0.70 WETH** and provide a private paper USDC balance during setup. Without a known sufficient balance the sender stays silent. Every live crypto scan schedules a second public quote for both sizes about a minute after the first. The host keeps the original route and size. Both checks must meet the economic and scoring limits. The second quote must follow the decision, be at most 15 seconds old at dispatch and arrive within two minutes of the original price. The dashboard shows 24 hours of gate counts and reasons for withheld messages.
+## Guides
 
-The [scoring report](docs/base-calibration.md) uses 12,097 recorded public Base snapshots. Of 14 positive small quotes in the later replay, none was positive on the same route five seconds later. The scanner measures paper quotes only.
+| I want to… | Start here |
+|---|---|
+| Configure a model, change rules or use local portfolio files | [Setup and configuration](docs/operations.md) |
+| Schedule scans or receive Telegram and WhatsApp alerts | [Monitoring and alerts](docs/operations.md#monitoring-and-alerts) |
+| Test ideas against historical quotes and news | [Research vault](docs/research-vault.md) |
+| Understand what the sandbox protects | [Architecture and verification](ARCHITECTURE.md) |
+| Reproduce the local model and sandbox checks | [Integration tests](docs/operations.md#integration-tests) |
+| Pick a contribution | [Engineering priorities](docs/improvements.md) · [Contributor guide](CONTRIBUTING.md) |
 
-Alerts use fixed wording and public facts. They omit private sizes, holdings, rules, untrusted text and model commentary. Their timing and subject can reveal interests. Delivery is off by default.
+## Development
 
-### Run a periodic scan on Linux
-
-For continuous monitoring, run `./alphalock watch --asset-class crypto --interval 300`. Alternatively, the example user timer checks Base every five minutes and releases the model after each run. It expects `~/.local/bin/alphalock` from `./install.sh` and a configured profile. Use one watcher at a time. Pause the timer during interactive demos to free the local broker.
-
-```bash
-mkdir -p ~/.config/systemd/user
-install -m 0644 deploy/systemd/alphalock-scan.* ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now alphalock-scan.timer
-systemctl --user list-timers alphalock-scan.timer
-# To stop periodic scans
-systemctl --user disable --now alphalock-scan.timer
-```
-
-### Use spare capacity on the Spark
-
-With the five-minute scan timer running, enable the optional [automatic research swarm](docs/research-vault.md#automatic-studies-on-the-spark). Two independent OpenClaw sessions share one local model. Each new live scan can trigger at most one study. The live scanner has priority.
-
-```bash
-install -m 0644 deploy/systemd/alphalock-swarm.* ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now alphalock-swarm.timer
-./alphalock swarm
-# Stop future studies without interrupting the live scanner
-systemctl --user disable --now alphalock-swarm.timer
-```
-
-## Verification
+Run the same offline checks as [CI](.github/workflows/ci.yml) from the repository root.
 
 ```bash
 python3 -m unittest discover -s tests -v
-./alphalock verify --suite m1 --test-model-switch
-./alphalock verify --suite m2
-./alphalock verify --suite demo
+python3 ./edgeforager --help
 ```
 
-[Read the measured demo results](docs/verification-2026-12-20.md). The unit tests run offline. The integration suites require local inference, OpenShell and access to the public feeds. The optional model switch also needs Nemotron 3.5 Lightning installed. The public block samples for the demo ship in [config/replay](config/replay). Full archives are optional and can be configured in [config/sources.json](config/sources.json).
+Use synthetic profiles and public quotes in bug reports. Keep private settings, research cards, chat destinations and raw logs out of issues and pull requests.
 
-M1 compares captured requests for a historical Base block. M2 checks public collection, text triage, sandbox restrictions and the validator. The demo combines those research tasks with an archived follow-up quote. Inspect the resulting evidence under `~/.alphalock/state/audit/` before sharing anything.
+## Project status
+
+The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is private during the competition. See the [upgrade notes](docs/operations.md#existing-installations) for existing installations. A public release is planned after 24 December 2026 at 07:59 GMT.
+
+## License
+
+EdgeForager’s original code and documentation are licensed under the [Apache License 2.0](LICENSE) (`Apache-2.0`). You may use, modify and distribute them commercially under its terms.
+
+Third-party software, model weights and market data remain subject to their own terms. Check the relevant provider’s permissions before collecting or redistributing data.

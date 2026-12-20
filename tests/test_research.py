@@ -46,7 +46,7 @@ class ResearchIsolation(unittest.TestCase):
 
     def test_each_worker_gets_a_distinct_transcript(self):
         def local(prompt, session, **kwargs):
-            return dict(ok=True, reported_session_id=session, provider="alphalock-local",
+            return dict(ok=True, reported_session_id=session, provider="edgeforager-local",
                         model="Inkling-2-Mini", fallback_used=False, tools=["exec"],
                         text='Independent question.\nIDEA {"name":"spread"}')
         with patch.object(sandbox, "run_analyst_turn", side_effect=local), \
@@ -75,7 +75,7 @@ class ResearchIsolation(unittest.TestCase):
         self.assertEqual(result["holdout"][0]["status"], "insufficient_market_history")
 
     def test_bad_identity_fallback_and_extra_tools_block_results(self):
-        result = dict(ok=True, reported_session_id="same", provider="alphalock-local", text="done",
+        result = dict(ok=True, reported_session_id="same", provider="edgeforager-local", text="done",
                       model="Inkling-2-Mini", fallback_used=False, tools=["exec"])
         for change in ({"reported_session_id": "other"}, {"provider": "cloud"},
                        {"fallback_used": True}, {"tools": ["exec", "message"]}):

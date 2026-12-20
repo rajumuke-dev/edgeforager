@@ -1,7 +1,7 @@
 """User-defined edge definition, custom weights, and personal trading insight rules.
 
 Different traders define edge differently (momentum, mean-reversion, spread-arb, catalyst-driven).
-Stored strictly locally at ~/.alphalock/edge_rules.json and NEVER shared with OpenShell A.
+Stored strictly locally at ~/.edgeforager/edge_rules.json and NEVER shared with OpenShell A.
 """
 from __future__ import annotations
 

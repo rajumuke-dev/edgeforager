@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+USER_AGENT = "EdgeForager-Collector/0.2"
 RPC_URL = "https://mainnet.base.org/"
 STATUS_URL = "https://status.base.org/api/v2/summary.json"
 
@@ -133,7 +134,7 @@ def _decode(val: str):
 
 
 def _rpc(body: bytes):
-    req = urllib.request.Request(RPC_URL, data=body, headers={"Content-Type": "application/json", "User-Agent": "AlphaLock-Collector/0.2"})
+    req = urllib.request.Request(RPC_URL, data=body, headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=20) as resp:
         res = json.loads(resp.read().decode("utf-8"))
     if "error" in res:
@@ -172,7 +173,7 @@ def fetch_base_dex_quotes(pinned_block: int | None = None) -> dict:
 
 def fetch_status_feed() -> dict:
     try:
-        req = urllib.request.Request(STATUS_URL, headers={"User-Agent": "AlphaLock-Collector/0.2"})
+        req = urllib.request.Request(STATUS_URL, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         status_desc = data.get("status", {}).get("description", "Unknown")
@@ -232,7 +233,7 @@ def fetch_polymarket_events(limit: int = 6) -> tuple[list[dict], list[dict], lis
     instruments, posts, errors = [], [], []
     try:
         url = f"https://gamma-api.polymarket.com/events?active=true&closed=false&limit={limit}"
-        req = urllib.request.Request(url, headers={"User-Agent": "AlphaLock-Collector/0.2"})
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=12) as resp:
             events = json.loads(resp.read().decode("utf-8"))
         for ev in (events if isinstance(events, list) else [])[:limit]:
@@ -280,7 +281,7 @@ def _fetch_hn_query(asset_class: str, query: str, limit: int) -> tuple[list[dict
     posts, errors = [], []
     try:
         url = f"https://hn.algolia.com/api/v1/search_by_date?tags=story&query={urllib.parse.quote(query)}&hitsPerPage={limit}"
-        req = urllib.request.Request(url, headers={"User-Agent": "AlphaLock-Collector/0.2"})
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         for hit in data.get("hits", [])[:limit]:

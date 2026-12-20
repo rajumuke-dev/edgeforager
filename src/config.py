@@ -1,4 +1,4 @@
-"""Configuration, user profile, portfolio, and pluggable model registry for AlphaLock."""
+"""Configuration, user profile, portfolio, and pluggable model registry for EdgeForager."""
 from __future__ import annotations
 
 import json
@@ -8,11 +8,34 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ALPHALOCK_ROOT = Path(__file__).resolve().parents[1]
-CONFIG_DIR = ALPHALOCK_ROOT / "config"
-POLICIES_DIR = ALPHALOCK_ROOT / "policies"
+EDGEFORAGER_ROOT = Path(__file__).resolve().parents[1]
+CONFIG_DIR = EDGEFORAGER_ROOT / "config"
+POLICIES_DIR = EDGEFORAGER_ROOT / "policies"
 
-USER_HOME = Path(os.environ.get("ALPHALOCK_HOME", Path.home() / ".alphalock")).expanduser()
+LOCAL_PROVIDER = "edgeforager-local"
+
+
+def data_home() -> Path:
+    """Use one data directory for both CLI names. Never copy a private profile."""
+    override = os.environ.get("EDGEFORAGER_HOME") or os.environ.get("ALPHALOCK_HOME")
+    if override:
+        return Path(override).expanduser()
+    current, legacy = Path.home() / ".edgeforager", Path.home() / ".alphalock"
+    if not (current / "profile.json").exists() and (legacy / "profile.json").is_file():
+        return legacy
+    return legacy if legacy.is_dir() and not current.exists() else current
+
+
+def openclaw_profile(role: str) -> str:
+    """Reuse a dedicated OpenClaw profile on upgrade."""
+    current, legacy = f"edgeforager-{role}", f"alphalock-{role}"
+    home = Path.home()
+    if (home / f".openclaw-{legacy}").is_dir() and not (home / f".openclaw-{current}").exists():
+        return legacy
+    return current
+
+
+USER_HOME = data_home()
 PROFILE_PATH = USER_HOME / "profile.json"
 STATE_DIR = USER_HOME / "state"
 STAGED_DIR = STATE_DIR / "staged"
@@ -99,7 +122,7 @@ class NotificationConfig:
 
 @dataclass
 class UserProfile:
-    """Private user configuration stored locally under ~/.alphalock/profile.json."""
+    """Private user configuration stored locally under ~/.edgeforager/profile.json."""
     owner_name: str = "trader"
     interests: list[str] = field(default_factory=lambda: ["commodities", "stocks", "prediction-markets", "crypto"])
     venues: list[str] = field(default_factory=lambda: ["futures-energy", "equities-public", "polymarket", "base-dex"])
@@ -153,6 +176,6 @@ def save_profile(profile: UserProfile, path: Path = PROFILE_PATH) -> Path:
 def load_profile(path: Path = PROFILE_PATH) -> UserProfile:
     if not path.exists():
         raise FileNotFoundError(
-            f"No AlphaLock profile found at {path}. Run './alphalock setup' first."
+            f"No EdgeForager profile found at {path}. Run './edgeforager setup' first."
         )
     return UserProfile.from_dict(json.loads(path.read_text()))

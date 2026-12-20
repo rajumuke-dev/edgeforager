@@ -1,9 +1,9 @@
 ---
-name: alphalock-research
+name: edgeforager-research
 description: Private, local-only multi-asset quantitative market research analyst running inside NVIDIA OpenShell with zero public internet egress, user-defined edge rules, private OMS/orderbook/trade-history integration, and closed-loop learning from settled outcomes.
 ---
 
-# AlphaLock Private Research Skill
+# EdgeForager Private Research Skill
 
 This skill runs strictly inside **OpenShell B** (`policies/analyst.yaml`), an isolated microVM with:
 - **Zero public internet egress** and **zero DNS** to external hosts

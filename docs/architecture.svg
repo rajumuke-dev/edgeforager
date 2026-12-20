@@ -1,125 +1,80 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1000" width="1480" height="1000" role="img" aria-labelledby="title desc">
-  <title id="title">Alpha Lock | From a public quote to a private decision</title>
-  <desc id="desc">OpenShell A collects the same public quotes for both sizes. The host picks a route for the private size. OpenClaw and the models run locally. Analyst tools in OpenShell B cannot reach the public web. Base scans repeat the public request after 60 seconds regardless of the decision. Before an optional alert, the host checks a fresh post-decision quote for the original route and size against costs, rules and score. Rejections required by policy create no lessons.</desc>
-  <defs>
-    <style>
-      text {font-family: "Liberation Sans", Arial, sans-serif; fill: #132f3f}
-      .brand {font-weight:700;font-size:24px}
-      .title {font-size:41px;font-weight:700;letter-spacing:-0.8px}
-      .cap {font-size:16px;font-weight:700;letter-spacing:1.8px}
-      .num {font-size:16px;font-weight:700;fill:#fff;text-anchor:middle}
-      .heading {font-size:26px;font-weight:700;letter-spacing:-0.25px}
-      .body {font-size:21px;fill:#344f5f}
-      .small {font-size:19px;fill:#415d6b}
-      .teal {fill:#006c60}
-      .blue {fill:#275a99}
-      .grey {fill:#516777}
-      .red {fill:#ac3e2e}
-      .line {stroke:#275a70;stroke-width:3.5;stroke-linecap:round;fill:none}
-      .outline {fill:white;stroke:#c3d4dc;stroke-width:1.6}
-      .box {fill:#e4f7f0;stroke:#56a998;stroke-width:1.8}
-      .icon {stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
-    </style>
-    <marker id="arrow" markerWidth="10" markerHeight="10" refX="6.7" refY="4" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 8 8">
-      <path d="M0 0 8 4 0 8Z" fill="#275a70"/>
-    </marker>
-    <g id="shield" class="icon" color="#087967"><path d="M0 -15 13 -10 V0 Q12 10 0 16 Q-12 10 -13 0 V-10 Z"/><path d="m-6 0 4 4 8 -9"/></g>
-  </defs>
-  <rect width="1480" height="1000" fill="#fafcfd"/>
-  <!-- Header and deployment boundary -->
-  <g transform="translate(62 53)">
-    <rect x="-22" y="-22" width="44" height="44" rx="12" fill="#0b675c"/>
-    <path d="M-8 -3 V-8 A8 8 0 0 1 8 -8 V-3" stroke="white" stroke-width="3" fill="none"/>
-    <rect x="-12" y="-4" width="24" height="17" rx="4" fill="white"/>
-    <path d="M0 2V7" stroke="#0b675c" stroke-width="3.3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="552" viewBox="0 0 840 552" role="img" aria-labelledby="title desc">
+  <title id="title">EdgeForager live Base scan</title>
+  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. OpenClaw and a local model call tools in OpenShell B, which has no public web access. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
+  <style>
+    text { font-family: "Liberation Sans", Arial, sans-serif; fill: #132e46 }
+    .label { font-size: 15px; font-weight: 700; letter-spacing: 1.25px }
+    .name { font-size: 24px; font-weight: 700 }
+    .detail { font-size: 19px; fill: #354e61 }
+    .teal { fill: #006253 }
+    .light { fill: #e0edf7 }
+    .white { fill: #fff }
+    .mint { fill: #85e9d0 }
+    .blue { fill: #305779 }
+    .sandbox { fill: #e3f7f1; stroke: #68b4a4; stroke-width: 1.5 }
+    .host { fill: #153650 }
+    .outside { fill: #fff; stroke: #bdcdd8; stroke-width: 1.5 }
+    .arrow { fill: none; stroke: #42647c; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round }
+    .icon { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <rect width="840" height="552" rx="18" fill="#f4f7fa"/>
+  <!-- The left column is the scan. The right column shows each interaction. -->
+  <g class="arrow">
+    <path d="M216 164v39m-7-8 7 8 7-8M216 346v39m-7-8 7 8 7-8"/>
+    <path d="M476 94h-63m8-7-8 7 8 7"/>
+    <path d="M413 259h63m-8-7 8 7-8 7M476 293h-63m8-7-8 7 8 7"/>
+    <path d="M413 458h63" stroke-dasharray="6 7"/>
+    <path d="m468 451 8 7-8 7"/>
   </g>
-  <text x="99" y="62" class="brand teal">Alpha Lock</text>
-  <text x="1440" y="59" text-anchor="end" class="cap grey">SYSTEM ARCHITECTURE  /  DEC 2026</text>
-  <text x="40" y="121" class="title">From a public quote to a private decision</text>
-  <text x="1438" y="118" text-anchor="end" class="body">Research only · No wallet or trade execution</text>
-  <rect x="398" y="154" width="1042" height="705" rx="24" fill="#edf3f7" stroke="#b7cbd6" stroke-width="2"/>
-  <text x="40" y="193" class="cap grey">EXTERNAL SERVICES</text>
-  <text x="429" y="193" class="cap">LOCAL  /  NVIDIA DGX SPARK</text>
-  <text x="1410" y="193" class="small" text-anchor="end">Scheduled Base scan every 5 minutes</text>
-  <!-- External data and delivery endpoints -->
-  <rect x="40" y="218" width="292" height="170" rx="16" class="outline"/>
-  <g class="icon" color="#546e7f" transform="translate(74 253)">
-    <circle r="14"/><ellipse rx="6" ry="14"/><path d="M-14 0H14"/>
+  <g transform="translate(24 24)">
+    <rect class="sandbox" width="382" height="140" rx="13"/>
+    <text x="22" y="32" class="label teal">01   /   OPENSHELL A</text>
+    <text x="22" y="68" class="name">Collect public data</text>
+    <text x="22" y="98" class="detail">Request both Base order sizes.</text>
+    <text x="22" y="122" class="detail">Keep your chosen size private.</text>
   </g>
-  <text x="102" y="259" class="cap grey">PUBLIC INPUTS</text>
-  <text x="62" y="303" class="heading">Approved feeds</text>
-  <text x="62" y="337" class="body">Market quotes, news</text>
-  <text x="62" y="364" class="body">and service status</text>
-  <rect x="40" y="660" width="292" height="170" rx="16" class="outline"/>
-  <g class="icon" color="#546e7f" transform="translate(74 695)">
-    <path d="M-14 -11H14V8H-1L-9 15V8H-14Z"/><path d="M-7 -4 H7 M-7 2 H3"/>
+  <g transform="translate(484 24)">
+    <rect class="outside" width="332" height="140" rx="13"/>
+    <g class="icon" stroke="#305779" transform="translate(33 28)">
+      <circle r="11"/><ellipse rx="4.5" ry="11"/><path d="M-11 0h22"/>
+    </g>
+    <text x="56" y="33" class="label blue">PUBLIC WEB</text>
+    <text x="22" y="68" class="name">Approved feeds</text>
+    <text x="22" y="98" class="detail">Base, Yahoo Finance,</text>
+    <text x="22" y="122" class="detail">Polymarket and Hacker News</text>
   </g>
-  <text x="102" y="701" class="cap grey">OPT-IN OUTPUT</text>
-  <text x="62" y="745" class="heading">Selected chat</text>
-  <text x="62" y="779" class="body">Telegram or WhatsApp</text>
-  <text x="62" y="806" class="body">via existing OpenClaw</text>
-  <!-- Local research stages -->
-  <rect x="428" y="218" width="438" height="170" rx="16" class="box"/>
-  <circle cx="463" cy="252" r="17" fill="#087967"/>
-  <text x="463" y="258" class="num">1</text>
-  <text x="494" y="258" class="cap teal">OPENSHELL A</text>
-  <use href="#shield" x="829" y="251"/>
-  <text x="452" y="303" class="heading">Collect public data</text>
-  <text x="452" y="337" class="body">Fetch fixed queries from approved sites.</text>
-  <text x="452" y="364" class="body">The collector never receives the portfolio.</text>
-  <rect x="964" y="218" width="446" height="170" rx="16" class="outline"/>
-  <circle cx="999" cy="252" r="17" fill="#275a99"/>
-  <text x="999" y="258" class="num">2</text>
-  <text x="1030" y="258" class="cap blue">TRUSTED HOST</text>
-  <text x="988" y="303" class="heading">Apply private rules</text>
-  <text x="988" y="337" class="body">Pick the best route for the exact size.</text>
-  <text x="988" y="364" class="body">Add eligible lessons from earlier runs.</text>
-  <rect x="964" y="429" width="446" height="190" rx="16" class="outline"/>
-  <circle cx="999" cy="463" r="17" fill="#275a99"/>
-  <text x="999" y="469" class="num">3</text>
-  <text x="1030" y="469" class="cap blue">TRUSTED HOST</text>
-  <text x="988" y="514" class="heading">Investigate with OpenClaw</text>
-  <text x="988" y="549" class="body">Inkling reviews the local evidence.</text>
-  <text x="988" y="576" class="body">Nemotron screens untrusted text.</text>
-  <text x="988" y="603" class="body">The model broker has no cloud fallback.</text>
-  <rect x="428" y="429" width="438" height="190" rx="16" class="box"/>
-  <text x="452" y="469" class="cap teal">OPENSHELL B</text>
-  <use href="#shield" x="829" y="462"/>
-  <text x="452" y="514" class="heading">Run analyst tools</text>
-  <text x="452" y="549" class="body">Read the staged research inputs.</text>
-  <text x="452" y="576" class="body">Network access is limited to the local</text>
-  <text x="452" y="603" class="body">broker’s health and triage routes.</text>
-  <rect x="964" y="660" width="446" height="170" rx="16" class="outline"/>
-  <circle cx="999" cy="694" r="17" fill="#275a99"/>
-  <text x="999" y="700" class="num">4</text>
-  <text x="1030" y="700" class="cap blue">TRUSTED HOST</text>
-  <text x="988" y="745" class="heading">Validate and save</text>
-  <text x="988" y="779" class="body">Verify citations, costs and portfolio fit.</text>
-  <text x="988" y="806" class="body">Save the card to the local dashboard.</text>
-  <rect x="428" y="660" width="438" height="170" rx="16" class="outline"/>
-  <circle cx="463" cy="694" r="17" fill="#275a99"/>
-  <text x="463" y="700" class="num">5</text>
-  <text x="494" y="700" class="cap blue">HOST  /  OPTIONAL ALERT</text>
-  <text x="452" y="745" class="heading">Recheck before sending</text>
-  <text x="452" y="779" class="body">Reprice the original route and size.</text>
-  <text x="452" y="806" class="body">Send public facts only if checks pass.</text>
-  <!-- Flows and the specific blocked path -->
-  <g class="line" marker-end="url(#arrow)">
-    <path d="M333 303H419"/><path d="M868 303H955"/><path d="M1187 389V421"/>
-    <path d="M962 506H875"/><path d="M868 542H955"/><path d="M1187 620V652"/>
-    <path d="M962 745H875"/><path d="M426 745H341"/>
+  <g transform="translate(24 206)">
+    <rect class="host" width="382" height="140" rx="13"/>
+    <text x="22" y="32" class="label mint">02   /   TRUSTED HOST</text>
+    <text x="22" y="68" class="name white">OpenClaw + local model</text>
+    <text x="22" y="98" class="detail light">Investigate the quote using your</text>
+    <text x="22" y="122" class="detail light">rules, positions and past results.</text>
   </g>
-  <path d="M428 524H336" stroke="#ba5943" stroke-width="3" stroke-dasharray="6 7" fill="none"/>
-  <circle cx="318" cy="524" r="15" fill="#fff1eb" stroke="#ba5943" stroke-width="2.4"/>
-  <path d="M312 518 324 530M324 518 312 530" stroke="#ba5943" stroke-width="3" stroke-linecap="round"/>
-  <text x="62" y="483" class="cap red">BLOCKED FROM B</text>
-  <text x="62" y="531" class="heading">Public internet</text>
-  <text x="62" y="567" class="body">Tools cannot contact</text>
-  <text x="62" y="594" class="body">websites or chats.</text>
-  <!-- Settlement is conditional, not part of every scan. -->
-  <rect x="40" y="889" width="1400" height="81" rx="15" fill="#132f3f"/>
-  <text x="66" y="936" class="cap" style="fill:#8ce3cd">OUTCOME MEMORY</text>
-  <path d="M292 907V952" stroke="#67838f"/>
-  <text x="320" y="922" class="body" style="fill:#fff">Base scans repeat the public request after 60 seconds. Grading needs a fresh quote after the decision.</text>
-  <text x="320" y="950" class="small" style="fill:#c5d8e0">Rejections required by trading rules create no lessons. Replay history stays separate from live results.</text>
+  <g transform="translate(484 206)">
+    <rect class="sandbox" width="332" height="140" rx="13"/>
+    <g class="icon" stroke="#006253" transform="translate(33 28)">
+      <path d="M0-11 10-7v7Q10 7 0 12Q-10 7-10 0v-7Z"/><path d="m-4 0 3 3 5-6"/>
+    </g>
+    <text x="56" y="33" class="label teal">OPENSHELL B</text>
+    <text x="22" y="68" class="name">Analyst tools</text>
+    <text x="22" y="98" class="detail">Read staged inputs.</text>
+    <text x="22" y="122" class="detail">No public web or chat access.</text>
+  </g>
+  <g transform="translate(24 388)">
+    <rect class="host" width="382" height="140" rx="13"/>
+    <text x="22" y="32" class="label mint">03   /   TRUSTED HOST</text>
+    <text x="22" y="68" class="name white">Validate and save</text>
+    <text x="22" y="98" class="detail light">Check sources, costs and limits.</text>
+    <text x="22" y="122" class="detail light">Save a card to the local dashboard.</text>
+  </g>
+  <g transform="translate(484 388)">
+    <rect class="outside" width="332" height="140" rx="13"/>
+    <g class="icon" stroke="#305779" transform="translate(33 28)">
+      <path d="M-8-9H8Q11-9 11-6V5Q11 8 8 8H-2L-8 12V8Q-11 8-11 5V-6Q-11-9-8-9Z"/><path d="M-5-3H5M-5 2h6"/>
+    </g>
+    <text x="56" y="33" class="label blue">OFF BY DEFAULT</text>
+    <text x="22" y="68" class="name">Chat alerts</text>
+    <text x="22" y="98" class="detail">The host can send a Telegram</text>
+    <text x="22" y="122" class="detail">or WhatsApp message.</text>
+  </g>
 </svg>

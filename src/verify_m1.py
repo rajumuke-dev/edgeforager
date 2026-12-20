@@ -1,4 +1,4 @@
-"""Milestone 1 end-to-end verification suite for AlphaLock.
+"""Milestone 1 end-to-end verification suite for EdgeForager.
 
 Verifies:
   1. Useful isolated OpenClaw investigation via local model broker (zero cloud fallback).

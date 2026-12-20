@@ -1,4 +1,4 @@
-# Alpha Lock engineering priorities
+# EdgeForager engineering priorities
 
 Reviewed 20 December 2026. See the [current architecture](../ARCHITECTURE.md) and [calibration report](base-calibration.md).
 

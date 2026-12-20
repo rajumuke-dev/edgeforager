@@ -1,4 +1,4 @@
-"""Continuous autonomous research daemon (`./alphalock watch`) with auto-settlement & soak metrics.
+"""Continuous autonomous research daemon (`./edgeforager watch`) with auto-settlement & soak metrics.
 
 Keeps the local model broker warm across cycles, runs OpenShell A -> Nemotron Decision 8B ->
 OpenShell B -> Validator on a fixed interval, automatically settles prior open cards against
@@ -249,7 +249,7 @@ def run_watch_loop(
     strategy_id: str = "watch",
     broker_port: int = DEFAULT_BROKER_PORT,
 ) -> dict[str, Any]:
-    """Run the autonomous AlphaLock watch loop with bounded backoff and soak telemetry."""
+    """Run the autonomous EdgeForager watch loop with bounded backoff and soak telemetry."""
     from .cli import run_single_cycle
 
     ensure_dirs()

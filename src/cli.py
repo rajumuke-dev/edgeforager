@@ -1,4 +1,4 @@
-"""Simple, user-friendly CLI for AlphaLock setup, model switching, research runs, and verification."""
+"""Simple, user-friendly CLI for EdgeForager setup, model switching, research runs, and verification."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ from .oms_bridge import (
 )
 from .config import (
     CARDS_DIR,
+    LOCAL_PROVIDER,
     PROFILE_PATH,
     NotificationConfig,
     PortfolioProfile,
@@ -50,6 +52,7 @@ from .config import (
 )
 from .notifier import deliver_card, format_card_summary, valid_account, valid_profile, valid_target
 from .channel_setup import configure_notifications
+from .resources import scan_activity
 from .sandbox import (
     ensure_analyst_profile,
     get_analyst_sandbox_name,
@@ -120,7 +123,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             ),
         )
     else:
-        print("=== Alpha Lock setup ===")
+        print("=== EdgeForager setup ===")
         notifications = configure_notifications(prior.notifications if prior else None)
         if prior and input("Keep your existing research settings? [Y/n] ").strip().lower() not in {"n", "no"}:
             prior.notifications = notifications
@@ -218,7 +221,7 @@ def build_analyst_prompt(snapshot_id: str, block: int, asset_class: str = "crypt
         "Do not assume any historical opportunity still exists. "
     ) if paper else ""
     return (
-        f"You are AlphaLock's private local quantitative research analyst ({asset_class}) whose tool execution is isolated in OpenShell.\n"
+        f"You are EdgeForager's private local quantitative research analyst ({asset_class}) whose tool execution is isolated in OpenShell.\n"
         "You have ZERO internet access. Use ONLY the sandboxed exec tool to run the local read-only tools:\n"
         "  1) python3 /sandbox/workspace/tools.py edge_score\n"
         "  2) python3 /sandbox/workspace/tools.py read_edge_rules\n"
@@ -262,57 +265,59 @@ def run_single_cycle(
         raise ValueError("Pinned block must match the requested live collection block")
     if asset_class == "crypto":
         validate_order_size_weth(profile.portfolio.order_size_weth)
-    if live:
-        bundle = collect_live_in_openshell_a(
-            status_override=status_note,
-            pinned_block=pinned_block,
-            use_nemotron_triage=live_decision,
-            asset_class=asset_class,
-        )
-    else:
-        bundle = collect_public_bundle(block=block or 66205625, status_note=status_note)
-
     verification = not is_production_strategy(strategy_id)
-    rules = edge_rules or (EdgeRules() if verification else load_edge_rules())
-    live_dex = (live and not verification and pinned_block is None and asset_class == "crypto"
-                and bundle["source_mode"] == "live-openshell-a")
-    settlements = []
-    check = None
-    collection_error = None
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        if live_dex:
-            from .watch import auto_settle_live_dex
+    production = live and not verification and pinned_block is None
+    with scan_activity() if production else nullcontext():
+        if live:
+            bundle = collect_live_in_openshell_a(
+                status_override=status_note,
+                pinned_block=pinned_block,
+                use_nemotron_triage=live_decision,
+                asset_class=asset_class,
+            )
+        else:
+            bundle = collect_public_bundle(block=block or 66205625, status_note=status_note)
 
-            # Schedule before private analysis. Same public request for every result,
-            # including a rejection, an abstention or a slow model.
-            future = pool.submit(_collect_recheck, bundle["raw_quotes"]["t"])
-            settlements.extend(auto_settle_live_dex(bundle, strategy_id))
-            calc = evaluate_live_snapshot(bundle["raw_quotes"], profile.portfolio.order_size_weth)
-            # The staged public snapshot and its hash stay identical across portfolios.
-            bundle = dict(bundle, deterministic_calc=calc)
-            if "content_sha256" in bundle:
-                bundle["public_content_sha256"] = bundle.pop("content_sha256")
+        rules = edge_rules or (EdgeRules() if verification else load_edge_rules())
+        live_dex = (production and asset_class == "crypto"
+                    and bundle["source_mode"] == "live-openshell-a")
+        settlements = []
+        check = None
+        collection_error = None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            if live_dex:
+                from .watch import auto_settle_live_dex
 
-        card, sb = _analyze_bundle(
-            bundle, profile, strategy_id, asset_class, live_decision, broker_port,
-            manager, broker, rules, verification,
-        )
-        if live_dex:
-            try:
-                later = future.result()
-            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, IndexError) as exc:
-                # Fail closed without dropping the first card or inventing an outcome.
-                collection_error = type(exc).__name__
-            else:
-                settled = auto_settle_live_dex(later, strategy_id)
-                settlements.extend(settled)
-                check = score_recheck(card, later, settled, profile.to_dict()["portfolio"], rules)
+                # Schedule before private analysis. Same public request for every result,
+                # including a rejection, an abstention or a slow model.
+                future = pool.submit(_collect_recheck, bundle["raw_quotes"]["t"])
+                settlements.extend(auto_settle_live_dex(bundle, strategy_id))
+                calc = evaluate_live_snapshot(bundle["raw_quotes"], profile.portfolio.order_size_weth)
+                # The staged public snapshot and its hash stay identical across portfolios.
+                bundle = dict(bundle, deterministic_calc=calc)
+                if "content_sha256" in bundle:
+                    bundle["public_content_sha256"] = bundle.pop("content_sha256")
 
-    delivery = deliver_card(card, profile.notifications, dex_check=check)
-    screen = (record_screen(card, check, profile.notifications.min_score, delivery, collection_error)
-              if live_dex else None)
-    return {"bundle": bundle, "card": card, "delivery": delivery, "sandbox": sb,
-            "dex_settlements": settlements, "dex_screen": screen}
+            card, sb = _analyze_bundle(
+                bundle, profile, strategy_id, asset_class, live_decision, broker_port,
+                manager, broker, rules, verification,
+            )
+            if live_dex:
+                try:
+                    later = future.result()
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, IndexError) as exc:
+                    # Fail closed without dropping the first card or inventing an outcome.
+                    collection_error = type(exc).__name__
+                else:
+                    settled = auto_settle_live_dex(later, strategy_id)
+                    settlements.extend(settled)
+                    check = score_recheck(card, later, settled, profile.to_dict()["portfolio"], rules)
+
+        delivery = deliver_card(card, profile.notifications, dex_check=check)
+        screen = (record_screen(card, check, profile.notifications.min_score, delivery, collection_error)
+                  if live_dex else None)
+        return {"bundle": bundle, "card": card, "delivery": delivery, "sandbox": sb,
+                "dex_settlements": settlements, "dex_screen": screen}
 
 
 def _collect_recheck(observed_ts: int) -> dict[str, Any]:
@@ -361,7 +366,7 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
         if not sb:
             run_analyst_turn(
                 "Use exec once to run: pwd && python3 --version",
-                session_id=f"av-init-{int(time.time())}",
+                session_id=f"edgeforager-init-{int(time.time())}",
                 timeout=120,
             )
             sb = get_analyst_sandbox_name(memory_path.parent)
@@ -383,13 +388,13 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
 
         prompt = build_analyst_prompt(bundle["snapshot_id"], bundle["block"],
                                       asset_class=bundle.get("asset_class", asset_class), paper=verification)
-        turn = run_analyst_turn(prompt, session_id=f"av-{strategy_id}-{block}-{int(time.time())}", timeout=180)
+        turn = run_analyst_turn(prompt, session_id=f"edgeforager-{strategy_id}-{block}-{int(time.time())}", timeout=180)
         manager.check_resources()
         expected_alias = get_model_spec(profile.active_chat_model)["alias"]
-        if (not turn["ok"] or turn["provider"] != "alphalock-local" or turn["model"] != expected_alias
+        if (not turn["ok"] or turn["provider"] != LOCAL_PROVIDER or turn["model"] != expected_alias
                 or turn["fallback_used"] or "exec" not in turn["tools"]):
             raise RuntimeError("Analyst runtime check failed "
-                               f"(ok={turn['ok']}, local={turn['provider'] == 'alphalock-local'}, "
+                               f"(ok={turn['ok']}, local={turn['provider'] == LOCAL_PROVIDER}, "
                                f"expected_model={turn['model'] == expected_alias}, fallback={turn['fallback_used']}, "
                                f"exec={'exec' in turn['tools']})")
 
@@ -445,7 +450,7 @@ def cmd_config(args: argparse.Namespace) -> int:
             print(f"  Private order size:    {p.portfolio.order_size_weth} WETH | Max pos: ${p.portfolio.max_position_usd:.0f}")
             print(f"  Notifications:         {p.notifications.mode}")
         else:
-            print("Profile: not configured yet (run 'alphalock init')")
+            print("Profile: not configured yet (run 'edgeforager init')")
 
         sb = get_analyst_sandbox_name()
         cards = sorted(CARDS_DIR.glob("*.json")) if CARDS_DIR.exists() else []
@@ -545,7 +550,7 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
             reverse=True,
         )
         if not scored:
-            print("No quantified findings yet. Run 'alphalock run --live' first.")
+            print("No quantified findings yet. Run 'edgeforager run --live' first.")
             return 0
         print(f"{'RANK':>4s}  {'SCORE':>6s}  {'TIER':7s}  {'VERDICT':7s}  {'CLASS':12s}  {'EDGE(bps)':>10s}  {'RATIO':>6s}  {'EST PnL':>9s}  INSTRUMENT")
         print("-" * 108)
@@ -602,7 +607,7 @@ def cmd_memory(args: argparse.Namespace) -> int:
     track = compute_track_record()
     lessons = load_lessons()
     mem_path = sync_openclaw_memory_md()
-    print("AlphaLock Validated Track Record:")
+    print("EdgeForager Validated Track Record:")
     print(json.dumps(track, indent=2))
     print(f"\nDistilled Lessons ({len(lessons)}):")
     for l in lessons[-10:]:
@@ -619,8 +624,8 @@ def cmd_resources(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="alphalock",
-        description="AlphaLock: Private local market research with two-OpenShell isolation on DGX Spark",
+        prog="edgeforager",
+        description="EdgeForager • Self-hosted market research with OpenClaw and NVIDIA OpenShell",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -737,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except ResourceLimitError as exc:
-        parser.exit(1, f"Alpha Lock stopped local inference. {exc}\n")
+        parser.exit(1, f"EdgeForager stopped local inference. {exc}\n")
     except (OSError, ValueError) as exc:
         if args.cmd in ("backtest", "research"):
             parser.error(str(exc))

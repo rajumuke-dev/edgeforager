@@ -10,6 +10,7 @@ import logging
 import math
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -181,7 +182,7 @@ class ResourceGuard:
                 if state.get("dgx_spark") and any(sample[k] < state[k] for k in ("gpu_sensors", "thermal_sensors")):
                     reason = "DGX temperature sensor disappeared."
                 if sample["warnings"] and sample["warnings"] != state.get("warnings"):
-                    _LOG.warning("Alpha Lock: %s", " ".join(sample["warnings"]))
+                    _LOG.warning("EdgeForager: %s", " ".join(sample["warnings"]))
                 state.update(sample)
                 state["samples"] += 1
                 for key, source, reducer in (("min_available_bytes", "memory_available_bytes", min),
@@ -194,7 +195,7 @@ class ResourceGuard:
             if reason:
                 state.update(status="tripped", tripped=True, safe_to_start=False)
                 self._stop.set()
-                _LOG.warning("Alpha Lock paused. %s", reason)
+                _LOG.warning("EdgeForager paused. %s", reason)
             return bool(reason)
 
     def start(self, reserve_bytes: int = 0) -> None:
@@ -213,7 +214,7 @@ class ResourceGuard:
                 self._data["status"] = "unsupported"
                 return
             self._data["status"] = "running"
-            self._thread = threading.Thread(target=self._monitor, name="alphalock-resources", daemon=True)
+            self._thread = threading.Thread(target=self._monitor, name="edgeforager-resources", daemon=True)
             self._thread.start()
 
     def _monitor(self) -> None:
@@ -243,6 +244,34 @@ class ResourceGuard:
     def report(self) -> dict:
         with self._lock:
             return dict(self._data)
+
+
+@contextmanager
+def scan_activity(*, study: bool = False):
+    """Publish only the kind of work, independent of warm-up and scheduler priority."""
+    activity = STATE_DIR / "activity"
+    activity.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=activity, prefix="study-" if study else "scan-") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def dashboard_activity() -> dict[str, int | bool]:
+    """Count live workers. A crash releases the lock even if the empty file survives."""
+    scans = 0
+    study = False
+    for path in (STATE_DIR / "activity").glob("*"):
+        try:
+            with path.open("rb") as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except FileNotFoundError:
+            continue
+        except BlockingIOError:
+            if path.name.startswith("study-"):
+                study = True
+            elif path.name.startswith("scan-"):
+                scans += 1
+    return {"scans": scans, "study": study}
 
 
 @contextmanager

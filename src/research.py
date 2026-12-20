@@ -18,11 +18,11 @@ from pathlib import Path
 from . import sandbox
 from .broker import LocalLlamaManager, LocalModelBroker
 from .calculator import best_cross_venue_route, evaluate_route
-from .config import STATE_DIR, get_model_spec, load_profile
+from .config import LOCAL_PROVIDER, STATE_DIR, get_model_spec, load_profile
 from .idea_replay import backtest_idea, validate_idea
 from .news_archive import iter_news_versions
 from .research_data import discovery_rows, load_research_quotes
-from .resources import yield_to_live_scan
+from .resources import scan_activity, yield_to_live_scan
 
 TASK = """Research whether any short-lived WETH/USDC price gaps merit human investigation, and how reliable the evidence is."""
 BRIEF = """You are researcher {index} of {count} in an offline lab. Read /sandbox/inputs/study.json
@@ -138,7 +138,7 @@ def _turn(prompt: str, profile: str, model: str) -> dict:
     session = str(uuid.uuid4())
     result = sandbox.run_analyst_turn(prompt, session, thinking="low", profile=profile)
     if (not result["ok"] or result.get("reported_session_id") != session
-            or result["provider"] != "alphalock-local" or result["model"] != get_model_spec(model)["alias"]
+            or result["provider"] != LOCAL_PROVIDER or result["model"] != get_model_spec(model)["alias"]
             or result["fallback_used"] or set(result["tools"]) != {"exec"} or not result["text"].strip()):
         raise RuntimeError("Research session failed local provider, isolated session or tool checks")
     return {"session": session, "text": result["text"][:12000]}
@@ -207,7 +207,7 @@ def _research_team(directory: Path, model: str, agents: int, rounds: int,
     broker = LocalModelBroker(manager, port=18900)
     broker.token = secrets.token_hex(32)
     broker.before_inference = lambda: yield_to_live_scan(manager.check_resources)
-    with tempfile.TemporaryDirectory(prefix=".openclaw-alphalock-research-", dir=Path.home()) as d:
+    with tempfile.TemporaryDirectory(prefix=".openclaw-edgeforager-research-", dir=Path.home()) as d:
         profile = Path(d).name.removeprefix(".openclaw-")
         sb = None
         cleanup_lock = threading.Lock()
@@ -248,7 +248,7 @@ def _research_team(directory: Path, model: str, agents: int, rounds: int,
                     _save(directory / "resources.json", manager.resource_report())
                     manager.check_resources()
 
-        return notes, {"model": model, "provider": "alphalock-local", "thinking": "low",
+        return notes, {"model": model, "provider": LOCAL_PROVIDER, "thinking": "low",
                        "sessions": len(notes), "supervisor_denied_probe": True,
                        "resources": manager.resource_report()}
 
@@ -270,7 +270,7 @@ def study_slot():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise BlockingIOError("Another research study is running. Check 'alphalock swarm' for status.") from exc
+            raise BlockingIOError("Another research study is running. Check 'edgeforager swarm' for status.") from exc
         yield
 
 
@@ -292,7 +292,8 @@ def execute_study(args: argparse.Namespace, *, trigger_block: int | None = None)
     try:
         manifest = _inputs(directory, rows, versions, cutoff, args.question, trigger_block)
         model = args.model or load_profile().active_chat_model
-        notes, evidence = _research_team(directory, model, args.agents, args.rounds, rows, versions, cutoff)
+        with scan_activity(study=True):
+            notes, evidence = _research_team(directory, model, args.agents, args.rounds, rows, versions, cutoff)
     finally:
         if trigger_block is not None:
             # Avoid copying the entire public archive permanently every five minutes.

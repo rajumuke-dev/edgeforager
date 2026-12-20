@@ -37,19 +37,32 @@ class AutoSwarm(unittest.TestCase):
         (self.home / "card-1.json").write_text(json.dumps(self.card))
 
     def test_scan_must_be_finished_and_leave_time_for_cleanup(self):
-        with patch.object(a.subprocess, "check_output", return_value="activating\n"):
+        active = [{"unit": "edgeforager-scan.timer", "next": 1000000000}]
+        with patch.object(a.subprocess, "check_output", side_effect=[json.dumps(active), "activating\n"]):
             with self.assertRaises(a.WaitForCapacity):
                 a._scan_window()
         for remaining in (None, 100, a.MIN_WINDOW):
-            timer = [{"unit": "alphalock-scan.timer",
+            timer = [{"unit": "edgeforager-scan.timer",
                       "next": (1000+remaining)*1000000 if remaining else None}]
             with self.subTest(remaining=remaining), patch.object(a.time, "time", return_value=1000), \
-                    patch.object(a.subprocess, "check_output", side_effect=["inactive\n", json.dumps(timer)]):
+                    patch.object(a.subprocess, "check_output", side_effect=[json.dumps(timer), "inactive\n"]):
                 if remaining == a.MIN_WINDOW:
                     self.assertEqual(a._scan_window(), remaining)
                 else:
                     with self.assertRaises(a.WaitForCapacity):
                         a._scan_window()
+
+    def test_legacy_timer_and_duplicate_schedules(self):
+        timer = {"unit": "alphalock-scan.timer", "next": 1300000000}
+        with patch.object(a.time, "time", return_value=1000), patch.object(
+            a.subprocess, "check_output", side_effect=[json.dumps([timer]), "inactive"]
+        ) as query:
+            self.assertEqual(a._scan_window(), 300)
+            self.assertIn("alphalock-scan.service", query.call_args.args[0])
+        both = [timer, dict(timer, unit="edgeforager-scan.timer")]
+        with patch.object(a.subprocess, "check_output", return_value=json.dumps(both)):
+            with self.assertRaises(a.WaitForCapacity):
+                a._scan_window()
 
     def test_only_new_completed_live_crypto_scans(self):
         self.assertEqual(a._fresh_block(41), 42)

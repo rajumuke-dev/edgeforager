@@ -14,7 +14,7 @@ from contextlib import closing
 from typing import Any
 
 from .alpha_score import MAX_QUOTE_AGE_SECONDS
-from .config import CARDS_DIR, STATE_DIR, NotificationConfig, load_sources_catalog
+from .config import CARDS_DIR, STATE_DIR, NotificationConfig, load_sources_catalog, openclaw_profile
 from .dex_alerts import DexRecheck, MAX_DEX_CAPTURE_AGE_SECONDS
 from .memory_engine import BLOCK_SOURCES, LIVE_SOURCE, is_production_strategy
 
@@ -44,7 +44,7 @@ def format_card_summary(card: dict[str, Any]) -> str:
             f"Size: {nums.get('matched_size_weth')} WETH | Net: {nums.get('net_usdc', 0.0):+.4f} USDC"
         )
     lines = [
-        f"[AlphaLock · {ac} · {card['verdict']}] Snapshot {card['snapshot_id']} ({card['observed_utc']})",
+        f"[EdgeForager · {ac} · {card['verdict']}] Snapshot {card['snapshot_id']} ({card['observed_utc']})",
         alpha_line,
         f"  Summary: {card['analyst_summary']}",
         f"  Objection: {card['strongest_objection']}",
@@ -57,7 +57,7 @@ def format_card_summary(card: dict[str, Any]) -> str:
 
 # Only public facts from the verified card may cross the host's notification
 # boundary. The local summary can contain private instructions, sizes and prose.
-ALERT_PROFILE = "alphalock-alerts"
+ALERT_PROFILES = {"edgeforager-alerts", "alphalock-alerts"}
 _POOLS = {"U1": "Uniswap", "U5": "Uniswap", "P1": "PancakeSwap", "P5": "PancakeSwap"}
 _TARGETS = {
     "whatsapp": r"(?:\+[1-9][0-9]{7,14}|[0-9]{5,24}(?:-[0-9]{5,16})?@g\.us)",
@@ -68,7 +68,7 @@ _TARGETS = {
 def selected_profile(notif: NotificationConfig) -> str:
     if notif.openclaw_profile is not None:
         return notif.openclaw_profile
-    return ALERT_PROFILE if notif.channel == "whatsapp" else ""
+    return openclaw_profile("alerts") if notif.channel == "whatsapp" else ""
 
 
 def valid_account(value: Any) -> bool:
@@ -76,7 +76,9 @@ def valid_account(value: Any) -> bool:
 
 
 def valid_profile(profile: Any) -> bool:
-    return profile == "" or (valid_account(profile) and profile.lower() != "alphalock-analyst")
+    return profile == "" or (valid_account(profile) and profile.lower() not in {
+        "edgeforager-analyst", "alphalock-analyst",
+    })
 
 
 def valid_target(channel: str, value: Any) -> bool:
@@ -140,7 +142,7 @@ def format_opportunity(card: dict[str, Any], *, demo: bool = False) -> str:
 def _render(observed: int, text: str, demo: bool) -> str:
     stamp = dt.datetime.fromtimestamp(observed, dt.timezone.utc).strftime("%d %b %Y %H:%M:%S UTC")
     title = "DEMO · Historical replay" if demo else "Research alert"
-    return f"Alpha Lock · {title}\n{stamp}\n{text}\nNo trade was placed."
+    return f"EdgeForager · {title}\n{stamp}\n{text}\nNo trade was placed."
 
 
 def _receipt(proc: subprocess.CompletedProcess[str], channel: str) -> str:
@@ -264,7 +266,7 @@ def deliver_card(card: dict[str, Any], notif: NotificationConfig, *, demo: bool 
                      "Prices between the checks are unknown.")
         if not demo and not 0 <= time.time() - observed <= max_age:
             return result("stale-quote")
-        message = ("Alpha Lock · Check your local research dashboard." if notif.scheduled_only
+        message = ("EdgeForager · Check your local research dashboard." if notif.scheduled_only
                    else _render(observed, text, demo))
         return result(_dispatch(notif, topic, observed, message, demo))
     except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError):

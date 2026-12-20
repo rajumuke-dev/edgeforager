@@ -46,12 +46,16 @@ def _scan_window() -> float:
     def systemctl(*args):
         return subprocess.check_output(["systemctl", "--user", *args], text=True, timeout=4).strip()
 
-    if systemctl("show", "alphalock-scan.service", "-p", "ActiveState", "--value") != "inactive":
+    names = ("edgeforager-scan.timer", "alphalock-scan.timer")
+    timers = json.loads(systemctl("list-timers", *names, "--all", "--no-pager", "-o", "json"))
+    scheduled = [row for row in timers if row["unit"] in names and row.get("next")]
+    if len(scheduled) != 1:
+        raise WaitForCapacity("Waiting for one live scan schedule.")
+    timer = scheduled[0]
+    service = timer["unit"].removesuffix(".timer") + ".service"
+    if systemctl("show", service, "-p", "ActiveState", "--value") != "inactive":
         raise WaitForCapacity("Live scanner is busy or unavailable.")
-    timers = json.loads(systemctl("list-timers", "alphalock-scan.timer", "--all", "--no-pager", "-o", "json"))
-    next_us = next((r["next"] for r in timers if r["unit"] == "alphalock-scan.timer"), None)
-    if not next_us:
-        raise WaitForCapacity("Waiting for the live scan schedule.")
+    next_us = timer["next"]
     remaining = next_us / 1_000_000 - time.time()
     if remaining < MIN_WINDOW:
         raise WaitForCapacity("Leaving the next scan window free.")

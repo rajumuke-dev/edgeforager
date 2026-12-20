@@ -1,4 +1,4 @@
-"""Fast, deterministic, zero-GPU, zero-network unit tests for AlphaLock core invariants."""
+"""Fast, deterministic, zero-GPU, zero-network unit tests for EdgeForager core invariants."""
 from __future__ import annotations
 
 import json

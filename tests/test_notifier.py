@@ -25,6 +25,7 @@ def receipt(**fields):
 class TestOpportunityAlerts(unittest.TestCase):
     def setUp(self):
         root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(Path, "home", return_value=Path(root)))
         self.enterContext(patch.object(notifier, "STATE_DIR", Path(root)))
         self.now = self.enterContext(patch("src.notifier.time.time", return_value=NOW))
         self.cli = self.enterContext(patch("src.notifier.subprocess.run", return_value=receipt()))
@@ -76,7 +77,7 @@ class TestOpportunityAlerts(unittest.TestCase):
         self.assertTrue(response["delivered_externally"])
         self.assertNotIn(config.target, str(response))
         cmd = self.cli.call_args.args[0]
-        self.assertEqual(cmd[:5], ["openclaw", "--profile", "alphalock-alerts", "message", "send"])
+        self.assertEqual(cmd[:5], ["openclaw", "--profile", "edgeforager-alerts", "message", "send"])
         self.assertEqual(cmd[cmd.index("--account")+1], "office")
         self.assertEqual(cmd[cmd.index("--target")+1], config.target)
         self.assertNotIn("OPENCLAW_CONFIG_PATH", self.cli.call_args.kwargs["env"])

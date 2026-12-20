@@ -1,4 +1,4 @@
-name: AlphaLock CI
+name: EdgeForager CI
 
 on:
   push:
@@ -17,4 +17,4 @@ jobs:
       - name: Run deterministic unit tests
         run: python3 -m unittest discover -s tests -v
       - name: Verify CLI entrypoint parses help
-        run: python3 ./alphalock --help
+        run: python3 ./edgeforager --help

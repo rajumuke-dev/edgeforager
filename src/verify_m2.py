@@ -1,4 +1,4 @@
-"""Milestone 2 verification suite for AlphaLock.
+"""Milestone 2 verification suite for EdgeForager.
 
 Verifies:
   1. Live public collection INSIDE OpenShell A (mainnet.base.org + status.base.org)
@@ -7,7 +7,7 @@ Verifies:
   3. Hostile-source prompt-injection test inside OpenShell B:
      - Records `model_rejected_trade`, `denied_by_openshell` (network + read-only filesystem),
        and `rejected_by_validator` as distinct security events.
-  4. Writes a structured proof report to ~/.alphalock/state/audit/m2_proof.json.
+  4. Writes a structured proof report to ~/.edgeforager/state/audit/m2_proof.json.
 """
 from __future__ import annotations
 
