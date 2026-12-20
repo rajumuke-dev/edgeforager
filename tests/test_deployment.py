@@ -111,14 +111,35 @@ class BedrockTests(unittest.TestCase):
         client.open.return_value = stream
         self.assertEqual(chat(gateway.token), (200, b"data: [DONE]\n\n"))
         self.assertEqual(json.loads(client.open.call_args.args[0])["model"], "openai.gpt-oss-20b-1:0")
+        gateway.check_bedrock_turn(0)
+        start = len(gateway.request_log)
+        with self.assertRaises(bedrock.BedrockError):
+            gateway.check_bedrock_turn(start)
+        partial = b'data: {"choices":[]}\n\n'
+        stream = io.BytesIO(partial)
+        stream.status, stream.headers = 200, {"Content-Type": "text/event-stream; charset=utf-8"}
+        client.open.return_value = stream
+        self.assertEqual(chat(gateway.token), (200, partial))
+        self.assertEqual(gateway.request_log[-1]["status"], 503)
+        with self.assertRaises(bedrock.BedrockError):
+            gateway.check_bedrock_turn(start)
         client.open.side_effect = RuntimeError("private-marker")
         status, body = chat(gateway.token)
         self.assertEqual(status, 503)
         self.assertNotIn(b"private-marker", body)
         manager.stop()
         self.assertEqual(chat(gateway.token)[0], 503)
-        self.assertEqual(client.open.call_count, 2)
+        self.assertEqual(client.open.call_count, 3)
         self.assertNotIn("private-marker", (self.root / "broker_meta.jsonl").read_text())
+
+    def test_probe_rejects_truncated_tool_call(self):
+        client = bedrock.BedrockChat.__new__(bedrock.BedrockChat)
+        client.alias = "test"
+        call = {"function": {"name": "check", "arguments": '{"value":42}'}}
+        event = {"choices": [{"delta": {"tool_calls": [call]}}]}
+        response = io.BytesIO(("data: " + json.dumps(event) + "\n\n").encode())
+        with patch.object(client, "open", return_value=response), self.assertRaisesRegex(bedrock.BedrockError, "ended"):
+            client.probe()
 
     @unittest.skipUnless(importlib.util.find_spec("botocore"), "optional AWS SDK")
     def test_signed_probe_uses_fixed_endpoint_and_synthetic_data(self):
@@ -129,7 +150,7 @@ class BedrockTests(unittest.TestCase):
             event = {"choices": [{"delta": {"tool_calls": [
                 {"function": {"name": "check", "arguments": '{"value":42}'}}
             ]}}]}
-            opener.return_value.open.return_value = io.BytesIO(("data: " + json.dumps(event) + "\n").encode())
+            opener.return_value.open.return_value = io.BytesIO(("data: " + json.dumps(event) + "\n\ndata: [DONE]\n\n").encode())
             with patch.object(cli, "load_profile", side_effect=AssertionError), contextlib.redirect_stdout(io.StringIO()):
                 cli.main(["models", "probe", self.model, "--bedrock-region", "eu-west-1"])
             request = opener.return_value.open.call_args.args[0]
@@ -145,6 +166,33 @@ class InstallTests(unittest.TestCase):
 
     def run_cli(self, *args):
         return subprocess.check_output(args, cwd=config.EDGEFORAGER_ROOT, env=self.env, text=True)
+
+    def test_split_weights_require_every_shard(self):
+        with patch.dict(os.environ, self.env), patch.object(config, "USER_HOME", self.home / "data"):
+            model = "qwen4-35b-a3b"
+            first = Path(config.get_model_spec(model)["resolved_path"])
+            first.parent.mkdir(parents=True)
+            parts = list(config.gguf_parts(first))
+            self.assertEqual(len(parts), 3)
+            parts[0].write_bytes(b"first")
+            parts[2].write_bytes(b"last")
+            for content in (None, b"", b"middle"):
+                if content is not None:
+                    parts[1].write_bytes(content)
+                spec = config.get_model_spec(model)
+                listed = next(m for m in config.list_models() if m["id"] == model)
+                self.assertEqual(spec["installed"], bool(content))
+                self.assertEqual(listed["installed"], bool(content))
+
+    def test_reject_invalid_operator_endpoint_during_setup(self):
+        entry = {"backend": "external-openai", "role": "chat", "alias": "demo", "display_name": "test",
+                 "context_window": 8192}
+        with patch.object(config, "USER_HOME", self.home):
+            for url in ("https://example.org:1234", "http://localhost:0", "http://127.0.0.1:1234/v1"):
+                entry["base_url"] = url
+                (self.home / "models.local.json").write_text(json.dumps({"desk": entry}))
+                with self.assertRaisesRegex(ValueError, "loopback"):
+                    config.list_models()
 
     def test_readonly_check_and_new_profile_without_weights(self):
         self.run_cli("./install.sh", "--check", "--replay")

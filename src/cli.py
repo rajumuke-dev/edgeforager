@@ -229,7 +229,7 @@ def cmd_models(args: argparse.Namespace) -> int:
             print(f"Error: '{args.model_id}' is a '{spec['role']}' model, not a chat model.", file=sys.stderr)
             return 1
         if spec["backend"] == "llama-server" and not spec["installed"]:
-            print(f"Error: weights not found at {spec['resolved_path']}", file=sys.stderr)
+            print(f"Error: weights missing or incomplete at {spec['resolved_path']}", file=sys.stderr)
             return 1
         profile = load_profile()
         profile.active_chat_model = args.model_id
@@ -422,9 +422,13 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
 
         prompt = build_analyst_prompt(bundle["snapshot_id"], bundle["block"],
                                       asset_class=bundle.get("asset_class", asset_class), paper=verification)
+        if cloud:
+            turn_start = len(broker.request_log)
         turn = run_analyst_turn(prompt, session_id=f"edgeforager-{strategy_id}-{block}-{int(time.time())}",
                                 timeout=180, profile=analyst)
         manager.check_resources()
+        if cloud:
+            broker.check_bedrock_turn(turn_start)
         expected_alias = spec["alias"]
         if (not turn["ok"] or turn["provider"] != chat_provider(spec) or turn["model"] != expected_alias
                 or turn["fallback_used"] or "exec" not in turn["tools"]):

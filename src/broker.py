@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import signal
 import stat
@@ -21,20 +20,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .bedrock import BedrockError, BedrockManager
-from .model_http import open_direct
-from .config import AUDIT_DIR, USER_HOME, child_env, ensure_dirs, get_model_spec, llama_server_path
+from .bedrock import BedrockError, BedrockManager, stream_lines
+from .model_http import local_origin, open_direct
+from .config import AUDIT_DIR, USER_HOME, child_env, ensure_dirs, get_model_spec, gguf_parts, llama_server_path
 
 DEFAULT_BROKER_PORT = 18890
 DEFAULT_UPSTREAM_PORT = 18891
-
-
-def local_origin(url: str) -> str:
-    """Only accept a bare HTTP origin. Pin localhost to numeric IPv4 loopback."""
-    match = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})/?", url)
-    if not match or not 1 <= int(match[1]) <= 65535:
-        raise ValueError("Expected a loopback model endpoint http://127.0.0.1:PORT")
-    return f"http://127.0.0.1:{int(match[1])}"
 
 
 def local_open(req: urllib.request.Request, timeout: float):
@@ -79,12 +70,7 @@ def model_reserve_bytes(spec: dict[str, Any]) -> int:
     if spec.get("backend") in ("external-openai", "bedrock"):
         return 0
     model = Path(spec["resolved_path"])
-    parts = [model]
-    shards = re.fullmatch(r"(.+)-00001-of-([0-9]{5})\.gguf", model.name)
-    if shards:
-        count = int(shards[2])
-        parts = [model.with_name(f"{shards[1]}-{i:05d}-of-{count:05d}.gguf") for i in range(1, count + 1)]
-    return sum(f.stat().st_size for f in parts) + 4 * 1024**3
+    return sum(f.stat().st_size for f in gguf_parts(model)) + 4 * 1024**3
 
 
 class LocalLlamaManager:
@@ -214,7 +200,7 @@ class LocalLlamaManager:
 
         self._external_url = None
         if not spec["installed"]:
-            raise FileNotFoundError(f"Local model weights not found: {spec['resolved_path']}")
+            raise FileNotFoundError(f"Local model weights missing or incomplete: {spec['resolved_path']}")
         llama_bin = llama_server_path()
         if not llama_bin.exists():
             raise FileNotFoundError(f"llama-server binary not found: {llama_bin}")
@@ -490,6 +476,13 @@ class LocalModelBroker:
         self.request_log: list[dict[str, Any]] = []
         self._log_lock = threading.Lock()
 
+    def check_bedrock_turn(self, start: int) -> None:
+        """Require a completed request from this turn before trusting the analyst output."""
+        with self._log_lock:
+            chats = [entry for entry in self.request_log[start:] if entry["path"] == "/v1/chat/completions"]
+        if not chats or chats[-1]["status"] != 200 or chats[-1]["model_id"] != self.manager.active_model_id:
+            raise BedrockError("No completed Bedrock response for this analyst turn.")
+
     def _record_meta(self, path: str, status: int, latency_ms: int, model_id: str | None) -> None:
         entry = {
             "ts": int(time.time()),
@@ -613,28 +606,40 @@ class LocalModelBroker:
                         self._send_json(400, {"error": "invalid chat completion payload"})
                         return
 
+                    started = False
                     try:
                         with broker.manager.open_chat(fwd_body) as resp:
                             status = resp.status
                             ctype = resp.headers.get("Content-Type", "application/json")
+                            bedrock_sse = (isinstance(broker.manager, BedrockManager)
+                                           and ctype.partition(";")[0].strip().lower() == "text/event-stream")
                             self.send_response(status)
                             self.send_header("Content-Type", ctype)
                             self.send_header("Cache-Control", "no-store")
+                            started = True
                             self.end_headers()
-                            while True:
-                                chunk = resp.read1(4096)
-                                if not chunk:
-                                    break
+                            chunks = stream_lines(resp) if bedrock_sse else iter(lambda: resp.read1(4096), b"")
+                            for chunk in chunks:
                                 self.wfile.write(chunk)
                                 self.wfile.flush()
-                        broker._record_meta(self.path, status, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
                     except urllib.error.HTTPError as exc:
                         exc.close()
-                        self._send_json(exc.code, {"error": "Model rejected the request"})
-                        broker._record_meta(self.path, exc.code, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
+                        status, error = exc.code, "Model rejected the request"
                     except Exception:
-                        broker._record_meta(self.path, 503, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
-                        self._send_json(503, {"error": "Inference failed (no fallback)"})
+                        status, error = 503, "Inference failed (no fallback)"
+                    else:
+                        broker._record_meta(self.path, status, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
+                        if bedrock_sse:
+                            # Publish success before the client can finish the turn.
+                            self.wfile.write(b"data: [DONE]\n\n")
+                        return
+
+                    broker._record_meta(self.path, status, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
+                    if started:
+                        # Never write a second HTTP status into a partial model response.
+                        self.close_connection = True
+                    else:
+                        self._send_json(status, {"error": error})
                     return
 
                 self._send_json(404, {"error": "not found"})

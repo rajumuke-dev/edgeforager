@@ -81,7 +81,7 @@ elif any(m["installed"] for m in models):
     if not server.is_file() or not os.access(server, os.X_OK):
         raise SystemExit("Set EDGEFORAGER_LLAMA_SERVER to an executable llama-server or put it on PATH.")
 else:
-    raise SystemExit("No local chat model found. See docs/getting-started.md for local setup, --bedrock or --replay.")
+    raise SystemExit("No local chat model found. Check that all GGUF shards are present and nonempty. See docs/getting-started.md for local setup, --bedrock or --replay.")
 PY
   fi
 fi
