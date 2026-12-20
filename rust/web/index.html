@@ -10,6 +10,7 @@
     <link rel="apple-touch-icon" href="/favicon-180.png" />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/mo.js"></script>
+    <script defer src="/timeline.js"></script>
     <script defer src="/reports.js"></script>
     <script defer src="/app.js"></script>
   </head>
@@ -226,19 +227,20 @@
             <h2>Research reports</h2>
             <span class="tag">Local archive</span>
           </div>
-          <p id="report-status" role="status">Loading completed studies…</p>
+          <p id="report-status" role="status">Loading reports…</p>
           <div class="report-layout">
             <aside>
               <div class="line">
-                <label for="report-type">Studies <span id="report-count"></span></label>
+                <label for="report-type">Reports <span id="report-count"></span></label>
                 <select id="report-type">
                   <option value="all">All</option>
-                  <option value="automatic">Automatic</option>
-                  <option value="manual">Manual</option>
+                  <option value="decision">Decisions</option>
+                  <option value="automatic">Automatic studies</option>
+                  <option value="manual">Manual studies</option>
                 </select>
               </div>
-              <select id="report-picker" aria-label="Select a study"></select>
-              <div id="report-list" aria-label="Completed studies"></div>
+              <select id="report-picker" aria-label="Select a report"></select>
+              <div id="report-list" aria-label="Saved reports"></div>
             </aside>
             <article id="report-detail" aria-live="polite"></article>
           </div>

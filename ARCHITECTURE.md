@@ -40,6 +40,14 @@ The [sender](rust/decisions/alerts.rs) checks the original route and size agains
 
 [Settlements](rust/decisions/memory.rs) measure later paper outcomes. [Historical studies](rust/research/study.rs) use separate local-only sessions. The host stages discovery data and previous contributions, then evaluates proposals against later quotes. Neither path places orders.
 
+## Local run reports
+
+The broker records each successful request with its session and latency. Tool results are observed in the next request and deduplicated within each session. The trace omits system messages, hidden reasoning and provider credentials. It includes the assigned task, recognized operations, tool result fingerprints and helper session labels. Private scan commands and raw helper replies stay out of the trace. Study arguments and results are excerpted at 2,048 and 4,096 characters respectively. Each session stops adding tool details after reaching 64 KiB and marks the omission. Treat all model and tool text as untrusted.
+
+Private files in `state/traces` capture the inputs and checks for a saved card. Files in `state/delivery` record the subsequent notification decision. These summaries persist with the research records when public snapshots expire. The local dashboard lists reports at `GET /api/reports` and serves individual reports at `GET /api/reports/{id}`. It joins records by card ID and checks snapshot and session identity. It can also read historical alert and settlement ledgers. A missing record stays unknown.
+
+Study reports contain the discovery file hashes and each researcher's start, finish, available board files, calls and response. Runtime data stays out of the peer board. The dashboard sorts events by UTC time and splits the timeline into lanes only for recorded overlapping session intervals. The intervals include sandbox setup and tool use. Tools are timestamped when the broker sees their results. The dashboard preserves the order of older untimed entries without assigning synthetic times.
+
 ## Scope of verification
 
 The [Rust verification suites](rust/verify.rs) compare independent requests for the same pinned Base block, check supervisor denials and staged file permissions, and exercise validation and model shutdown. Request hashes cover the bytes supplied to TLS. They cannot establish what every process transmitted. An offline archive has no live request evidence.

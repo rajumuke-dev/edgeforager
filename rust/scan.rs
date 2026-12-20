@@ -117,7 +117,10 @@ pub fn examine(
     let alpha = research::alpha(bundle, &fit, portfolio, &rules, &oms)?;
     let recall = decisions::recall(bundle, strategy)?;
     let input = json!({"bundle":bundle,"profile":private,"fit":fit,"alpha_metrics":alpha,"edge_rules":rules,"oms_context":oms,"recall":recall,"verification":verify});
-    let turn = manager.analyze(&input, live_decision, probe)?;
+    let scored = chrono::Utc::now();
+    let mut turn = manager.analyze(&input, live_decision, probe)?;
+    turn["trace"]["scored_utc"] = json!(scored.to_rfc3339());
+    turn["trace"]["returned_utc"] = turn["returned_utc"].take();
     let card = decisions::validate(&input, &turn, strategy)?;
     Ok(json!({"card":card,"probes":turn["probes"],"rules":rules}))
 }
@@ -177,6 +180,7 @@ fn cycle(
     } else {
         None
     };
+    let rechecked = dex.then(|| chrono::Utc::now().to_rfc3339());
     let settled = match &later {
         Some(v) => decisions::settle(v, strategy)?,
         None => json!([]),
@@ -186,6 +190,17 @@ fn cycle(
     let card = &result["card"];
     ensure!(!crate::stopping(), "Scan cancelled before delivery");
     let delivery = decisions::deliver(card, later.as_ref(), &settled, &current, &result["rules"])?;
+    let id = card["card_id"].as_str().context("Missing card ID")?;
+    // Delivery has already happened. A report write failure must not make
+    // this cycle look like a failed scan that should be retried.
+    if let Err(err) = save_json(
+        state().join("delivery").join(format!("{id}.json")),
+        &json!({"card_id":id,"checked_utc":chrono::Utc::now().to_rfc3339(),
+            "reason":delivery["reason"],"sent":delivery["delivered_externally"],
+            "dex_screen":delivery["dex_screen"],"rechecked_utc":rechecked,"recheck_snapshot":later.as_ref().map(|v| &v["snapshot_id"])}),
+    ) {
+        eprintln!("Could not save notification details for the report. {err:#}");
+    }
     println!(
         "{}",
         json!({"card":card,"delivery":delivery,"feed_errors":b["feed_errors"]})

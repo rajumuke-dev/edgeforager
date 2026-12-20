@@ -4,6 +4,7 @@ mod guest;
 mod model;
 mod resources;
 mod sandbox;
+mod trace;
 mod triage;
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
@@ -57,7 +58,7 @@ fn clean(exe: &str) -> Command {
 fn read_frame(stream: &mut impl BufRead, max: usize) -> Result<(String, Vec<u8>)> {
     let mut line = String::new();
     stream
-        .take((max * 4 / 3 + 32) as u64)
+        .take((max * 4 / 3 + 64) as u64)
         .read_line(&mut line)?;
     let (kind, data) = line
         .strip_suffix('\n')
@@ -153,6 +154,7 @@ impl Study {
             fs::copy(dir.join(name), inputs.join(name))?;
         }
         sb.stage(&inputs)?;
+        let mut staged_boards = vec![];
         let boards = regex::Regex::new(r"^board-[0-9]+-[0-9]+\.json$")?;
         for item in fs::read_dir(dir)? {
             let item = item?;
@@ -160,6 +162,7 @@ impl Study {
             let name = name.to_string_lossy();
             if boards.is_match(&name) && item.file_type()?.is_file() {
                 sb.upload(&item.path(), &format!("{WORKSPACE}/{name}"))?;
+                staged_boards.push(name.into_owned());
             }
         }
         let elapsed = start.elapsed().as_secs_f64().ceil() as u64;
@@ -177,7 +180,7 @@ impl Study {
         let text = raw["text"].as_str().context("Missing research result")?;
         ensure!(!text.trim().is_empty(), "Empty research result");
         Ok(
-            json!({"session":raw["session"],"text":text.chars().take(12000).collect::<String>(),"runtime":raw["runtime"]}),
+            json!({"session":raw["session"],"text":text.chars().take(12000).collect::<String>(),"runtime":raw["runtime"],"trace":raw["trace"],"boards":staged_boards,"text_clipped":text.chars().count()>12000}),
         )
     }
 }
@@ -211,6 +214,7 @@ fn analyze_with(manager: &Model, input: &V, live_decision: bool, verify: bool) -
     let map = mandate.as_object_mut().context("Missing analyst profile")?;
     map.remove("notifications");
     let triage = triage::candidate(bundle, &input["fit"], live_decision);
+    let triaged = chrono::Utc::now();
     for (name, value) in [
         ("snapshot", bundle),
         ("portfolio_fit", &input["fit"]),
@@ -265,7 +269,10 @@ REVIEW means worth human investigation, never permission to trade. It requires p
     } else {
         180
     };
-    sb.turn(manager, &prompt, "analyst", timeout, verify)
+    let mut result = sb.turn(manager, &prompt, "analyst", timeout, verify)?;
+    result["trace"]["triage"] = triage;
+    result["trace"]["triaged_utc"] = json!(triaged.to_rfc3339());
+    Ok(result)
 }
 #[cfg(test)]
 mod tests {

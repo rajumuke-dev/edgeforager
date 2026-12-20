@@ -198,6 +198,7 @@ impl Sandbox {
         let mut pipe = proc.0.stdin.take().unwrap();
         let mut reader = BufReader::new(proc.0.stdout.take().unwrap());
         writeln!(pipe, "{job}")?;
+        let mut trace = trace::Trace::default();
         let mut completed = 0;
         let mut probes = json!({});
         let mut limits = false;
@@ -215,23 +216,29 @@ impl Sandbox {
                     );
                     break serde_json::from_slice(&body)?;
                 }
-                "chat" => {
+                frame if frame == "chat" || frame.starts_with("chat:") => {
+                    let actor = frame.strip_prefix("chat:").unwrap_or(&session);
+                    ensure!(Uuid::parse_str(actor).is_ok(), "Invalid session label");
                     ensure!(completed < 32, "Exceeded OpenShell B request budget");
                     let chat: V = serde_json::from_slice(&body)?;
                     limits |= check_chat(&chat)?;
+                    trace.observe(&chat, actor, role == "research");
                     if verify && completed == 0 {
                         probes["analyst"] = self.process()?;
                     }
                     let time = Duration::from_secs(limit)
                         .checked_sub(start.elapsed())
                         .context("Agent timed out")?;
+                    let requested = Instant::now();
                     let (stream, reply) = model.chat(chat, time)?;
+                    trace.complete(requested.elapsed());
                     send_frame(&mut pipe, if stream { "stream" } else { "json" }, &reply)?;
                     completed += 1;
                 }
                 _ => bail!("Invalid OpenShell B frame"),
             }
         };
+        let returned = chrono::Utc::now();
         model.check()?;
         check_identity(&raw, &session, model.provider(), &model.spec["alias"])?;
         let tools = raw["meta"]["toolSummary"]["tools"]
@@ -258,7 +265,7 @@ impl Sandbox {
             runtime["region"] = model.spec["region"].clone();
         }
         Ok(
-            json!({"session":session,"text":draft(&raw),"runtime":runtime,"decision_checks":raw["decisionChecks"],"probes":probes}),
+            json!({"session":session,"text":draft(&raw),"trace":trace.finish(prompt),"returned_utc":returned.to_rfc3339(),"runtime":runtime,"decision_checks":raw["decisionChecks"],"probes":probes}),
         )
     }
 }

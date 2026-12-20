@@ -12,7 +12,7 @@ fn field(v: &V) -> String {
 
 // Older cards lack venue, timestamp or trade leg details. Only supplement them
 // from their own snapshot, which may already have expired under retention.
-fn snapshot(dir: &Path, card: &V) -> Option<V> {
+pub(super) fn snapshot(dir: &Path, card: &V) -> Option<V> {
     let id = card["snapshot_id"].as_str()?;
     if id.is_empty()
         || id.len() > 140
@@ -382,12 +382,19 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
         "alpha_metrics":a, "numbers":n, "validator_flags":c["validator_flags"], "runtime":c["runtime"]
     });
     let key = crate::digest(c.get("card_id").unwrap_or(c).to_string());
+    let link = c["card_id"]
+        .as_str()
+        .filter(|id| super::reports::card_id(id))
+        .map(|id| {
+            format!(r##"<a class="report-link" href="#/reports/{id}">View decision report →</a>"##)
+        })
+        .unwrap_or_default();
     format!(
         r#"<article class="finding" data-key="{key}">
         <div class="line"><b>{title}</b><span class="tag {cls}">{}</span><span class="score">{score}</span></div>
         <small class="origin">{} · {} · {time}</small>
         <div class="finding-body"><div><h3>Why this result?</h3><p>{reason}</p></div>{chart}</div>
-        <details class="evidence"><summary>Evidence and checks</summary>
+        {link}<details class="evidence"><summary>Evidence and checks</summary>
             <dl>{evidence}</dl>
             <details class="raw"><summary>Raw data (JSON)</summary><pre>{}</pre></details>
         </details>
