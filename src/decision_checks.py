@@ -11,24 +11,29 @@ from typing import Any
 VALID_VERDICTS = {"REVIEW", "REJECT", "EXPIRED", "INSUFFICIENT_EVIDENCE"}
 
 
+def _unique_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate decision field")
+        fields[key] = value
+    return fields
+
+
+def _invalid_constant(_value):
+    raise ValueError("Non-finite JSON number")
+
+
 def extract_json_object(text: str) -> dict[str, Any] | None:
-    """Best-effort extraction of a JSON object from model prose."""
+    """Accept one card, optionally fenced. Never promote an example quoted in prose."""
     text = (text or "").strip()
+    fence = re.fullmatch(r"```(?:json)?(.*)```", text, re.IGNORECASE | re.DOTALL)
     try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            return obj
-    except Exception:
-        pass
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        try:
-            obj = json.loads(match.group(0))
-            if isinstance(obj, dict):
-                return obj
-        except Exception:
-            pass
-    return None
+        obj = json.loads(fence[1] if fence else text, object_pairs_hook=_unique_fields,
+                         parse_constant=_invalid_constant)
+    except (ValueError, RecursionError):
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 def check_decision(bundle: dict, portfolio_fit: dict, parsed: dict, alpha_metrics: dict) -> dict:
@@ -52,7 +57,7 @@ def check_decision(bundle: dict, portfolio_fit: dict, parsed: dict, alpha_metric
     metrics = alpha_metrics or {}
     edge = metrics.get("expected_edge_bps")
     no_edge = (type(edge) not in (float, int) or not math.isfinite(edge) or edge <= 0
-               or metrics.get("conviction_tier") in (None, "NO_EDGE"))
+               or metrics.get("conviction_tier") not in ("HIGH", "MEDIUM", "LOW"))
     failed_fit = portfolio_fit.get("fits_portfolio") is not True
     final_verdict = model_verdict
     if model_verdict == "REVIEW" and (failed_fit or no_edge):

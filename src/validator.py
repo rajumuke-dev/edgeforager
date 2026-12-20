@@ -15,6 +15,13 @@ from .config import CARDS_DIR, ensure_dirs
 from .decision_checks import check_decision, extract_json_object
 
 
+def verified_agent_verdict(card: dict, expected: str) -> bool:
+    """A replay needs an actual agent decision, even when the expected outcome is REJECT."""
+    return (card.get("model_verdict") == expected == card.get("verdict")
+            and card.get("rejected_by_validator") is False
+            and card.get("sandbox_checks_matched") is True)
+
+
 def validate_and_build_card(
     bundle: dict[str, Any],
     portfolio_fit: dict[str, Any],

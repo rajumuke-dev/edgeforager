@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import json
 from pathlib import Path
 import secrets
@@ -52,14 +52,24 @@ def agent_config(spec: dict) -> dict:
 @contextmanager
 def analyst_sandbox():
     name = "ef-b-" + secrets.token_hex(7)
-    # A bounded lifetime also covers a host crash during provisioning or inference.
-    sandbox.openshell_cmd("sandbox", "create", "--name", name, "--from", IMAGE,
-                          "--policy", str(POLICIES_DIR / "agent.yaml"), "--no-auto-providers",
-                          "--detach", "--no-keep", "--", "sleep", "3600", timeout=360)
+    # A timeout or cancellation can arrive after the gateway accepts the create.
+    # Never remove an existing sandbox when the CLI explicitly rejects the name.
+    try:
+        sandbox.openshell_cmd("sandbox", "create", "--name", name, "--from", IMAGE,
+                              "--policy", str(POLICIES_DIR / "agent.yaml"), "--no-auto-providers",
+                              "--detach", "--no-keep", "--", "sleep", "3600", timeout=360)
+    except (subprocess.CalledProcessError, OSError):
+        raise
+    except BaseException:
+        # Preserve the original interruption if provisioning never reached the gateway.
+        with suppress(subprocess.SubprocessError, OSError):
+            sandbox.openshell_cmd("sandbox", "delete", name, timeout=45)
+        raise
+
     try:
         status = json.loads(sandbox.openshell_cmd("policy", "get", "--full", "-o", "json", name))
         if (status["sandbox"] != name or status["status"] != "effective"
-                or status["policy"].get("version") != 1 or status["policy"].get("network_policies")):
+                or status["policy"].get("version") != 1 or status["policy"].get("network_policies", {}) != {}):
             raise RuntimeError("OpenShell B needs an effective policy without network destinations")
         sandbox.openshell_cmd("sandbox", "exec", "--no-login-shell", name, "--", "mkdir", "/sandbox/workspace")
         sandbox.openshell_cmd("sandbox", "upload", "--no-git-ignore", name, str(WORKER), "/sandbox/worker.py")

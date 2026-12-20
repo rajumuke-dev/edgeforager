@@ -20,6 +20,7 @@ from .cli import run_single_cycle
 from .collector import verify_paired_requests
 from .config import PortfolioProfile, UserProfile
 from .edge_rules import EdgeRules
+from .validator import verified_agent_verdict
 
 
 def run_verification(test_model_switch: bool = False) -> int:
@@ -70,7 +71,8 @@ def run_verification(test_model_switch: bool = False) -> int:
 
         proof = verify_paired_requests(res_small["bundle"], res_large["bundle"], block)
         print(f"      Captured {proof['captured_bytes']} identical pre-TLS HTTP bytes per run via {proof['source']}.")
-        if (res_small["card"]["verdict"], res_large["card"]["verdict"]) != ("REVIEW", "REJECT"):
+        if not (verified_agent_verdict(res_small["card"], "REVIEW")
+                and verified_agent_verdict(res_large["card"], "REJECT")):
             raise RuntimeError("The expected small REVIEW and large REJECT were not observed")
         print("      PASS: Identical pinned Base HTTP requests and different local verdicts.")
 

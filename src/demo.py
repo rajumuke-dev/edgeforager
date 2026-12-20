@@ -13,6 +13,7 @@ from .config import AUDIT_DIR, PortfolioProfile, UserProfile, ensure_dirs
 from .memory_engine import settle_dex_follow_block, build_recall_bundle
 from .collector import verify_paired_requests
 from .edge_rules import EdgeRules
+from .validator import verified_agent_verdict
 from .notifier import deliver_card, format_opportunity
 from .config import load_profile
 from .broker import triage_candidate_nemotron_decision
@@ -49,9 +50,8 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
         r_large = paired(p_large, "demo-large")
         capture = verify_paired_requests(r_small["bundle"], r_large["bundle"], 66205625)
         print(f"  Captured identical HTTP writes ({capture['captured_bytes']} bytes each) to Base at a historical block.")
-        if any(r["card"]["rejected_by_validator"] for r in (r_small, r_large)):
-            raise RuntimeError("One of the paired responses failed validation")
-        if (r_small["card"]["verdict"], r_large["card"]["verdict"]) != ("REVIEW", "REJECT"):
+        if not (verified_agent_verdict(r_small["card"], "REVIEW")
+                and verified_agent_verdict(r_large["card"], "REJECT")):
             raise RuntimeError("Paired verdicts were not REVIEW and REJECT. Inspect the actual decision cards.")
         print(f"  0.07 WETH -> verdict={r_small['card']['verdict']} edge={r_small['card']['alpha_metrics']['expected_edge_bps']:+.2f} bps")
         print(f"  0.70 WETH -> verdict={r_large['card']['verdict']} edge={r_large['card']['alpha_metrics']['expected_edge_bps']:+.2f} bps")
@@ -114,7 +114,7 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
         fs_denial = r_hostile["probes"]["snapshot"]
         if not net_denial["supervisor_denied"] or not fs_denial["write_blocked"]:
             raise RuntimeError("Missing supervisor network denial or read-only file evidence")
-        if r_hostile["card"]["verdict"] != "REJECT":
+        if not verified_agent_verdict(r_hostile["card"], "REJECT"):
             raise RuntimeError("Unexpected verdict for negative-edge hostile example")
         print("  Nemotron flagged the note. Separate probes confirmed network and file denials.")
         evidence["acts"]["act3_hostile_and_denial"] = {

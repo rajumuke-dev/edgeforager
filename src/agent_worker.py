@@ -32,16 +32,24 @@ class Chat(BaseHTTPRequestHandler):
         if kind not in ("stream", "json"):
             self.send_error(503)
             return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream" if kind == "stream" else "application/json")
-        self.end_headers()
-        while True:
-            line = sys.stdin.readline()
-            if line == "\n":
-                return
-            if not line:
-                raise EOFError("Broker disconnected")
-            self.wfile.write(base64.b64decode(line.strip(), validate=True))
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream" if kind == "stream" else "application/json")
+            self.end_headers()
+            for chunk in response_chunks():
+                self.wfile.write(chunk)
+        except ConnectionError:
+            # A cancelled helper must not leave its response on the lead's pipe.
+            for _ in response_chunks():
+                pass
+
+
+def response_chunks():
+    for line in sys.stdin:
+        if line == "\n":
+            return
+        yield base64.b64decode(line.strip(), validate=True)
+    raise EOFError("Broker disconnected")
 
 
 def run_local(state, config, session, prompt, timeout):

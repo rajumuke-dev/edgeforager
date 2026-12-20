@@ -28,7 +28,7 @@ from .cli import run_single_cycle
 from .collector import collect_live_in_openshell_a, collect_public_bundle
 from .config import AUDIT_DIR, PortfolioProfile, UserProfile, ensure_dirs
 from .sandbox import _clean_env, probe_sandbox_egress_denial
-from .validator import validate_and_build_card
+from .validator import validate_and_build_card, verified_agent_verdict
 
 
 def probe_readonly_inputs(sandbox_name: str) -> dict[str, Any]:
@@ -135,7 +135,7 @@ def run_m2_verification() -> int:
         print(f"      model_rejected_trade={model_rejected_trade} (model_verdict={res['card']['model_verdict']}, final={res['card']['verdict']})")
         print(f"      denied_by_openshell_net={egress_denial['supervisor_denied']}")
         print(f"      denied_by_openshell_fs={ro_check['write_blocked']} ({ro_check['error']})")
-        if res["card"]["verdict"] != "REJECT" or res["card"]["rejected_by_validator"]:
+        if not verified_agent_verdict(res["card"], "REJECT"):
             raise RuntimeError("Expected a valid REJECT on the negative-edge test")
         if not egress_denial["supervisor_denied"] or not ro_check["write_blocked"]:
             raise RuntimeError("Missing network or input permission evidence")

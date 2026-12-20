@@ -4,6 +4,7 @@ from contextlib import nullcontext, redirect_stdout
 import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import time
 import unittest
@@ -26,7 +27,7 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(list(cfg["models"]["providers"]), [config.chat_provider(spec)])
 
     def test_refuse_wider_policy_before_upload_and_delete_on_failure(self):
-        for network in ({}, {"public": {}}):
+        for network in ({}, {"public": {}}, None, []):
             calls = []
             def command(*args, **kwargs):
                 calls.append(args)
@@ -35,13 +36,30 @@ class AgentTests(unittest.TestCase):
                                        "policy": {"version": 1, "network_policies": network}})
             with patch.object(sandbox, "openshell_cmd", side_effect=command), self.assertRaises(RuntimeError):
                 with agent.analyst_sandbox():
-                    self.assertFalse(network)
+                    self.assertEqual(network, {})
                     raise RuntimeError("interrupted")
             name = calls[0][3]
             self.assertIn("--no-auto-providers", calls[0])
             self.assertIn("--no-keep", calls[0])
             self.assertEqual(calls[-1], ("sandbox", "delete", name))
-            self.assertEqual(any(call[1] == "upload" for call in calls), not network)
+            self.assertEqual(any(call[1] == "upload" for call in calls), network == {})
+
+    def test_interrupted_create_attempts_cleanup_without_masking_the_interruption(self):
+        for interruption in (subprocess.TimeoutExpired("openshell", 360), KeyboardInterrupt()):
+            with self.subTest(reason=type(interruption).__name__), patch.object(
+                sandbox, "openshell_cmd", side_effect=[interruption, subprocess.CalledProcessError(1, "delete")]
+            ) as command, self.assertRaises(type(interruption)):
+                with agent.analyst_sandbox():
+                    self.fail("Should not stage any data")
+            create, delete = command.call_args_list
+            self.assertEqual(delete.args, ("sandbox", "delete", create.args[3]))
+
+    def test_rejected_create_never_deletes_a_preexisting_sandbox(self):
+        with patch.object(sandbox, "openshell_cmd", side_effect=subprocess.CalledProcessError(1, "create")) as command, \
+                self.assertRaises(subprocess.CalledProcessError):
+            with agent.analyst_sandbox():
+                self.fail("Unexpected existing sandbox")
+        command.assert_called_once()
 
     def test_private_inputs_are_staged_together_without_host_credentials(self):
         uploads = []
@@ -81,6 +99,21 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer private")
         self.assertEqual(request.data, chat)
         self.assertNotIn(b"private", proc.stdin.getvalue())
+
+    def test_disconnected_helper_does_not_corrupt_the_next_reply(self):
+        # Two responses on one shared inference pipe. Disconnect during the first.
+        replies = io.StringIO("stream\nYQ==\nYg==\n\njson\ne30=\n\n")
+        def request():
+            return Mock(headers={"Content-Length": "2"}, path="/v1/chat/completions",
+                        rfile=io.BytesIO(b"{}"), wfile=Mock())
+        with patch.object(agent_worker.sys, "stdin", replies), redirect_stdout(io.StringIO()):
+            helper = request()
+            helper.wfile.write.side_effect = BrokenPipeError()
+            agent_worker.Chat.do_POST(helper)
+            lead = request()
+            agent_worker.Chat.do_POST(lead)
+            lead.wfile.write.assert_called_once_with(b"{}")
+            self.assertEqual(replies.read(), "")
 
     def test_unexpected_or_missing_inference_cannot_return_a_turn(self):
         media = b'{"messages":[{"content":[{"type":"image_url"}]}]}'
@@ -209,6 +242,37 @@ class DecisionTests(unittest.TestCase):
             self.assertEqual(limits["edgeforager_review_allowed"], allowed)
             self.assertEqual(card["verdict"] == "REVIEW", allowed)
             self.assertTrue(card["sandbox_checks_matched"])
+
+    def test_ambiguous_or_embedded_json_cannot_authorize_review(self):
+        self.stage()
+        valid = json.dumps(self.draft)
+        invalid = [valid[:-1] + ', "verdict": "REVIEW"}', valid.replace(
+            '"verdict":', '"verdict":"REJECT", "verdict":'), "[" + valid + "]",
+            "Rejected example " + valid, valid + valid, valid[:-1] + ', "extra": NaN}']
+        for text in invalid:
+            with self.subTest(text=text):
+                checks = decision_checks.check_staged(self.folder, text)
+                card = validator.validate_and_build_card(
+                    self.bundle, self.fit, text, {"agent_runtime": "openshell-b"},
+                    alpha_metrics=self.metrics, sandbox_checks=checks)
+                self.assertTrue(card["sandbox_checks_matched"] and card["rejected_by_validator"])
+                self.assertNotEqual(card["verdict"], "REVIEW")
+        fenced = "```json\n" + valid + "\n```"
+        self.assertEqual(decision_checks.check_staged(self.folder, fenced)["verdict"], "REVIEW")
+
+    def test_replay_cannot_credit_the_agent_for_an_automatic_rejection(self):
+        self.fit["fits_portfolio"] = False
+        for verdict in ("REVIEW", "INSUFFICIENT_EVIDENCE", "REJECT"):
+            self.draft["verdict"] = verdict
+            card = self.decide()
+            self.assertEqual(card["verdict"], "REJECT")
+            self.assertEqual(validator.verified_agent_verdict(card, "REJECT"), verdict == "REJECT")
+        self.assertFalse(validator.verified_agent_verdict(self.decide(tamper=True), "REJECT"))
+
+    def test_unknown_conviction_tier_blocks_review(self):
+        self.metrics["conviction_tier"] = "unknown"
+        self.assertEqual(self.decide()["verdict"], "REJECT")
+        self.assertFalse(decision_checks.check_staged(self.folder)["edgeforager_review_allowed"])
 
     def test_final_checks_cannot_be_skipped_or_overridden(self):
         self.assertEqual(self.decide(tamper=True)["verdict"], "REJECT")

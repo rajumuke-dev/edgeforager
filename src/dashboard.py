@@ -298,9 +298,6 @@ def render_dashboard_html() -> str:
         verdict = c.get("verdict", "UNKNOWN")
         badge_cls = "ok" if verdict == "REVIEW" else "rej"
         flags = "".join(f"<div class='flag'>Validator: {esc(f)}</div>" for f in c.get("validator_flags", []))
-        review = c.get("validator_review")
-        review_html = (f"<p><strong>OpenClaw validator</strong> · {esc(review.get('reason'))}</p>"
-                       if review else "")
         if am:
             score_badge = f"<span class='score'>{float(am.get('alpha_score', 0.0)):.1f}/100 · {esc(am.get('conviction_tier', ''))}</span>"
             title_str = esc(am.get("instrument") or c.get("snapshot_id"))
@@ -342,7 +339,6 @@ def render_dashboard_html() -> str:
           <div class="metrics">{metrics_str}</div>
           <p>{esc(c.get('analyst_summary'))}</p>
           <p class="obj"><strong>Strongest objection:</strong> {esc(c.get('strongest_objection'))}</p>
-          {review_html}
           {flags}
         </div>
         """)

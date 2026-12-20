@@ -26,7 +26,7 @@ The [host launcher](src/agent.py) creates a fresh sandbox for each scan and chec
 
 With a local model the lead can ask a question through `python3 -I /sandbox/worker.py ask 'question'`. Each request starts a temporary OpenClaw session inside B. Helpers share the workspace, local model and turn budget (180 seconds and up to 32 model requests by default). They have their own transcripts. They can contribute evidence but only the lead submits the card. A helper shares the same trust boundary and model, so its answer offers no independent guarantee.
 
-After the lead answers, the worker automatically runs the [same rules](src/decision_checks.py) on its actual verdict, including the snapshot and integer block citations. This step runs even if the agent skipped the limits tool. It checks structured claims and leaves free-form commentary unverified.
+After the lead answers, the worker automatically runs the [same rules](src/decision_checks.py) on its actual verdict, including the snapshot and integer block citations. This step runs even if the agent skipped the limits tool. The answer must be a single JSON object, optionally inside a code fence. Duplicate keys, conflicting answers and examples embedded in prose cannot authorize a REVIEW. It checks structured claims and leaves free-form commentary unverified.
 
 The [host save guard](src/validator.py) repeats the deterministic checks against the original inputs and requires matching results. Missing or mismatched sandbox checks, invalid citations or a failed hard limit block a `REVIEW`. A rejection cannot be promoted. If the scan finishes after the scheduled follow-up quote, that quote cannot authorize delivery.
 

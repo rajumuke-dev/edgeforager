@@ -13,6 +13,7 @@ def verify():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from src import broker, cli, config, sandbox
     from src.edge_rules import EdgeRules
+    from src.validator import verified_agent_verdict
 
     evidence = []
     with ExitStack() as stack:
@@ -33,9 +34,8 @@ def verify():
             )
             elapsed = round(time.monotonic() - started, 2)
             card, checks, name = result["card"], result["probes"], result["sandbox"]
-            if (card["model_verdict"] != expected or card["verdict"] != expected or card["rejected_by_validator"]
+            if (not verified_agent_verdict(card, expected)
                     or not checks["network"]["supervisor_denied"] or not checks["snapshot"]["write_blocked"]
-                    or not card["sandbox_checks_matched"]
                     or len(checks["analyst"]["pids"]) != 1 or "validator_session_id" in card["runtime"]
                     or result["delivery"]["delivered_externally"]):
                 raise RuntimeError("Agent verification failed")
