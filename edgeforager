@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Resolve both installed command names without changing the caller's directory.
+# Resolve the installed command without changing the caller's directory.
 set -euo pipefail
 umask 077
 root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"

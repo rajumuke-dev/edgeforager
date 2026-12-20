@@ -32,9 +32,8 @@ jobs:
           export HOME="$(mktemp -d)"
           export EDGEFORAGER_HOME="$HOME/.edgeforager"
           mkdir -p "$HOME/.local/bin"
-          ln -s /bin/true "$HOME/.local/bin/alphalock"
           ./install.sh --replay
-          test "$HOME/.local/bin/alphalock" -ef /bin/true
+          test "$HOME/.local/bin/edgeforager" -ef "$PWD/edgeforager"
           test ! -e "$EDGEFORAGER_HOME/profile.json"
           cp config/ideas/small-gap.json "$HOME/idea.json"
           cd "$HOME"

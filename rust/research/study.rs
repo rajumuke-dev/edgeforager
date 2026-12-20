@@ -256,7 +256,6 @@ fn scan_window() -> Result<u64> {
             "--user",
             "list-timers",
             "edgeforager-scan.timer",
-            "alphalock-scan.timer",
             "--all",
             "--no-pager",
             "-o",
@@ -268,10 +267,8 @@ fn scan_window() -> Result<u64> {
         .context("Invalid timer list")?
         .iter()
         .filter(|x| {
-            matches!(
-                x["unit"].as_str(),
-                Some("edgeforager-scan.timer" | "alphalock-scan.timer")
-            ) && x["next"].as_u64().unwrap_or(0) > 0
+            matches!(x["unit"].as_str(), Some("edgeforager-scan.timer"))
+                && x["next"].as_u64().unwrap_or(0) > 0
         });
     let timer = scheduled.next().context("Waiting for live schedule")?;
     ensure!(scheduled.next().is_none(), "Ambiguous schedule");

@@ -25,26 +25,15 @@ fn root() -> PathBuf {
 }
 fn home() -> PathBuf {
     let base = PathBuf::from(env::var_os("HOME").expect("HOME required"));
-    for key in ["EDGEFORAGER_HOME", "ALPHALOCK_HOME"] {
-        if let Ok(value) = env::var(key)
-            && !value.is_empty()
-        {
-            return if let Some(rest) = value.strip_prefix("~/") {
-                base.join(rest)
-            } else {
-                value.into()
-            };
-        }
-    }
-    let current = base.join(".edgeforager");
-    let old = base.join(".alphalock");
-    if (!current.join("profile.json").exists() && old.join("profile.json").is_file())
-        || (!current.exists() && old.is_dir())
+    if let Ok(value) = env::var("EDGEFORAGER_HOME")
+        && !value.is_empty()
     {
-        old
-    } else {
-        current
+        if let Some(rest) = value.strip_prefix("~/") {
+            return base.join(rest);
+        }
+        return value.into();
     }
+    base.join(".edgeforager")
 }
 fn state() -> PathBuf {
     home().join("state")

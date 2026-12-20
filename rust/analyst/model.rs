@@ -313,7 +313,6 @@ impl Model {
                     .context("Missing llama-server path")?,
             );
             let executable = env::var("EDGEFORAGER_LLAMA_SERVER")
-                .or_else(|_| env::var("ALPHALOCK_LLAMA_SERVER"))
                 .map(|s| expand(&s))
                 .unwrap_or_else(|_| {
                     if configured.is_file() {

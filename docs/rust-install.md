@@ -14,7 +14,7 @@ From the checkout, check prerequisites and run an offline study.
 
 The check does not install anything. The first launch builds the release binary under `target/release` and needs network access for any crates missing from the Cargo cache. Later launches reuse the binary until sources change. A built checkout can replay offline without a model. Use repeated `--idea` arguments with `--engine parallel` for native parallel replay.
 
-Run `./install.sh --replay` to build and add the two command aliases under `~/.local/bin` without creating a profile. Existing commands and symlinks are preserved. If an alias already points to an older checkout, use `./edgeforager` here. You can also invoke `target/release/edgeforager` directly. Keep the checkout with its configuration and policies available at runtime.
+Run `./install.sh --replay` to build and install `~/.local/bin/edgeforager` without creating a profile. Existing commands and symlinks are preserved. If the command already points to an older checkout, use `./edgeforager` here. You can also invoke `target/release/edgeforager` directly. Keep the checkout with its configuration and policies available at runtime.
 
 ## Live installation
 
@@ -24,7 +24,7 @@ For Bedrock, use `./install.sh --bedrock` with AWS CLI v2 supporting `aws config
 
 ## Keep an existing installation separate
 
-Set `EDGEFORAGER_HOME` to a new absolute directory before setup to evaluate this checkout with independent settings. Otherwise the CLI reuses the existing EdgeForager or legacy AlphaLock data directory. The installer leaves existing profiles in place. Review the saved public request plan with `./edgeforager collect --dry-run` before starting live work.
+Set `EDGEFORAGER_HOME` to a new absolute directory before setup to evaluate this checkout with independent settings. The default directory is `~/.edgeforager/`. The installer leaves existing profiles in place. Review the saved public request plan with `./edgeforager collect --dry-run` before starting live work.
 
 The optional user units under `deploy/systemd` invoke `~/.local/bin/edgeforager`. Confirm which checkout that link selects before installing any units. The scan timer starts a fresh one-cycle watch every five minutes using the saved markets. Use a persistent `./edgeforager watch` process instead if you need different market and news intervals. The swarm timer checks for spare resources and fresh successful crypto scans. Installation does not activate either service.
 

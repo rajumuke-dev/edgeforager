@@ -52,24 +52,19 @@ fi
 
 cargo build --release --locked --target-dir "$root/target" --bin edgeforager
 mkdir -p "$HOME/.local/bin"
-for name in edgeforager alphalock; do
-  dest="$HOME/.local/bin/$name"
-  if [[ -L "$dest" || -e "$dest" ]]; then
-    if [[ ! "$dest" -ef "$root/edgeforager" ]]; then
-      echo "Keeping existing $dest. Use $root/edgeforager to run this checkout."
-    fi
-  else
-    ln -sT "$root/edgeforager" "$dest"
+dest="$HOME/.local/bin/edgeforager"
+if [[ -L "$dest" || -e "$dest" ]]; then
+  if [[ ! "$dest" -ef "$root/edgeforager" ]]; then
+    echo "Keeping existing $dest. Use $root/edgeforager to run this checkout."
   fi
-done
+else
+  ln -sT "$root/edgeforager" "$dest"
+fi
 if (( ! replay )); then
   ./edgeforager models list
-  data="${EDGEFORAGER_HOME:-${ALPHALOCK_HOME:-}}"
+  data="${EDGEFORAGER_HOME:-}"
   if [[ -z "$data" ]]; then
     data="$HOME/.edgeforager"
-    if [[ ! -e "$data/profile.json" && -f "$HOME/.alphalock/profile.json" ]]; then
-      data="$HOME/.alphalock"
-    fi
   elif [[ "$data" == '~/'* ]]; then
     data="$HOME/${data:2}"
   fi

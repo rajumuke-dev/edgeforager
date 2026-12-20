@@ -19,13 +19,7 @@ fn directory(profile: &str) -> PathBuf {
     };
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(format!(".openclaw{suffix}"))
 }
-pub(super) fn alert_profile() -> &'static str {
-    if directory("alphalock-alerts").is_dir() && !directory("edgeforager-alerts").exists() {
-        "alphalock-alerts"
-    } else {
-        "edgeforager-alerts"
-    }
-}
+pub(super) const ALERT_PROFILE: &str = "edgeforager-alerts";
 fn cmd(profile: &str) -> Result<Command> {
     ensure!(valid_profile(profile), "Invalid alert profile");
     let mut c = Command::new("openclaw");
@@ -111,12 +105,11 @@ impl Account {
             .any(|a| a.id == self.id && a.channel == self.channel && a.ready)
     }
     fn start(&self) -> Result<bool> {
-        if !matches!(
-            self.profile.as_str(),
-            "edgeforager-alerts" | "alphalock-alerts"
-        ) || !yes(
-            "Install or start the dedicated local alerts gateway on port 19872 and disable incoming messages for this account?",
-        )? {
+        if self.profile != ALERT_PROFILE
+            || !yes(
+                "Install or start the dedicated local alerts gateway on port 19872 and disable incoming messages for this account?",
+            )?
+        {
             return Ok(false);
         }
         let mut settings = json!({"dmPolicy":"disabled","groupPolicy":"disabled"});
@@ -408,7 +401,7 @@ pub fn configure_alerts(existing: &Value) -> Result<Value> {
             let profile = if yes("Use main OpenClaw profile?")? {
                 ""
             } else {
-                alert_profile()
+                ALERT_PROFILE
             };
             if !cmd(profile)?
                 .args(["channels", "add", "--channel", ch])

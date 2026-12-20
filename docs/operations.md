@@ -6,7 +6,7 @@ Run commands from the checkout. The first launch builds the locked release binar
 
 ## Existing installations
 
-Fresh installations use `~/.edgeforager/`. If only `~/.alphalock/` has a profile, EdgeForager reuses it in place. `EDGEFORAGER_HOME` and `EDGEFORAGER_LLAMA_SERVER` take precedence over their `ALPHALOCK_` equivalents. Set a new absolute data directory before setup to test separately.
+EdgeForager stores data in `~/.edgeforager/`. To migrate an existing installation, stop its timers and move the data directory here before starting EdgeForager. Use `EDGEFORAGER_HOME` to select another location and `EDGEFORAGER_LLAMA_SERVER` to override the inference executable.
 
 Until you save `collection.json`, an older profile's interests and venues select matching markets. Check `./edgeforager collect --dry-run` before going live. The installer preserves existing command links. Use `./edgeforager` to target this checkout.
 

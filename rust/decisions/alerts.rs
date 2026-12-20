@@ -14,10 +14,7 @@ pub(super) fn valid_profile(s: &str) -> bool {
     let id = s.to_ascii_lowercase();
     s.is_empty()
         || (valid_account(s)
-            && !matches!(
-                id.as_str(),
-                "edgeforager-analyst" | "alphalock-analyst" | "edgeforager-bedrock"
-            )
+            && !matches!(id.as_str(), "edgeforager-analyst" | "edgeforager-bedrock")
             && !id.starts_with("edgeforager-research-")
             && !id.starts_with("edgeforager-audit-"))
 }
@@ -49,7 +46,7 @@ pub fn notifications(config: &Value) -> Result<Value> {
     let ch = strval(&n["channel"]);
     if n["openclaw_profile"].is_null() {
         n["openclaw_profile"] = json!(if ch == "whatsapp" {
-            channels::alert_profile()
+            channels::ALERT_PROFILE
         } else {
             ""
         });

@@ -1,8 +1,7 @@
 [Unit]
 Description=EdgeForager local research and validated alerts
 After=openshell-gateway.service openclaw-gateway.service
-ConditionPathExists=|%h/.edgeforager/profile.json
-ConditionPathExists=|%h/.alphalock/profile.json
+ConditionPathExists=%h/.edgeforager/profile.json
 
 [Service]
 Type=oneshot
