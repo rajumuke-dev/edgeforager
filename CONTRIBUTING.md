@@ -28,25 +28,7 @@ Changes to model routing, sandbox policies or public requests also need [integra
 
 ## Use a local model server
 
-For an existing OpenAI-compatible server, create `models.local.json` in your [active profile directory](docs/operations.md#existing-installations). Use a new model ID. This example assumes the local server exposes a tool-capable model under the alias `qwen3:32b`. Set the alias and limits to match your server. The broker appends `/v1/chat/completions` to the loopback URL.
-
-```json
-{
-  "my-ollama-model": {
-    "role": "chat",
-    "backend": "external-openai",
-    "base_url": "http://127.0.0.1:11434",
-    "api_key": "ollama",
-    "display_name": "My local model",
-    "alias": "qwen3:32b",
-    "context_window": 32768,
-    "max_tokens": 2048,
-    "reasoning": true
-  }
-}
-```
-
-The example uses a placeholder token. For authentication, replace `api_key` with `api_key_file` pointing to a file owned by your user with mode 0600. Start the endpoint separately and select it with `./edgeforager models use my-ollama-model` after setup. Use a server you trust with private inputs. Keep credentials out of the repository.
+Use the [private endpoint guide](docs/private-model.md) to add a tool-capable OpenAI-compatible server to the user’s `models.local.json`. An endpoint requires no dummy weight file. Keep aliases, credentials and local paths outside the checkout. Select the model with `./edgeforager models use MODEL_ID`. A listing of `ENDPOINT` indicates configuration only.
 
 ## Add a public feed
 

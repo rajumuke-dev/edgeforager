@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
+from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker, local_open
 from .cli import run_single_cycle
 from .config import AUDIT_DIR, PortfolioProfile, UserProfile, ensure_dirs
 from .memory_engine import settle_dex_follow_block, build_recall_bundle
@@ -39,7 +39,7 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
         )
         p_large = UserProfile(
             active_chat_model="inkling-2-mini",
-            portfolio=PortfolioProfile(order_size_weth=0.70, max_position_usd=5000.0, min_net_edge_usd=0.01),
+            portfolio=PortfolioProfile(order_size_weth=0.70, max_position_usd=2500.0, min_net_edge_usd=0.01),
         )
         def paired(profile: UserProfile, strategy: str) -> dict[str, Any]:
             return run_single_cycle(
@@ -163,7 +163,7 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
         )
         code = 0
         try:
-            urllib.request.urlopen(req, timeout=5)
+            local_open(req, timeout=5)
         except urllib.error.HTTPError as exc:
             code = exc.code
         if code != 503:

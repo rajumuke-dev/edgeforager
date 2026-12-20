@@ -80,7 +80,7 @@ def valid_profile(profile: Any) -> bool:
     return profile == "" or (
         valid_account(profile)
         and profile.lower() not in {"edgeforager-analyst", "alphalock-analyst", BEDROCK_PROFILE}
-        and not profile.lower().startswith("edgeforager-research-")
+        and not profile.lower().startswith(("edgeforager-research-", "edgeforager-audit-"))
     )
 
 

@@ -1,18 +1,17 @@
 ---
 name: edgeforager-research
-description: Private, local-only multi-asset quantitative market research analyst running inside NVIDIA OpenShell with zero public internet egress, user-defined edge rules, private OMS/orderbook/trade-history integration, and closed-loop learning from settled outcomes.
+description: Review staged market research with the EdgeForager local analyst profile and its OpenShell tools.
 ---
 
 # EdgeForager Private Research Skill
 
-This skill runs strictly inside **OpenShell B** (`policies/analyst.yaml`), an isolated microVM with:
-- **Zero public internet egress** and **zero DNS** to external hosts
-- **Read-only** staged inputs under `/sandbox/inputs/`
-- **Fail-closed local-only inference** via the host broker (`127.0.0.1:18890`, zero cloud fallback)
+Use only with the dedicated EdgeForager analyst profile. OpenClaw and inference run on the trusted host. The [analyst policy](../policies/analyst.yaml) restricts tool execution in OpenShell B to two local broker routes for network access. The host stages input files under `/sandbox/inputs/` with read-only permissions. This instruction file cannot enforce those settings.
 
 ## Allowed Local Research Operations
 
-Execute ONLY `/sandbox/workspace/tools.py` via `sandbox_exec`:
+Use sandboxed `exec` to run `python3 /sandbox/workspace/tools.py OPERATION`. Choose from the following operations.
+
+- `portfolio_fit` — Check the staged size and funding against portfolio limits.
 - `edge_score` — Universal deterministic `alpha_score` (`0–100`), `expected_edge_bps`, `edge_to_cost_ratio`, and `conviction_tier`
 - `read_edge_rules` — The trader's private custom edge philosophy, style, weights, and thesis
 - `read_oms` — Strictly local OMS positions, open orders, restricted symbols, trade history, and orderbook spreads
