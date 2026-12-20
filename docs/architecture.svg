@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1000" width="1480" height="1000" role="img" aria-labelledby="title desc">
   <title id="title">Alpha Lock | From a public quote to a private decision</title>
-  <desc id="desc">Approved feeds enter OpenShell A. The host adds the portfolio and scores the opportunity. OpenClaw and the models run locally. Analyst tools in OpenShell B cannot reach the public web. The host validates and saves a card, then optionally sends a limited explanation using OpenClaw. The live crypto scan does not yet grade later quotes.</desc>
+  <desc id="desc">OpenShell A collects the same public quotes for both sizes. The host picks a route for the private size. OpenClaw and the models run locally. Analyst tools in OpenShell B cannot reach the public web. Base scans repeat the public request after 60 seconds regardless of the decision. Before an optional alert, the host checks a fresh post-decision quote for the original route and size against costs, rules and score. Rejections required by policy create no lessons.</desc>
   <defs>
     <style>
       text {font-family: "Liberation Sans", Arial, sans-serif; fill: #132f3f}
@@ -72,7 +72,7 @@
   <text x="999" y="258" class="num">2</text>
   <text x="1030" y="258" class="cap blue">TRUSTED HOST</text>
   <text x="988" y="303" class="heading">Apply private rules</text>
-  <text x="988" y="337" class="body">Compute costs, portfolio fit and score.</text>
+  <text x="988" y="337" class="body">Pick the best route for the exact size.</text>
   <text x="988" y="364" class="body">Add eligible lessons from earlier runs.</text>
   <rect x="964" y="429" width="446" height="190" rx="16" class="outline"/>
   <circle cx="999" cy="463" r="17" fill="#275a99"/>
@@ -100,9 +100,9 @@
   <circle cx="463" cy="694" r="17" fill="#275a99"/>
   <text x="463" y="700" class="num">5</text>
   <text x="494" y="700" class="cap blue">HOST  /  OPTIONAL ALERT</text>
-  <text x="452" y="745" class="heading">Send a limited summary</text>
-  <text x="452" y="779" class="body">Check freshness, score and duplicates.</text>
-  <text x="452" y="806" class="body">Use public facts only in the explanation.</text>
+  <text x="452" y="745" class="heading">Recheck before sending</text>
+  <text x="452" y="779" class="body">Reprice the original route and size.</text>
+  <text x="452" y="806" class="body">Send public facts only if checks pass.</text>
   <!-- Flows and the specific blocked path -->
   <g class="line" marker-end="url(#arrow)">
     <path d="M333 303H419"/><path d="M868 303H955"/><path d="M1187 389V421"/>
@@ -120,6 +120,6 @@
   <rect x="40" y="889" width="1400" height="81" rx="15" fill="#132f3f"/>
   <text x="66" y="936" class="cap" style="fill:#8ce3cd">OUTCOME MEMORY</text>
   <path d="M292 907V952" stroke="#67838f"/>
-  <text x="320" y="922" class="body" style="fill:#fff">Live grading uses later stock and futures quotes. Base quotes are graded only in historical replays.</text>
-  <text x="320" y="950" class="small" style="fill:#c5d8e0">Only outcomes known before a decision can inform it. Replay lessons stay separate from live research.</text>
+  <text x="320" y="922" class="body" style="fill:#fff">Base scans repeat the public request after 60 seconds. Grading needs a fresh quote after the decision.</text>
+  <text x="320" y="950" class="small" style="fill:#c5d8e0">Rejections required by trading rules create no lessons. Replay history stays separate from live results.</text>
 </svg>

@@ -6,23 +6,119 @@ from __future__ import annotations
 
 import html
 import json
+import time
+from collections import Counter, deque
+from collections.abc import Iterator
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from .config import AUDIT_DIR, CARDS_DIR, PROFILE_PATH, list_models, load_profile
 from .edge_rules import load_edge_rules
-from .memory_engine import compute_track_record, load_lessons
+from .memory_engine import compute_track_record, load_lessons, utc_seconds
 from .oms_bridge import load_oms_context
 
 DEFAULT_DASHBOARD_PORT = 18895
 
 
+def _audit_rows(path: Path) -> Iterator[dict[str, Any]]:
+    """An audit writer can still be appending the last record during a refresh."""
+    try:
+        with path.open("rb") as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(row, dict):
+                    yield row
+    except FileNotFoundError:
+        return
+
+
 def _load_recent_jsonl(path: Path, limit: int = 12) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    lines = [l for l in path.read_text().splitlines() if l.strip()]
-    return [json.loads(l) for l in lines[-limit:]][::-1]
+    return list(reversed(deque(_audit_rows(path), maxlen=limit)))
+
+
+_DEX_BLOCKS = {
+    "costs": "The price gap did not cover costs",
+    "funding": "Funding check failed",
+    "portfolio": "Outside portfolio limits",
+    "edge-rules": "Below your minimum trading requirements",
+    "score": "Score too low",
+    "model": "The model did not flag it for review",
+    "validator": "Review failed validation",
+    "missing-recheck": "No fresh quote to confirm the price",
+    "recheck-costs": "The price gap disappeared after costs on recheck",
+    "recheck-limits": "Fresh quote failed the limits check",
+    "delivery": "Alert delivery unconfirmed",
+}
+_DEX_DELIVERY = {
+    "disabled": "External alerts turned off",
+    "duplicate": "Duplicate alert suppressed",
+    "cooldown": "Too soon after a previous alert",
+    "stale-quote": "Quote expired before sending",
+    "invalid-config": "Check alert settings",
+    "failed": "Alert delivery failed",
+    "pending": "Alert delivery pending",
+}
+
+
+def _render_dex_alerts(path: Path, *, now: float | None = None) -> str:
+    """Show only aggregate statistics and fixed labels, never raw card or delivery data."""
+    now = time.time() if now is None else now
+    metrics = {
+        "scans": "Scans", "net_positive": "Positive after costs", "score_pass": "Passed score",
+        "validated_review": "Validated reviews", "confirmed": "Confirmed on recheck", "sent": "Alerts sent",
+    }
+    counts: Counter[str] = Counter()
+    reasons: Counter[str] = Counter()
+    latest = None
+    for row in _audit_rows(path):
+        stamp = utc_seconds(row.get("created_utc"))
+        stage = row.get("stage")
+        if stamp is None or stamp > now or not isinstance(stage, str) or not stage:
+            continue
+        if latest is None or stamp > latest:
+            latest = stamp
+        if stamp < now - 86400:
+            continue
+        counts["scans"] += 1
+        counts.update(key for key in metrics if key != "scans" and row.get(key) is True)
+        if row.get("net_positive") is True and row.get("rechecked") is True:
+            counts["positive_rechecked"] += 1
+            counts["positive_again"] += row.get("recheck_positive") is True
+        if row.get("recheck_error"):
+            counts["recheck_errors"] += 1
+        if stage != "sent":
+            reason = _DEX_BLOCKS.get(stage, "Other reason")
+            if stage == "delivery":
+                reason = _DEX_DELIVERY.get(str(row.get("delivery")), reason)
+            reasons[reason] += 1
+
+    last = ""
+    if latest is not None:
+        when = datetime.fromtimestamp(latest, timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+        last = f'<span class="muted">Last recorded scan · {html.escape(when)}</span>'
+    body = '<div class="muted">No scans recorded in the last 24 hours.</div>'
+    if counts["scans"]:
+        cells = "".join(
+            f"<div><dt>{html.escape(label)}</dt><dd>{counts[key]:,}</dd></div>"
+            for key, label in metrics.items()
+        )
+        body = f'<dl class="dex-counts">{cells}</dl>'
+        if counts["net_positive"]:
+            body += (f'<div class="metrics">Positive first quotes with a follow-up · '
+                     f'{counts["positive_rechecked"]:,} of {counts["net_positive"]:,} · '
+                     f'Positive again · {counts["positive_again"]:,}</div>')
+        if counts["recheck_errors"]:
+            body += f'<div class="metrics">Follow-up requests that failed · {counts["recheck_errors"]:,}</div>'
+        if reasons:
+            items = " · ".join(f"{html.escape(reason)} ({n:,})" for reason, n in reasons.most_common(3))
+            body += f'<div class="metrics"><strong>Why scans didn’t trigger alerts</strong> · {items}</div>'
+    return (f'<section class="panel dex"><div class="card-head"><h2>Base WETH/USDC alerts · Last 24 hours</h2>'
+            f'{last}</div>{body}</section>')
 
 
 def _load_cards(limit: int = 20) -> list[dict[str, Any]]:
@@ -146,6 +242,11 @@ def render_dashboard_html() -> str:
   .banner {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 16px 20px; margin-bottom: 20px; }}
   .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }}
   .panel {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 16px; }}
+  .dex {{ margin-bottom: 20px; }}
+  .dex h2, .dex .metrics {{ margin: 0; }}
+  .dex-counts {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 10px 0; }}
+  .dex-counts dt {{ font-size: 13px; color: #9fb3c8; }}
+  .dex-counts dd {{ margin: 0; color: #79c0ff; font-size: 21px; font-weight: 600; }}
   .card {{ background: #111923; border: 1px solid #243244; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }}
   .card-head {{ display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }}
   .rank {{ font-weight: 700; color: #58a6ff; font-family: ui-monospace, monospace; font-size: 13px; }}
@@ -169,6 +270,7 @@ def render_dashboard_html() -> str:
     <h1>AlphaLock · Private Research Dashboard</h1>
     <div class="muted">100% Local on DGX Spark · Strict CSP (zero external scripts/fonts/telemetry) · Active chat model: <code>{esc(profile.get('active_chat_model', 'unset'))}</code> · Decision specialist: <code>{esc(profile.get('active_decision_model', 'unset'))}</code></div>
   </div>
+  {_render_dex_alerts(AUDIT_DIR / "dex_alerts.jsonl")}
   <div class="grid">
     <div class="panel">
       <h2>Local Model Catalog</h2>

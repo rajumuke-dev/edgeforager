@@ -81,7 +81,7 @@ class RequestCapture:
         if event == "http.client.send":
             self.writes.append(bytes(args[1]))
 
-    def report(self, capture_id: str, pinned_block: int | None) -> dict:
+    def report(self, capture_id: str, pinned_block: int | None, *, quotes_only: bool = False) -> dict:
         data = b"".join(self.writes)
         report = {
             "source": "http.client.send",
@@ -90,7 +90,7 @@ class RequestCapture:
             "request_count": sum(buf.startswith((b"POST ", b"GET ", b"CONNECT ")) for buf in self.writes),
             "request_sha256": hashlib.sha256(data).hexdigest() if data else "",
         }
-        if pinned_block is not None:
+        if pinned_block is not None or quotes_only:
             # Exactly one successful RPC is expected. Reject redirects, proxy
             # tunnels, missing headers/body, extra sends and a wrong block.
             headers, _, body = data.partition(b"\r\n\r\n")
@@ -98,7 +98,7 @@ class RequestCapture:
             if (report["request_count"] != 1 or lines[0] != b"POST / HTTP/1.1"
                     or b"host: mainnet.base.org" not in [line.lower() for line in lines]
                     or body != base_rpc_body(pinned_block)):
-                raise RuntimeError("Did not capture exactly one complete pinned Base HTTP request")
+                raise RuntimeError("Did not capture exactly one complete Base HTTP request")
             report.update(endpoint=RPC_URL, body_sha256=hashlib.sha256(body).hexdigest())
         return report
 
@@ -306,10 +306,13 @@ def main() -> None:
     parser.add_argument("out_path", nargs="?", default="/sandbox/workspace/public_snapshot.json")
     parser.add_argument("--asset-class", default="crypto", choices=["stocks", "commodities", "prediction-markets", "crypto", "all"])
     parser.add_argument("--pinned-block", type=int)
+    parser.add_argument("--quotes-only", action="store_true")
     parser.add_argument("--capture-id", required=True)
     args = parser.parse_args()
 
     ac = args.asset_class
+    if args.quotes_only and (ac != "crypto" or args.pinned_block is not None):
+        parser.error("Quote-only checks require live Base collection")
     if args.pinned_block is not None and (ac != "crypto" or args.pinned_block <= 0):
         parser.error("A pinned Base block requires crypto and a positive block number")
     capture = RequestCapture()
@@ -335,19 +338,19 @@ def main() -> None:
         errors.extend(errs)
     if ac in ("crypto", "all"):
         quotes = fetch_base_dex_quotes(args.pinned_block)
-        if args.pinned_block is None:
+        if args.pinned_block is None and not args.quotes_only:
             status = fetch_status_feed()
         else:
-            status = {"available": False, "source": "none", "text": "No contemporaneous status feed in this historical check."}
+            status = {"available": False, "source": "none", "text": "Status feed omitted for this quote check."}
 
     # Never mix today's news with a historical block.
-    if args.pinned_block is None:
+    if args.pinned_block is None and not args.quotes_only:
         hn_posts, hn_errs = fetch_hn_discussions(ac)
         social_posts.extend(hn_posts)
         errors.extend(hn_errs)
 
     payload = {
-        "request_capture": capture.report(args.capture_id, args.pinned_block),
+        "request_capture": capture.report(args.capture_id, args.pinned_block, quotes_only=args.quotes_only),
         "asset_class": ac,
         "collected_ts": int(time.time()),
         "quotes": quotes,

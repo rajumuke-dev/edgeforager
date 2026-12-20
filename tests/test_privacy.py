@@ -17,7 +17,7 @@ from src.calculator import evaluate_snapshot
 BLOCK = 66205625
 
 
-def collect_mock_http(capture_id, extra_header=None):
+def collect_mock_http(capture_id, extra_header=None, block=BLOCK):
     """Run the real Python HTTP serializer with a fake socket and response."""
     capture = worker.RequestCapture()
     sock = Mock()
@@ -30,8 +30,8 @@ def collect_mock_http(capture_id, extra_header=None):
             patch.object(http.client.HTTPSConnection, "connect", lambda conn: setattr(conn, "sock", sock)), \
             patch.object(http.client.HTTPSConnection, "getresponse", return_value=response), \
             patch("sys.audit", side_effect=lambda event, *args: capture(event, args)):
-        worker._rpc(worker.base_rpc_body(BLOCK))
-    report = capture.report(capture_id, BLOCK)
+        worker._rpc(worker.base_rpc_body(block))
+    report = capture.report(capture_id, block, quotes_only=block is None)
     writes = b"".join(call.args[0] for call in sock.sendall.call_args_list)
     return report, writes
 
@@ -104,6 +104,19 @@ class TestPairedRequests(unittest.TestCase):
             bad["request_capture"][key] = value
             with self.assertRaises(ValueError):
                 collector.verify_paired_requests(first, bad, BLOCK)
+
+    def test_quote_only_recheck_has_one_public_request_for_both_sizes(self):
+        report, sent = collect_mock_http("d" * 32, block=None)
+        collector._validate_base_capture(report, None)
+        self.assertEqual(report["request_count"], 1)
+        body = json.loads(sent.partition(b"\r\n\r\n")[2])
+        self.assertEqual(body["params"][1], "latest")
+        for size in worker.AMOUNTS:
+            self.assertIn(worker._w(size), body["params"][0]["data"])
+        with self.assertRaises(ValueError):
+            collector._validate_base_capture(report, BLOCK)
+        with self.assertRaises(ValueError):
+            collector.collect_live_in_openshell_a(pinned_block=BLOCK, quotes_only=True)
 
     def test_missing_wrong_or_extra_http_requests_cannot_pass(self):
         _, sent = collect_mock_http("a" * 32)

@@ -29,6 +29,10 @@ LIVE_SOURCE = "live-openshell-a"
 BLOCK_SOURCES = {"archive", "pinned-openshell-a"}
 
 
+class DuplicateSettlement(ValueError):
+    """Another watch process or earlier cycle already graded this decision."""
+
+
 def is_production_strategy(name: str | None) -> bool:
     return isinstance(name, str) and bool(name) and not re.match(
         r"^(?:demo|test|verify|m[12])(?:[-_.]|$)", name, re.I,
@@ -125,6 +129,7 @@ def sync_openclaw_memory_md(recall: dict[str, Any] | None = None) -> Path:
         "",
         "This file is maintained ONLY by the trusted host validator from settled, verified market outcomes.",
         "Raw untrusted external text is never written here.",
+        "Base outcomes measure later paper quotes. They do not establish fills, profit or delivery.",
         "",
         "## Settled Track Record",
         f"- Total settled decisions: {track['total_settled']}",
@@ -188,8 +193,17 @@ def settle_card_outcome(
         if source != LIVE_SOURCE or not is_production_strategy(strategy):
             raise ValueError("A live outcome needs a production strategy and live quotes")
         verification = "live-quote"
+        if quote_evidence.get("kind") == "base-dex":
+            available_block = quote_evidence["later_block"]
+            if type(available_block) is not int or available_block <= card["block"]:
+                raise ValueError("A Base outcome must strictly follow the original block")
     realized = round(realized_edge_bps, 2)
     outcome = classify_outcome(verdict, realized)
+    if quote_evidence and quote_evidence.get("kind") == "base-dex":
+        # Keep the measurement even for forced rejections. A later price cannot
+        # retroactively make an unfunded or ineligible decision an analyst error.
+        if quote_evidence.get("entry_eligible") is not True:
+            outcome = "INELIGIBLE"
     error = round(realized - expected, 2)
     settlement = {
         "settled_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -226,9 +240,9 @@ def settle_card_outcome(
         fcntl.flock(lock, fcntl.LOCK_EX)
         for row in load_settlements():
             if row.get("card_id") == card["card_id"]:
-                raise ValueError(f"Card already settled: {card['card_id']}")
+                raise DuplicateSettlement(f"Card already settled: {card['card_id']}")
             if quote_evidence and (row.get("quote_evidence") or {}).get("entry_key") == quote_evidence["entry_key"]:
-                raise ValueError("Quote already settled for this strategy and direction.")
+                raise DuplicateSettlement("Quote already settled for this strategy and direction.")
         with SETTLEMENTS_PATH.open("a") as stream:
             stream.write(json.dumps(settlement, allow_nan=False) + "\n")
         if lesson:
@@ -237,7 +251,7 @@ def settle_card_outcome(
 
     view = build_recall_bundle(
         source_mode=source, strategy_id=strategy,
-        cutoff_block=available_block + 1 if available_block is not None else None,
+        cutoff_block=available_block + 1 if verification == "archive-route" else None,
     )
     path = sync_openclaw_memory_md(view)
     return {"settlement": settlement, "lesson": lesson, "memory_md": str(path)}
@@ -307,6 +321,15 @@ def _visible_memory(
                 continue
             if cutoff_time is not None and settled_time >= cutoff_time:
                 continue
+            # A newly imported duplicate or reorg can have a later wall clock yet
+            # refer to the same or an earlier Base block. Require both cutoffs.
+            if (row.get("quote_evidence") or {}).get("kind") == "base-dex":
+                if row["quote_evidence"].get("entry_eligible") is not True:
+                    continue
+                available = row.get("available_block")
+                if (type(available) is not int or available <= row["block"]
+                        or (cutoff_block is not None and available >= cutoff_block)):
+                    continue
         else:
             continue
         eligible[row["card_id"]] = row

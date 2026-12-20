@@ -12,7 +12,13 @@ Computed 100% deterministically in Python outside the LLM so numbers can never b
 """
 from __future__ import annotations
 
+import json
+import math
+from functools import lru_cache
 from typing import Any
+
+from .calculator import size_key_weth
+from .config import CONFIG_DIR
 
 from .edge_rules import EdgeRules, load_edge_rules
 
@@ -55,6 +61,29 @@ def compute_catalyst_score(social_feed: dict[str, Any] | None) -> dict[str, Any]
     }
 
 
+@lru_cache(maxsize=1)
+def _dex_calibration() -> dict[str, Any]:
+    data = json.loads((CONFIG_DIR / "dex-calibration.json").read_text())
+    if data["schema_version"] != 1 or not 0 < data["train_start_ts"] < data["train_end_ts"]:
+        raise ValueError("Invalid DEX calibration")
+    return data
+
+
+def dex_scale(timestamp: int, size: str, min_edge_bps: float) -> tuple[float, str]:
+    """Scale spread magnitude only. A rare quote is not a probability of execution."""
+    data = _dex_calibration()
+    if timestamp <= data["train_end_ts"]:
+        return 50.0, "pre-calibration"
+    row = data["sizes"][size]
+    # Avoid rescaling an entire market from just one positive observation.
+    if row["positive_net"] < 10:
+        return 50.0, "sparse-history"
+    reference = row["reference_bps"]
+    if not 0 < reference < math.inf:
+        raise ValueError("Invalid historical DEX edge reference")
+    return max(1.0, min_edge_bps, reference), "base-quantile-v1"
+
+
 def _composite_score(
     expected_edge_bps: float,
     edge_to_cost: float,
@@ -63,6 +92,7 @@ def _composite_score(
     fits_portfolio: bool,
     hostile_count: int,
     rules: EdgeRules | None = None,
+    edge_scale_bps: float = 50.0,
 ) -> tuple[float, str]:
     """Compute a consistent 0..100 alpha_score using the user's custom EdgeRules weights & gates."""
     r = rules or EdgeRules()
@@ -73,7 +103,7 @@ def _composite_score(
     wcat = (r.weight_catalyst / total_w) * 100.0
     wf = (r.weight_portfolio_fit / total_w) * 100.0
 
-    edge_pts = max(0.0, min(we, (expected_edge_bps / 50.0) * we)) if expected_edge_bps > 0 else 0.0
+    edge_pts = max(0.0, min(we, (expected_edge_bps / edge_scale_bps) * we)) if expected_edge_bps > 0 else 0.0
     cost_pts = max(0.0, min(wc, (edge_to_cost - 1.0) * (wc / 2.0))) if edge_to_cost > 1.0 else 0.0
     liq_pts = max(0.0, min(wl, liquidity_score * wl))
     cat_pts = max(0.0, min(wcat, (wcat * 0.5) + catalyst_score * (wcat * 0.5)))
@@ -106,7 +136,10 @@ def quantify_base_dex_alpha(
     """Quantify a Base DEX cross-venue route onto the universal AlphaMetrics schema."""
     r = rules or load_edge_rules()
     calc = bundle["deterministic_calc"]
-    size_key = "0.70" if abs(float(portfolio_fit["matched_size_weth"]) - 0.70) < 0.1 else "0.07"
+    size_key = size_key_weth(portfolio_fit["matched_size_weth"])
+    if size_key != size_key_weth(portfolio["order_size_weth"]):
+        raise ValueError("Scoring size differs from portfolio size")
+    scale, basis = dex_scale(calc["timestamp"], size_key, r.min_edge_bps)
     leg = calc["sizes"][size_key]
     notional = max(float(leg["buy_usdc"]), 1e-6)
     gross_usd = float(leg["sell_usdc"]) - float(leg["buy_usdc"])
@@ -115,13 +148,15 @@ def quantify_base_dex_alpha(
 
     gross_bps = round((gross_usd / notional) * 10_000.0, 2)
     cost_bps = round((cost_usd / notional) * 10_000.0, 2)
-    net_bps = round((net_usd / notional) * 10_000.0, 2)
-    ratio = round(gross_bps / cost_bps, 2) if cost_bps > 0 else 0.0
+    # Compare unrounded values. Display rounding must never lift a quote past a limit.
+    net_bps = net_usd / notional * 10_000.0
+    ratio = gross_usd / cost_usd if cost_usd > 0 else 0.0
 
     cat = compute_catalyst_score(bundle.get("social_feed"))
     liq_score = 0.85 if size_key == "0.07" else 0.65
     alpha_score, tier = _composite_score(
         expected_edge_bps=net_bps,
+        edge_scale_bps=scale,
         edge_to_cost=ratio,
         liquidity_score=liq_score,
         catalyst_score=cat["catalyst_score"],
@@ -138,8 +173,10 @@ def quantify_base_dex_alpha(
         "direction": "CROSS_VENUE_ARB",
         "gross_edge_bps": gross_bps,
         "modeled_cost_bps": cost_bps,
-        "expected_edge_bps": net_bps,
-        "edge_to_cost_ratio": ratio,
+        "expected_edge_bps": round(net_bps, 2),
+        "edge_to_cost_ratio": round(ratio, 2),
+        "score_basis": basis,
+        "edge_scale_bps": scale,
         "suggested_notional_usd": round(notional, 2),
         "expected_pnl_usd": round(net_usd, 4),
         "catalyst_score": cat["catalyst_score"],

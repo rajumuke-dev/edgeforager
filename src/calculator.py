@@ -4,12 +4,28 @@ Uses Decimal and integer token units so the LLM never invents prices or net edge
 """
 from __future__ import annotations
 
+import math
 from decimal import Decimal as D
 from statistics import median
 from typing import Any
 
 POOLS = ("U1", "U5", "P1", "P5")
 FIXED_SIZES_WETH = (0.07, 0.70)
+
+
+def validate_order_size_weth(value: Any) -> float:
+    """Only the two public quote sizes have measured execution costs."""
+    if type(value) not in (int, float) or value not in FIXED_SIZES_WETH:
+        raise ValueError("order_size_weth must be exactly 0.07 or 0.70 WETH.")
+    return float(value)
+
+
+def size_key_weth(value: Any) -> str:
+    return f"{validate_order_size_weth(value):.2f}"
+
+
+def _valid_amount(value: Any) -> bool:
+    return type(value) in (int, float) and 0 <= value < math.inf
 
 
 def compute_gas_usdc(raw: dict[str, Any]) -> D:
@@ -67,34 +83,63 @@ def evaluate_snapshot(raw: dict[str, Any], forced_route: tuple[str, str] | None 
     }
 
 
+def evaluate_live_snapshot(raw: dict[str, Any], size_weth: float) -> dict[str, Any]:
+    """Select the best route locally for the requested size and compare both sizes on it."""
+    index = FIXED_SIZES_WETH.index(validate_order_size_weth(size_weth))
+    # Gas is the same across routes in this model, so gross and net rankings agree.
+    _, buy, sell = best_cross_venue_route(raw, size_index=index)
+    return evaluate_snapshot(raw, forced_route=(buy, sell))
+
+
 def evaluate_portfolio_fit(calc: dict[str, Any], portfolio: dict[str, Any]) -> dict[str, Any]:
     """Apply the user's private order size and risk limits locally."""
-    target_weth = float(portfolio.get("order_size_weth", 0.07))
-    size_key = "0.70" if abs(target_weth - 0.70) < abs(target_weth - 0.07) else "0.07"
-    leg = calc["sizes"][size_key]
-    notional_usd = round(leg["buy_usdc"], 2)
-    max_pos = float(portfolio.get("max_position_usd", 2500.0))
-    min_edge = float(portfolio.get("min_net_edge_usd", 0.01))
+    target_weth = portfolio.get("order_size_weth")
+    leg = calc["sizes"][size_key_weth(target_weth)]
+    if validate_order_size_weth(leg.get("size_weth")) != target_weth:
+        raise ValueError("The quoted WETH size does not match the requested order.")
+    # Keep all six USDC decimals. Rounding to cents can approve an underfunded order.
+    notional_usd = leg["buy_usdc"]
+    if not _valid_amount(notional_usd) or notional_usd == 0:
+        raise ValueError("A positive, finite USDC quote is required.")
+    max_pos = portfolio.get("max_position_usd", 2500.0)
+    min_edge = portfolio.get("min_net_edge_usd", 0.01)
     holdings = portfolio.get("holdings", {})
-    usdc_bal = float(holdings.get("USDC", 0.0))
 
     reasons = []
-    if leg["net_usdc"] < min_edge:
-        reasons.append(f"Net edge ({leg['net_usdc']:+.4f} USDC) is below min threshold ({min_edge:+.4f} USDC).")
-    if notional_usd > max_pos:
-        reasons.append(f"Notional (${notional_usd:.2f}) exceeds max_position_usd (${max_pos:.2f}).")
-    if usdc_bal and notional_usd > usdc_bal:
-        reasons.append(f"Notional (${notional_usd:.2f}) exceeds available USDC balance (${usdc_bal:.2f}).")
+    if not _valid_amount(min_edge):
+        reasons.append("min_net_edge_usd must be finite and nonnegative.")
+    elif not leg["clears_costs"] or not 0 < leg["net_usdc"] < math.inf or leg["net_usdc"] < min_edge:
+        reasons.append(f"Net edge ({leg['net_usdc']:+.6f} USDC) fails the cost or minimum edge check ({min_edge:.6f} USDC).")
+    if not _valid_amount(max_pos) or max_pos == 0:
+        reasons.append("max_position_usd must be finite and positive.")
+    elif notional_usd > max_pos:
+        reasons.append(f"Notional (${notional_usd:.6f}) exceeds max_position_usd (${max_pos:.6f}).")
 
-    recommended_verdict = "REVIEW" if not reasons else "REJECT"
+    if not isinstance(holdings, dict) or ("USDC" in holdings and not _valid_amount(holdings["USDC"])):
+        balance_status = "invalid"
+        reasons.append("USDC balance must be a finite, nonnegative number.")
+    elif "USDC" not in holdings:
+        balance_status = "unknown"
+    elif notional_usd > holdings["USDC"]:
+        balance_status = "insufficient"
+        reasons.append(f"Notional ({notional_usd:.6f} USDC) exceeds available USDC balance ({holdings['USDC']:.6f}).")
+    else:
+        balance_status = "sufficient"
+
+    fits = not reasons
+    if fits:
+        reasons.append(f"Clears modeled costs ({leg['net_usdc']:+.6f} USDC) and position limit.")
+    if balance_status == "unknown":
+        reasons.append("USDC balance unavailable. Funding has not been verified.")
     return {
-        "matched_size_weth": float(size_key),
+        "matched_size_weth": target_weth,
+        "usdc_balance_status": balance_status,
         "notional_usd": notional_usd,
         "net_usdc": leg["net_usdc"],
         "clears_costs": leg["clears_costs"],
-        "fits_portfolio": len(reasons) == 0,
-        "recommended_verdict": recommended_verdict,
-        "reasons": reasons or [f"Clears modeled costs ({leg['net_usdc']:+.4f} USDC) and portfolio limits."],
+        "fits_portfolio": fits,
+        "recommended_verdict": "REVIEW" if fits else "REJECT",
+        "reasons": reasons,
     }
 
 

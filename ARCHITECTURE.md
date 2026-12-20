@@ -4,7 +4,7 @@
 
 [Full-size PNG](docs/architecture.png) · [Editable SVG](docs/architecture.svg) · [Engineering priorities](docs/improvements.md)
 
-The supplied timer runs one crypto scan on Base every five minutes. Approved public quotes enter through OpenShell A. OpenClaw on the host directs research tools in OpenShell B. The host decides whether a validated result qualifies for an optional message. The arrows between OpenClaw and B represent tool requests and responses.
+The supplied timer starts a Base crypto scan every five minutes. Approved public quotes enter through OpenShell A. OpenClaw on the host directs research tools in OpenShell B. The host checks a second quote before sending an optional alert. The arrows between OpenClaw and B represent tool requests and responses.
 
 ## What runs where
 
@@ -19,6 +19,14 @@ The supplied timer runs one crypto scan on Base every five minutes. Approved pub
 
 The [broker](src/broker.py) supports managed `llama-server` and operator-run loopback endpoints. A local endpoint is a trust decision. Review any server or plugin before letting it process private data.
 
+## How a live Base scan works
+
+1. **Choose the route locally.** OpenShell A requests quotes for both 0.07 and 0.70 WETH across the same pools. The [host calculator](src/calculator.py) selects the best quoted buy and sell pools for the user's exact size. Historical comparisons use one shared route for both sizes.
+2. **Repeat the public request.** Before private analysis starts, the [scan](src/cli.py) schedules a second request for the full quote grid 60 seconds after the first quote's timestamp. The request goes out regardless of the verdict. Neither the chosen route nor the private size determines what the collector asks for.
+3. **Check the original opportunity.** The second quote must come from a later block observed strictly after the decision and at least 60 seconds after the first quote. Both quotes must be at most 15 seconds old when captured. The follow-up must arrive within 120 seconds of the first quote. For an alert, the [host](src/dex_alerts.py) reprices the original route and size and checks costs, funding, portfolio limits, trading rules and score again. A missing, early or stale quote blocks the alert.
+
+The [private dashboard](src/dashboard.py) summarizes the last 24 hours of scans, confirmations and sends. It shows the most common reasons a scan stopped, including delivery restrictions.
+
 ## What the checks establish
 
 - **Paired HTTP requests.** For two private sizes, [the worker](src/collector_worker.py) independently queries the same historical Base block. Each public request asks for both sizes. A Python audit hook hashes the serialized HTTP headers and body immediately before TLS. [The importer](src/collector.py) checks distinct capture IDs, one complete request per run, the expected body and block, matching request hashes and identical returned quotes. This comparison covers those worker calls. It cannot rule out timing signals, other processes or traffic outside Python's HTTP client. An archive descriptor records no network activity.
@@ -27,7 +35,9 @@ The [broker](src/broker.py) supports managed `llama-server` and operator-run loo
 
 ## Research memory
 
-[Automatic live grading](src/watch.py) covers stocks and futures. It requires a fresh later exchange quote for the same instrument, venue and currency, at least 60 seconds after the decision. Repeated, missing or stale observations cannot settle a card. Watch-only prediction events have no assumed position. Repeated views of a single entry quote are graded once per strategy and direction. The scheduled crypto scan can issue alerts. Its quotes are only graded in the separate historical replay today.
+[Automatic live grading](src/watch.py) uses the first qualifying later Base quote to measure whether the original opportunity survived the delay. This is a paper comparison. It establishes neither an executed trade nor a realized profit. A rejection required by trading rules cannot become a lesson about a missed opportunity.
+
+For stocks and futures, grading requires a fresh exchange quote for the same instrument, venue and currency at least 60 seconds after the decision. Repeated, missing or stale observations cannot settle a card. Watch-only prediction events have no assumed position. Repeated views of a single entry quote are graded once per strategy and direction.
 
 [Recall](src/memory_engine.py) filters examples and totals by source, strategy and applicable asset class. Live outcomes must be settled before the next snapshot's import time. In a historical replay, the outcome block must precede the replay decision block. Repricing uses the original route and size. Manual outcomes remain audit-only. Replay memory is written separately from the live OpenClaw workspace.
 

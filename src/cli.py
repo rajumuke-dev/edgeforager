@@ -3,15 +3,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
 from .alpha_score import quantify_bundle_alpha
 from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
-from .calculator import evaluate_general_portfolio_fit, evaluate_portfolio_fit
+from .calculator import (
+    FIXED_SIZES_WETH, evaluate_general_portfolio_fit, evaluate_live_snapshot,
+    evaluate_portfolio_fit, validate_order_size_weth,
+)
 from .collector import collect_live_in_openshell_a, collect_public_bundle
+from .dex_alerts import DEX_RECHECK_SECONDS, record_screen, score_recheck
 from .edge_rules import EdgeRules, load_edge_rules, save_edge_rules
 from .memory_engine import (
     is_production_strategy,
@@ -51,6 +59,25 @@ from .sandbox import (
 from .validator import validate_and_build_card
 
 
+def _parse_order_size(text: str) -> float:
+    try:
+        value = Decimal(text)
+        for size in FIXED_SIZES_WETH:
+            if value == Decimal(str(size)):
+                return size
+    except InvalidOperation:
+        pass
+    raise argparse.ArgumentTypeError("Choose exactly 0.07 or 0.70 WETH.")
+
+
+def _paper_holdings(weth: float, usdc: float | None) -> dict[str, float]:
+    if usdc is None:
+        return {"WETH": weth}
+    if not math.isfinite(usdc) or usdc < 0:
+        raise SystemExit("USDC balance must be finite and nonnegative. No settings were changed.")
+    return {"WETH": weth, "USDC": usdc}
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
     prior = load_profile() if PROFILE_PATH.exists() else None
     if args.alerts_only:
@@ -82,7 +109,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
                 order_size_weth=args.size_weth,
                 max_position_usd=args.max_position_usd,
                 min_net_edge_usd=args.min_edge_usd,
-                holdings={"WETH": args.weth_balance, "USDC": args.usdc_balance},
+                holdings=_paper_holdings(args.weth_balance, args.usdc_balance),
             ),
             notifications=NotificationConfig(
                 mode="openclaw-channel" if args.channel else "local",
@@ -120,8 +147,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
             print(f"  - {m['id']:24s} [{status}] {m['display_name']}")
         dec_id = input("Decision model [nemotron-3.5-decision-8b]: ").strip() or "nemotron-3.5-decision-8b"
 
-        size_weth = float(input("\nPrivate target order size in WETH (0.07 or 0.70) [0.07]: ").strip() or "0.07")
-        usdc_bal = float(input("Private USDC balance for portfolio-fit check [5000]: ").strip() or "5000")
+        try:
+            size_weth = _parse_order_size(input("\nTarget WETH size (0.07 or 0.70) [0.07]: ").strip() or "0.07")
+            amount = input("Private USDC paper balance (blank disables Base alerts): ").strip()
+            usdc_bal = float(amount) if amount else None
+        except (argparse.ArgumentTypeError, ValueError) as exc:
+            raise SystemExit(f"Invalid size or balance. {exc}") from exc
         max_pos = float(input("Max single position in USD [2500]: ").strip() or "2500")
         mandate = (
             input(
@@ -139,7 +170,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             portfolio=PortfolioProfile(
                 order_size_weth=size_weth,
                 max_position_usd=max_pos,
-                holdings={"WETH": 1.0, "USDC": usdc_bal},
+                holdings=_paper_holdings(1.0, usdc_bal),
             ),
             notifications=notifications,
         )
@@ -227,6 +258,8 @@ def run_single_cycle(
     """Execute one full end-to-end cycle: Collector -> Handoff -> OpenShell B Analyst -> Validator -> Card."""
     if pinned_block is not None and (not live or pinned_block != block):
         raise ValueError("Pinned block must match the requested live collection block")
+    if asset_class == "crypto":
+        validate_order_size_weth(profile.portfolio.order_size_weth)
     if live:
         bundle = collect_live_in_openshell_a(
             status_override=status_note,
@@ -237,9 +270,61 @@ def run_single_cycle(
     else:
         bundle = collect_public_bundle(block=block or 66205625, status_note=status_note)
 
-    # Competition verification uses a public example profile and no personal history.
     verification = not is_production_strategy(strategy_id)
     rules = edge_rules or (EdgeRules() if verification else load_edge_rules())
+    live_dex = (live and not verification and pinned_block is None and asset_class == "crypto"
+                and bundle["source_mode"] == "live-openshell-a")
+    settlements = []
+    check = None
+    collection_error = None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        if live_dex:
+            from .watch import auto_settle_live_dex
+
+            # Schedule before private analysis. Same public request for every result,
+            # including a rejection, an abstention or a slow model.
+            future = pool.submit(_collect_recheck, bundle["raw_quotes"]["t"])
+            settlements.extend(auto_settle_live_dex(bundle, strategy_id))
+            calc = evaluate_live_snapshot(bundle["raw_quotes"], profile.portfolio.order_size_weth)
+            # The staged public snapshot and its hash stay identical across portfolios.
+            bundle = dict(bundle, deterministic_calc=calc)
+            if "content_sha256" in bundle:
+                bundle["public_content_sha256"] = bundle.pop("content_sha256")
+
+        card, sb = _analyze_bundle(
+            bundle, profile, strategy_id, asset_class, live_decision, broker_port,
+            manager, broker, rules, verification,
+        )
+        if live_dex:
+            try:
+                later = future.result()
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, IndexError) as exc:
+                # Fail closed without dropping the first card or inventing an outcome.
+                collection_error = type(exc).__name__
+            else:
+                settled = auto_settle_live_dex(later, strategy_id)
+                settlements.extend(settled)
+                check = score_recheck(card, later, settled, profile.to_dict()["portfolio"], rules)
+
+    delivery = deliver_card(card, profile.notifications, dex_check=check)
+    screen = (record_screen(card, check, profile.notifications.min_score, delivery, collection_error)
+              if live_dex else None)
+    return {"bundle": bundle, "card": card, "delivery": delivery, "sandbox": sb,
+            "dex_settlements": settlements, "dex_screen": screen}
+
+
+def _collect_recheck(observed_ts: int) -> dict[str, Any]:
+    """One fixed whole-grid request per primary live scan, independent of the verdict."""
+    # Allow one second for the RPC head to advance past the full horizon.
+    delay = DEX_RECHECK_SECONDS + 1
+    time.sleep(max(0.0, min(delay, observed_ts + delay - time.time())))
+    return collect_live_in_openshell_a(asset_class="crypto", quotes_only=True)
+
+
+def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_class: str,
+                    live_decision: bool, broker_port: int, manager: LocalLlamaManager | None,
+                    broker: LocalModelBroker | None, rules: EdgeRules, verification: bool) -> tuple[dict, str]:
+    block = bundle["block"]
     oms_ctx = {"connected": False} if verification else load_oms_context()
     if bundle.get("deterministic_calc") and asset_class == "crypto":
         fit = evaluate_portfolio_fit(bundle["deterministic_calc"], profile.to_dict()["portfolio"])
@@ -314,8 +399,7 @@ def run_single_cycle(
             "session_id": turn["session_id"],
         }
         card = validate_and_build_card(bundle, fit, turn["text"], runtime_meta, strategy_id=strategy_id, alpha_metrics=alpha_metrics)
-        delivery = deliver_card(card, profile.notifications)
-        return {"bundle": bundle, "card": card, "delivery": delivery, "sandbox": sb}
+        return card, sb
     finally:
         if owns_broker:
             if broker:
@@ -539,11 +623,11 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--model", default="inkling-2-mini")
     p_init.add_argument("--decision-model", default="nemotron-3.5-decision-8b")
     p_init.add_argument("--no-decision-model", action="store_true")
-    p_init.add_argument("--size-weth", type=float, default=0.07)
+    p_init.add_argument("--size-weth", type=_parse_order_size, choices=FIXED_SIZES_WETH, default=0.07)
     p_init.add_argument("--max-position-usd", type=float, default=2500.0)
     p_init.add_argument("--min-edge-usd", type=float, default=0.01)
     p_init.add_argument("--weth-balance", type=float, default=1.0)
-    p_init.add_argument("--usdc-balance", type=float, default=5000.0)
+    p_init.add_argument("--usdc-balance", type=float, help="Private paper balance required for Base alerts")
     p_init.add_argument("--mandate", default="Scan my selected markets for high-conviction moves or dislocations that fit my portfolio risk limits.")
     p_init.add_argument("--alerts-only", action="store_true", help="Reuse or link OpenClaw alerts without changing model or portfolio")
     p_init.add_argument("--channel", choices=["whatsapp","telegram"], default="")
@@ -562,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--live-decision", action="store_true", help="Use live NVIDIA Nemotron 3.5 Decision 8B GPU triage")
     p_run.add_argument("--strategy", default="default")
     p_run.add_argument("--model", default="")
-    p_run.add_argument("--size-weth", type=float, default=None)
+    p_run.add_argument("--size-weth", type=_parse_order_size, choices=FIXED_SIZES_WETH, default=None)
     p_run.add_argument("--status-note", default=None)
     p_run.set_defaults(func=cmd_run)
 

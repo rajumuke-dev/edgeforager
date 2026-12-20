@@ -209,7 +209,7 @@ def sanitize_social_posts(raw_social: dict[str, Any] | None, use_nemotron_triage
     }
 
 
-def _validate_pinned_capture(capture: dict, block: int) -> None:
+def _validate_base_capture(capture: dict, block: int | None) -> None:
     payload = base_rpc_body(block)
     if (capture.get("source") != "http.client.send" or capture.get("endpoint") != RPC_URL
             or not re.fullmatch("[0-9a-f]{32}", str(capture.get("capture_id", "")))
@@ -218,14 +218,14 @@ def _validate_pinned_capture(capture: dict, block: int) -> None:
             or capture.get("request_count") != 1
             or not isinstance(capture.get("captured_bytes"), int)
             or capture["captured_bytes"] <= len(payload)):
-        raise ValueError("Missing or incomplete pinned Base HTTP capture")
+        raise ValueError("Missing or incomplete Base HTTP capture")
 
 
 def verify_paired_requests(first: dict, second: dict, block: int) -> dict:
     """Require two distinct OpenShell A runs and equal HTTP bytes and quotes."""
     for bundle in (first, second):
         cap = bundle.get("request_capture") or {}
-        _validate_pinned_capture(cap, block)
+        _validate_base_capture(cap, block)
         if (bundle.get("source_mode") != "pinned-openshell-a"
                 or bundle.get("collector_sandbox") != COLLECTOR_SANDBOX
                 or bundle.get("block") != block or (bundle.get("raw_quotes") or {}).get("b") != block
@@ -252,8 +252,11 @@ def collect_live_in_openshell_a(
     use_nemotron_triage: bool = False,
     asset_class: str = "crypto",
     pinned_block: int | None = None,
+    quotes_only: bool = False,
 ) -> dict[str, Any]:
     """Run public multi-asset collection INSIDE OpenShell A and stage via one-way handoff."""
+    if quotes_only and (asset_class != "crypto" or pinned_block is not None):
+        raise ValueError("Quote-only checks require live Base collection")
     if pinned_block is not None and (asset_class != "crypto" or type(pinned_block) is not int or pinned_block <= 0):
         raise ValueError("Pinned collection requires crypto and a positive Base block")
     ensure_dirs()
@@ -282,6 +285,7 @@ def collect_live_in_openshell_a(
             asset_class,
             "--capture-id",
             capture_id,
+            *(["--quotes-only"] if quotes_only else []),
             *(["--pinned-block", str(pinned_block)] if pinned_block is not None else []),
         ],
         text=True,
@@ -302,9 +306,9 @@ def collect_live_in_openshell_a(
     capture = pulled.get("request_capture") or {}
     if capture.get("capture_id") != capture_id or pulled.get("asset_class") != asset_class:
         raise RuntimeError("OpenShell A returned a stale or unrelated snapshot")
-    if pinned_block is not None:
-        _validate_pinned_capture(capture, pinned_block)
-        if (raw or {}).get("b") != pinned_block:
+    if pinned_block is not None or quotes_only:
+        _validate_base_capture(capture, pinned_block)
+        if not raw or (pinned_block is not None and raw.get("b") != pinned_block):
             raise RuntimeError("OpenShell A returned a different block")
     instruments = pulled.get("instruments") or []
     status_obj = pulled.get("status") or {"available": True, "source": "none", "text": "No incidents."}

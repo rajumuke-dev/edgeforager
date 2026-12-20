@@ -1,0 +1,166 @@
+{
+  "calibration": {
+    "schema_version": 1,
+    "train_start_ts": 1786712399,
+    "train_end_ts": 1795178700,
+    "observations": 9408,
+    "nearest_rank_quantile": 0.9999,
+    "sizes": {
+      "0.07": {
+        "reference_bps": 5.973934493475818,
+        "positive_net": 11
+      },
+      "0.70": {
+        "reference_bps": 1.4763601855428283,
+        "positive_net": 1
+      }
+    }
+  },
+  "forward_start_ts": 1795179600,
+  "forward_end_ts": 1797598800,
+  "observations": 2689,
+  "sizes": {
+    "0.07": {
+      "edge_scale_bps": 5.973934493475818,
+      "scale_method": "base-quantile-v1",
+      "gates": {
+        "positive_net": 14,
+        "fits": 5,
+        "edge_rules": 1,
+        "score_gte_70": 1,
+        "repeat_observed": 1,
+        "repeat_score_gte_70": 0
+      },
+      "edge_rules_with_10_bps_floor": 0,
+      "model_reviews": null,
+      "validated_reviews": null,
+      "delivered": null,
+      "positive_fraction_at_60s": 0.0,
+      "follow_up_of_all_positive_quotes": {
+        "1": {
+          "observed": 14,
+          "positive_net": 7
+        },
+        "5": {
+          "observed": 14,
+          "positive_net": 1
+        },
+        "25": {
+          "observed": 14,
+          "positive_net": 0
+        },
+        "75": {
+          "observed": 14,
+          "positive_net": 0
+        },
+        "300": {
+          "observed": 14,
+          "positive_net": 0
+        }
+      },
+      "score_gte_70_candidates": [
+        {
+          "route": [
+            "P1",
+            "U5"
+          ],
+          "initial": {
+            "block": 66205625,
+            "timestamp": 1796431500,
+            "net_usdc": 0.058577,
+            "fits": true,
+            "edge_rules": true,
+            "score": 89.5
+          },
+          "follow_by_block_offset": {
+            "1": {
+              "block": 66205626,
+              "timestamp": 1796431500,
+              "net_usdc": -0.089846,
+              "fits": false,
+              "edge_rules": false,
+              "score": 24.5
+            },
+            "5": {
+              "block": 66205630,
+              "timestamp": 1796431501,
+              "net_usdc": -0.035529,
+              "fits": false,
+              "edge_rules": false,
+              "score": 24.5
+            },
+            "25": {
+              "block": 66205650,
+              "timestamp": 1796431505,
+              "net_usdc": -0.032153,
+              "fits": false,
+              "edge_rules": false,
+              "score": 24.5
+            },
+            "75": {
+              "block": 66205700,
+              "timestamp": 1796431515,
+              "net_usdc": -0.148716,
+              "fits": false,
+              "edge_rules": false,
+              "score": 24.5
+            },
+            "300": {
+              "block": 66205925,
+              "timestamp": 1796431560,
+              "net_usdc": -0.120816,
+              "fits": false,
+              "edge_rules": false,
+              "score": 24.5
+            }
+          }
+        }
+      ]
+    },
+    "0.70": {
+      "edge_scale_bps": 50.0,
+      "scale_method": "sparse-history",
+      "gates": {
+        "positive_net": 0,
+        "fits": 0,
+        "edge_rules": 0,
+        "score_gte_70": 0,
+        "repeat_observed": 0,
+        "repeat_score_gte_70": 0
+      },
+      "edge_rules_with_10_bps_floor": 0,
+      "model_reviews": null,
+      "validated_reviews": null,
+      "delivered": null,
+      "positive_fraction_at_60s": null,
+      "follow_up_of_all_positive_quotes": {
+        "1": {
+          "observed": 0,
+          "positive_net": 0
+        },
+        "5": {
+          "observed": 0,
+          "positive_net": 0
+        },
+        "25": {
+          "observed": 0,
+          "positive_net": 0
+        },
+        "75": {
+          "observed": 0,
+          "positive_net": 0
+        },
+        "300": {
+          "observed": 0,
+          "positive_net": 0
+        }
+      },
+      "score_gte_70_candidates": []
+    }
+  },
+  "limitations": [
+    "Historical replay with default portfolio and rules. No social feed or model review.",
+    "Quotes include modeled gas. Repeated observations do not establish continuous availability or fills.",
+    "No live freshness check, notification delivery or realized profit measurement."
+  ]
+}

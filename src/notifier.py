@@ -15,6 +15,7 @@ from typing import Any
 
 from .alpha_score import MAX_QUOTE_AGE_SECONDS
 from .config import CARDS_DIR, STATE_DIR, NotificationConfig, load_sources_catalog
+from .dex_alerts import DexRecheck, MAX_DEX_CAPTURE_AGE_SECONDS
 from .memory_engine import BLOCK_SOURCES, LIVE_SOURCE, is_production_strategy
 
 
@@ -214,7 +215,8 @@ def _dispatch(notif: NotificationConfig, topic: str, observed: int, message: str
         return status
 
 
-def deliver_card(card: dict[str, Any], notif: NotificationConfig, *, demo: bool = False) -> dict[str, Any]:
+def deliver_card(card: dict[str, Any], notif: NotificationConfig, *, demo: bool = False,
+                 dex_check: DexRecheck | None = None) -> dict[str, Any]:
     """Host-only delivery. Historical messages require a separate, explicit demo call."""
     def result(reason: str) -> dict[str, Any]:
         return {"delivered_externally": reason == "sent", "reason": reason, "mode": notif.mode,
@@ -245,7 +247,21 @@ def deliver_card(card: dict[str, Any], notif: NotificationConfig, *, demo: bool 
                 or not (45 if demo else notif.min_score) <= am["alpha_score"] <= 100):
             return result("below-threshold")
         topic, observed, text = _public_facts(card)
-        max_age = min(notif.max_age_seconds, 120) if topic == "WETH/USDC" else notif.max_age_seconds
+        max_age = notif.max_age_seconds
+        if not demo and topic == "WETH/USDC":
+            if card["authoritative_numbers"].get("usdc_balance_status") != "sufficient":
+                return result("unverified-funding")
+            if not isinstance(dex_check, DexRecheck) or not dex_check.matches(card):
+                return result("missing-recheck")
+            if (not dex_check.eligible or not 0 < dex_check.net_usdc < math.inf
+                    or not notif.min_score <= dex_check.score <= 100):
+                return result("recheck-failed")
+            max_age = min(max_age, MAX_DEX_CAPTURE_AGE_SECONDS)
+            elapsed = dex_check.observed - observed
+            observed = dex_check.observed
+            text += (f"\nBoth quotes cleared costs {elapsed}s apart on the same route. "
+                     f"The second check was at block {dex_check.block:,}. "
+                     "Prices between the checks are unknown.")
         if not demo and not 0 <= time.time() - observed <= max_age:
             return result("stale-quote")
         message = ("Alpha Lock · Check your local research dashboard." if notif.scheduled_only

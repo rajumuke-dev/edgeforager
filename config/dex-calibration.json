@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "train_start_ts": 1786712399,
+  "train_end_ts": 1795178700,
+  "observations": 9408,
+  "nearest_rank_quantile": 0.9999,
+  "sizes": {
+    "0.07": {
+      "reference_bps": 5.973934493475818,
+      "positive_net": 11
+    },
+    "0.70": {
+      "reference_bps": 1.4763601855428283,
+      "positive_net": 1
+    }
+  }
+}

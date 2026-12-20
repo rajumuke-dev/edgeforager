@@ -77,7 +77,7 @@ class PortfolioProfile:
     capital_usd: float = 25000.0
     max_position_usd: float = 2500.0
     min_move_pct_for_review: float = 1.5
-    order_size_weth: float = 0.07
+    order_size_weth: float | None = 0.07
     min_net_edge_usd: float = 0.01
     holdings: dict[str, float] = field(default_factory=lambda: {"NVDA": 10.0, "CL=F": 1.0, "USDC": 5000.0})
     notes: str = ""
@@ -119,6 +119,8 @@ class UserProfile:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "UserProfile":
         p_raw = data.get("portfolio", {})
+        # Preserve unknown balances and sizes instead of substituting demo defaults.
+        p_raw = {"holdings": {}, "order_size_weth": None, **p_raw}
         # Keep backwards compatibility with earlier saved profiles
         allowed_p = set(PortfolioProfile.__dataclass_fields__.keys())
         portfolio = PortfolioProfile(**{k: v for k, v in p_raw.items() if k in allowed_p})

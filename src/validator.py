@@ -88,6 +88,7 @@ def validate_and_build_card(
             "mode": "base-dex",
             "route": bundle["deterministic_calc"]["route"],
             "matched_size_weth": portfolio_fit["matched_size_weth"],
+            "usdc_balance_status": portfolio_fit.get("usdc_balance_status", "unknown"),
             "net_usdc": portfolio_fit["net_usdc"],
             "notional_usd": portfolio_fit["notional_usd"],
             "fits_portfolio": portfolio_fit["fits_portfolio"],

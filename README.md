@@ -52,7 +52,11 @@ Run `./alphalock setup` in a terminal. If you have an Alpha Lock profile, `./alp
 2. Confirm the recipient. You can select your own chat when the linked identity is unambiguous, choose a contact or group, or enter a chat ID. The host saves this routing in a local owner-only profile. It strips notification settings from analyst inputs.
 3. Choose a reminder or an explanation of the public opportunity. Send one optional setup test. The demo previews its historical message locally unless you explicitly run `./alphalock verify --suite demo --send-alert` with opportunity details enabled.
 
-A live alert requires a validated `REVIEW`, positive modeled edge, a score of at least 70/100 and a fresh quote. The default maximum ages are two minutes for Base and 20 minutes for stocks or commodities. Watch-only prediction market events are excluded. Repeated quotes are suppressed and each topic has a one-hour cooldown per destination. A labeled historical demo has a separate deduplication record. A gateway receipt confirms submission to the messaging service, not that the phone was read.
+A live alert requires a validated `REVIEW`, positive modeled edge, portfolio fit and a score of at least 70/100 by default. Stocks and commodities use a 20-minute freshness limit. Watch-only prediction events are excluded. Repeated quotes are suppressed and each topic has a one-hour cooldown per destination. A labeled historical demo uses its own 45-point threshold and deduplication record. A gateway receipt confirms submission to the messaging service.
+
+For Base, choose exactly **0.07 or 0.70 WETH** and provide a private paper USDC balance during setup. Without a known sufficient balance the sender stays silent. Every live crypto scan schedules a second public quote for both sizes about a minute after the first. The host keeps the original route and size. Both checks must meet the economic and scoring limits. The second quote must follow the decision, be at most 15 seconds old at dispatch and arrive within two minutes of the original price. The dashboard shows 24 hours of gate counts and reasons for withheld messages.
+
+The [scoring report](docs/base-calibration.md) uses 12,097 recorded public Base snapshots. Of 14 positive small quotes in the later replay, none was positive on the same route five seconds later. The scanner measures paper quotes only.
 
 Alerts use fixed wording and public facts. They omit private sizes, holdings, rules, untrusted text and model commentary. Their timing and subject can reveal interests. Delivery is off by default.
 
