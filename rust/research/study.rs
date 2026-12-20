@@ -101,12 +101,19 @@ fn inputs(dir: &Path, history: &History, question: &str, trigger: Option<u64>) -
     quotes.flush()?;
     ensure!(count > 0, "No scheduled quotes before research cutoff");
     ensure!(found, "No scheduled quote for the triggering scan");
+    let mut sources = std::collections::BTreeMap::<String, usize>::new();
+    let mut withdrawn = 0;
     for row in &history.news {
-        serde_json::to_writer(&mut news, &public_news(row))?;
+        let item = public_news(row);
+        *sources
+            .entry(item["source"].as_str().unwrap_or("unknown").to_owned())
+            .or_default() += 1;
+        withdrawn += i64::from(item["withdrawn"] == true);
+        serde_json::to_writer(&mut news, &item)?;
         writeln!(news)?;
     }
     news.flush()?;
-    let manifest = json!({"exclusive_cutoff":history.end,"scheduled_quotes":count,"news_versions":history.news.len()});
+    let mut manifest = json!({"exclusive_cutoff":history.end,"scheduled_quotes":count,"news_versions":history.news.len()});
     let mut summary = manifest.clone();
     summary.as_object_mut().unwrap().extend(json!({
         "question":question,"overview":overview,"time":"Unix seconds UTC",
@@ -117,6 +124,17 @@ fn inputs(dir: &Path, history: &History, question: &str, trigger: Option<u64>) -
         "measurement":"Host checks later net quote on the same route and size. Count missing outcomes separately. Use JSON numbers and arrays."
     }).as_object().unwrap().clone());
     save_json(dir.join("study.json"), &summary)?;
+    // These counters and file fingerprints are for the host report only.
+    manifest["follow_only_quotes"] = json!(history.rows.len() - count);
+    manifest["overview"] = overview;
+    manifest["news_sources"] = json!(sources);
+    manifest["withdrawn"] = json!(withdrawn);
+    for file in ["quotes.jsonl", "news.jsonl", "study.json"] {
+        let mut hasher = Sha256::new();
+        std::io::copy(&mut File::open(dir.join(file))?, &mut hasher)?;
+        manifest["files"][file] = json!(hex::encode(hasher.finalize()));
+    }
+    manifest["ready_utc"] = json!(Utc::now().to_rfc3339());
     Ok(manifest)
 }
 
@@ -136,9 +154,14 @@ pub fn research(args: ResearchArgs) -> Result<()> {
     Ok(())
 }
 
+struct Trigger {
+    block: u64,
+    card_id: String,
+}
+
 fn execute(
     args: ResearchArgs,
-    trigger: Option<u64>,
+    trigger: Option<Trigger>,
     deadline: Option<Instant>,
 ) -> Result<(PathBuf, V)> {
     let (cutoff, end) = args.window.bounds()?;
@@ -165,7 +188,12 @@ fn execute(
     let mut rules = Vec::new();
     let mut notes = Vec::new();
     let result = (|| -> Result<V> {
-        let manifest = inputs(&dir, &history, &args.question, trigger)?;
+        let manifest = inputs(
+            &dir,
+            &history,
+            &args.question,
+            trigger.as_ref().map(|t| t.block),
+        )?;
         let team = analyst::Study::new(&model)?;
         for round in 1..=args.rounds {
             for worker in 1..=args.agents {
@@ -179,7 +207,9 @@ fn execute(
                         .min(240)
                 });
                 ensure!(timeout >= 10, "Study stopped before next live scan");
+                let started = Utc::now();
                 let turn = team.turn(&dir, PROMPT, timeout)?;
+                let finished = Utc::now();
                 let text = turn["text"]
                     .as_str()
                     .filter(|s| !s.trim().is_empty())
@@ -201,6 +231,13 @@ fn execute(
                 )?;
                 // Keep runtime details on the host, outside peer notes.
                 entry["runtime"] = turn["runtime"].clone();
+                entry["trace"] = turn["trace"].clone();
+                entry["boards"] = turn["boards"].clone();
+                entry["text_clipped"] = turn["text_clipped"].clone();
+                entry["posted_utc"] = json!(Utc::now().to_rfc3339());
+                entry["started_utc"] = json!(started.to_rfc3339());
+                entry["finished_utc"] = json!(finished.to_rfc3339());
+                entry["id"] = json!(format!("board-{round}-{worker}.json"));
                 notes.push(entry);
             }
         }
@@ -218,18 +255,21 @@ fn execute(
     let frozen = dir.join("frozen.json");
     save_json(&frozen, &json!({"cutoff":cutoff,"end":end,"rules":rules}))?;
     let digest = hex::encode(Sha256::digest(fs::read(frozen)?));
+    let frozen_utc = Utc::now().to_rfc3339();
     let mut later = vec![];
     if cutoff < end && !rules.is_empty() {
         let data = History::load(cutoff, end)?;
         for rule in rules {
-            later.push(data.test(&rule)?);
+            let mut test = data.test(&rule)?;
+            test["tested_utc"] = json!(Utc::now().to_rfc3339());
+            later.push(test);
         }
     }
-    let report = json!({"discovery":manifest,"contributions":notes,"runtime":{"model":model,"provider":"edgeforager-local",
+    let report = json!({"frozen_utc":frozen_utc,"completed_utc":Utc::now().to_rfc3339(),"question":args.question,"discovery":manifest,"contributions":notes,"runtime":{"model":model,"provider":"edgeforager-local",
         "sessions":notes.len(),"resources":resources},"frozen_sha256":digest,
         "tests_requested":notes.iter().filter(|n|n.get("discovery").is_some()).count(),
         "holdout":later,"holdout_from":args.window.holdout_from,"exclusive_end":end,
-        "exploratory":true,"sent":false,"learned":false,"automated":trigger.is_some(),"trigger_block":trigger});
+        "exploratory":true,"sent":false,"learned":false,"automated":trigger.is_some(),"trigger_block":trigger.as_ref().map(|t|t.block),"trigger_card_id":trigger.map(|t|t.card_id)});
     ensure!(!crate::stopping(), "Study cancelled");
     save_json(dir.join("report.json"), &report)?;
     println!(
@@ -290,7 +330,7 @@ fn scan_window() -> Result<u64> {
     Ok(left)
 }
 
-fn fresh(previous: u64) -> Result<u64> {
+fn fresh(previous: u64) -> Result<Trigger> {
     let scan = read_json(state().join("audit/watch_soak.json"))?;
     ensure!(
         scan["stopped_utc"].is_string()
@@ -318,7 +358,8 @@ fn fresh(previous: u64) -> Result<u64> {
     )?
     .timestamp();
     ensure!(
-        card["source_mode"] == "live-openshell-a"
+        card["card_id"] == id
+            && card["source_mode"] == "live-openshell-a"
             && card["strategy_id"] == "watch"
             && (0..=600).contains(&(now() - observed)),
         "Waiting for fresh live data"
@@ -326,6 +367,10 @@ fn fresh(previous: u64) -> Result<u64> {
     card["block"]
         .as_u64()
         .filter(|&n| n > previous)
+        .map(|block| Trigger {
+            block,
+            card_id: id.to_owned(),
+        })
         .context("No newer block")
 }
 fn cpu() -> Result<(u64, u64)> {
@@ -343,9 +388,9 @@ fn cpu() -> Result<(u64, u64)> {
     Ok((fields.iter().sum(), fields[3]))
 }
 
-fn eligible(previous: u64) -> Result<(String, u64, Instant)> {
+fn eligible(previous: u64) -> Result<(String, Trigger, Instant)> {
     scan_window()?;
-    let block = fresh(previous)?;
+    let trigger = fresh(previous)?;
     let model = profile()?["active_chat_model"]
         .as_str()
         .context("No research model")?
@@ -423,7 +468,7 @@ fn eligible(previous: u64) -> Result<(String, u64, Instant)> {
         .try_lock()?;
     Ok((
         model,
-        block,
+        trigger,
         Instant::now() + Duration::from_secs((window - 30).min(240)),
     ))
 }
@@ -459,7 +504,7 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
         record["checked_utc"] = json!(Utc::now().to_rfc3339());
         save_json(&path, record)
     };
-    let Ok((model, block, deadline)) = eligible(record["attempted_block"].as_u64().unwrap_or(0))
+    let Ok((model, trigger, deadline)) = eligible(record["attempted_block"].as_u64().unwrap_or(0))
     else {
         return publish(
             &mut record,
@@ -470,7 +515,7 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
     if crate::stopping() || crate::control::paused()? {
         return Ok(());
     }
-    record["attempted_block"] = json!(block);
+    record["attempted_block"] = json!(trigger.block);
     publish(
         &mut record,
         "running",
@@ -486,7 +531,7 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
             holdout_from: None,
         },
     };
-    match execute(args, Some(block), Some(deadline)) {
+    match execute(args, Some(trigger), Some(deadline)) {
         Ok((dir, report)) => {
             record["last_success_utc"] = json!(Utc::now().to_rfc3339());
             record["last_report"] = json!(format!(

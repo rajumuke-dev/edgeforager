@@ -231,3 +231,262 @@
     grid-row: 2;
   }
 }
+
+.finding > .report-link {
+  float: right;
+  padding: 12px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.report-link:hover {
+  text-decoration: underline;
+}
+#report-detail .route {
+  color: var(--lilac);
+  font-weight: 540;
+  margin-bottom: 16px;
+}
+.snapshot {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 16px 18px;
+  background: #0d1026;
+  font-size: 14px;
+}
+#report-detail :is(.formula, .figures) strong {
+  font:
+    500 clamp(14px, 1.18vw, 18px) Mono,
+    monospace;
+}
+.formula > div {
+  position: relative;
+}
+.formula > div + div::before {
+  content: "−";
+  position: absolute;
+  left: -1.1em;
+  color: var(--muted);
+}
+.formula > div:last-child::before {
+  content: "=";
+}
+.formula .positive {
+  color: var(--accent);
+}
+.formula .negative {
+  color: #ffb998;
+}
+#report-detail :is(.snapshot, .trace) details {
+  border: 0;
+  padding: 0;
+  margin: 7px 0 0;
+}
+#report-detail pre {
+  max-height: 27rem;
+  overflow: auto;
+  background: var(--bg);
+  padding: 14px;
+  border-radius: 8px;
+}
+#report-type {
+  min-width: 0;
+  flex: 1;
+}
+.trace {
+  font-size: 14px;
+  margin: 0 0 24px;
+}
+.zone {
+  margin-bottom: 16px;
+}
+.event {
+  display: grid;
+  position: relative;
+  grid-template-columns: 96px minmax(0, 1fr);
+  --tone: var(--accent);
+}
+.event.agent {
+  --tone: var(--lilac);
+}
+.event.tool {
+  --tone: #9ccfff;
+}
+.trace time {
+  font:
+    12px/22px Mono,
+    monospace;
+  color: var(--muted);
+}
+.trace time span {
+  display: block;
+  font:
+    11px Inter,
+    sans-serif;
+}
+.event-copy {
+  position: relative;
+  padding: 0 0 20px 22px;
+  border-left: 1px solid #464765;
+}
+.event:last-child > .event-copy {
+  padding-bottom: 5px;
+}
+.event-copy::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 4px #16162f;
+}
+.event-copy > b {
+  font-weight: 610;
+  color: var(--tone);
+  font-size: 15px;
+}
+.trace p {
+  margin: 4px 0;
+}
+.trace summary {
+  font-size: 13px;
+}
+.checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 9px;
+}
+.checks span {
+  background: #242641;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.checks .pass {
+  color: var(--accent);
+  background: #173830;
+}
+.checks .fail {
+  color: #ffc5a7;
+  background: #392d2a;
+}
+.overlap {
+  margin: 0 0 20px;
+  border: 1px solid #41426b;
+  border-radius: 12px;
+  background: #101129;
+  overflow: hidden;
+}
+.overlap-title {
+  display: flex;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 16px;
+  background: #242445;
+  color: var(--text);
+}
+.overlap-title time {
+  color: var(--accent);
+}
+.lanes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(290px, 1fr);
+  overflow-x: auto;
+}
+.lane {
+  padding: 14px 16px;
+}
+.lane + .lane {
+  border-left: 1px solid #41426b;
+}
+.lane > b {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 14px;
+}
+.lane .event {
+  display: block;
+  padding-left: 15px;
+  border-left: 1px solid #464765;
+}
+.lane .event-copy {
+  border-left: 0;
+  padding-left: 0;
+}
+.lane .event-copy::before {
+  top: -16px;
+  left: -20px;
+}
+.lane .event-copy > b {
+  font-size: 14px;
+}
+.lane .event-copy p {
+  font-size: 13px;
+}
+.lane time {
+  display: block;
+}
+@media (max-width: 660px) {
+  .finding > .report-link {
+    float: none;
+    display: block;
+  }
+  .snapshot {
+    padding: 13px;
+  }
+  .event {
+    display: block;
+    padding-left: 16px;
+    border-left: 1px solid #464765;
+  }
+  .event-copy {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .event-copy::before {
+    top: -16px;
+    left: -21px;
+  }
+  .trace time {
+    display: block;
+  }
+  .overlap {
+    margin-inline: -9px;
+  }
+  .overlap-title {
+    padding: 10px;
+    gap: 2px 8px;
+  }
+  .lanes {
+    grid-auto-columns: minmax(127px, 1fr);
+  }
+  .lane {
+    padding: 11px 8px;
+  }
+  .lane > b {
+    font-size: 14px;
+  }
+  .lane .event {
+    border: 0;
+    padding-left: 0;
+  }
+  .lane .event-copy::before {
+    display: none;
+  }
+  .lane .event-copy > b,
+  .lane .event-copy p,
+  .lane .event-copy summary {
+    font-size: 12px;
+  }
+}
+.lane .continues {
+  color: var(--lilac);
+  font-size: 12px;
+  margin-top: 12px;
+}

@@ -91,6 +91,7 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         "Source.woff2",
         "style.css",
         "app.js",
+        "timeline.js",
         "reports.js",
     ] {
         assert!(
@@ -133,6 +134,67 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
             .status(),
         400
     );
+    // Two verdicts on the same block must never share a trace or later quote.
+    let state = home.join("state");
+    for sub in ["cards", "traces", "memory", "audit"] {
+        fs::create_dir_all(state.join(sub))?;
+    }
+    for id in ["card-first", "card-second"] {
+        let card = json!({"card_id":id,"snapshot_id":"same","block":42,"analyst_summary":"<img> private reason","verdict":"REJECT","runtime":{"session_id":id}});
+        fs::write(state.join(format!("cards/{id}.json")), card.to_string())?;
+    }
+    let trace = json!({"card_id":"card-first","session":"card-first","snapshot":{"snapshot_id":"same","block":42},"trace":{"task":"private prompt"}});
+    for id in ["card-first", "card-second"] {
+        fs::write(state.join(format!("traces/{id}.json")), trace.to_string())?;
+    }
+    fs::write(
+        state.join("audit/dex_alerts.jsonl"),
+        b"\xff\n{\"card_id\":\"card-first\",\"sent\":false,\"delivery\":\"not-validated\"}",
+    )?;
+    fs::write(
+        state.join("memory/settlements.jsonl"),
+        r#"{"card_id":"card-second","snapshot_id":"same","block":42,"outcome_class":"INELIGIBLE"}"#,
+    )?;
+    let index = client.get(&base).send()?.json::<Value>()?;
+    assert_eq!(index.as_array().unwrap().len(), 3);
+    assert!(!index.to_string().contains("private"));
+    let html = client
+        .get(format!("{url}/api/summary"))
+        .send()?
+        .json::<Value>()?;
+    for id in ["card-first", "card-second"] {
+        assert!(
+            html["html"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("#/reports/{id}"))
+        );
+    }
+    let first = client
+        .get(format!("{base}/card-first"))
+        .send()?
+        .json::<Value>()?;
+    let second = client
+        .get(format!("{base}/card-second"))
+        .send()?
+        .json::<Value>()?;
+    assert_eq!(first["evidence"], trace);
+    assert_eq!(first["delivery"]["sent"], false);
+    assert!(first["settlement"].is_null());
+    assert!(second["evidence"].is_null() && second["delivery"].is_null());
+    assert_eq!(second["settlement"]["outcome_class"], "INELIGIBLE");
+    std::os::unix::fs::symlink(
+        state.join("cards/card-first.json"),
+        state.join("cards/card-link.json"),
+    )?;
+    for id in [
+        "card-link",
+        "card-first%2F",
+        "card-first.json",
+        "card-second/extra",
+    ] {
+        assert_eq!(client.get(format!("{base}/{id}")).send()?.status(), 400);
+    }
     let post = |action: &str, origin: &str, secret: &str| {
         client
             .post(format!("{url}/api/{action}"))

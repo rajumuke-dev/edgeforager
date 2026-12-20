@@ -94,6 +94,12 @@ Choose a command based on what you want to do next.
 
 Open **Findings** to inspect each verdict and its evidence. A `REVIEW` verdict means an idea merits investigation. The score ranks candidates and does not predict returns.
 
+Select **View decision report** on any finding to see the saved snapshot, analyst recommendation, review checks and any later paper outcome. **Reports** lists recent decisions and completed studies. A decision link stays tied to that card even if another scan uses the same block.
+
+The run timeline follows the recorded UTC timestamps. When two researcher sessions overlap, their activity appears side by side for that interval. It returns to one column as soon as a single session remains. A dash means the event time was unavailable. The existing research scheduler still runs workers sequentially.
+
+Reports are private. Study tool arguments and results can contain research text. Decision traces retain named checks, selected results and fingerprints in place of raw portfolio tool output. Expand a call in the timeline to inspect the task or returned evidence. The report marks missing history and truncated excerpts. Only completed studies and saved decisions have reports.
+
 **Bedrock sends prompts and tool results, including private data they contain, to AWS.** Hosted inference requires a Bedrock model and an explicit `--bedrock-region` on each run or watch. AWS charges can apply. Local scans have no automatic cloud fallback.
 
 ## Architecture

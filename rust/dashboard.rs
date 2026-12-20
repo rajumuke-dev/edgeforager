@@ -3,17 +3,25 @@ mod reports;
 use crate::{read_json, state};
 use anyhow::{Result, ensure};
 use serde_json::Value as V;
-fn cards(limit: usize) -> Result<Vec<V>> {
-    let mut paths = std::fs::read_dir(state().join("cards"))?
+fn recent_cards(root: &std::path::Path) -> Result<Vec<PathBuf>> {
+    let dir = root.join("cards");
+    if !dir.try_exists()? || !dir.symlink_metadata()?.is_dir() {
+        return Ok(vec![]);
+    }
+    let mut paths = std::fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|v| v == "json"))
+        .filter(|p| !p.is_symlink() && p.extension().is_some_and(|v| v == "json"))
         .collect::<Vec<_>>();
     paths.sort_by_cached_key(|p| std::cmp::Reverse(p.metadata().and_then(|m| m.modified()).ok()));
-    let mut cards = paths
+    paths.truncate(100);
+    Ok(paths)
+}
+fn cards(limit: usize) -> Result<Vec<V>> {
+    let root = state();
+    let mut cards = recent_cards(&root)?
         .iter()
-        .take(100)
-        .filter_map(|p| read_json(p).ok())
+        .filter_map(|p| reports::saved_card(&root, p.file_stem()?.to_str()?).map(|(c, _)| c))
         .collect::<Vec<_>>();
     cards.sort_by(|a, b| score(b).total_cmp(&score(a)));
     cards.truncate(limit);
@@ -263,6 +271,10 @@ fn handler(
             .to_vec(),
         ),
         "/app.js" => ("text/javascript", include_bytes!("web/app.js").to_vec()),
+        "/timeline.js" => (
+            "text/javascript",
+            include_bytes!("web/timeline.js").to_vec(),
+        ),
         "/reports.js" => ("text/javascript", include_bytes!("web/reports.js").to_vec()),
         p if p == "/api/reports" || p.starts_with("/api/reports/") => {
             (json_type, reports::response(p)?)

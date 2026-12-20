@@ -23,6 +23,9 @@ fn study_dir(root: &Path, id: &str) -> Option<PathBuf> {
 }
 
 fn document(dir: &Path, filename: &str) -> Option<(V, i64)> {
+    if !dir.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
     let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -47,11 +50,20 @@ fn report(root: &Path, id: &str, detail: bool) -> Option<V> {
         .iter()
         .find_map(|n| n["discovery"]["idea"]["name"].as_str());
     let mut entry = json!({"id":id,"completed":completed,"automatic":r["automated"]==true,
-        "quotes":quotes,"title":test,"tests":r["tests_requested"]});
+        "quotes":quotes,"title":test,"tests":r["tests_requested"],"trigger_block":r["trigger_block"]});
+    if let Some(card) = r["trigger_card_id"].as_str().filter(|id| card_id(id)) {
+        entry["trigger_card_id"] = json!(card);
+    }
     if detail {
         if let Some((study, _)) = document(&dir, "study.json") {
             entry["question"] = study["question"].clone();
             entry["overview"] = study["overview"].clone();
+        }
+        if r["question"].is_string() {
+            entry["question"] = r["question"].clone();
+        }
+        if r["discovery"]["overview"].is_object() {
+            entry["overview"] = r["discovery"]["overview"].clone();
         }
         entry["report"] = r;
     }
@@ -73,18 +85,129 @@ fn list(root: &Path) -> Result<Vec<V>> {
     Ok(rows)
 }
 
+pub(super) fn card_id(id: &str) -> bool {
+    id.starts_with("card-")
+        && (6..=250).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+
+fn ledger(root: &Path, name: &str, id: &str) -> Option<V> {
+    use std::io::{BufRead, BufReader};
+    if !root.join(name).parent()?.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(root.join(name))
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    // Keep the allocation bounded even for a damaged ledger. Skip bad
+    // records without hiding a later valid match.
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = reader
+            .by_ref()
+            .take(4 * 1024 * 1024)
+            .read_until(b'\n', &mut line)
+            .ok()?;
+        if read == 0 {
+            return None;
+        }
+        if read == 4 * 1024 * 1024 && !line.ends_with(b"\n") {
+            reader.skip_until(b'\n').ok()?;
+            continue;
+        }
+        if let Ok(text) = std::str::from_utf8(&line)
+            && text.contains(id)
+            && let Ok(row) = serde_json::from_str::<V>(text)
+            && row["card_id"] == id
+        {
+            return Some(row);
+        }
+    }
+}
+
+pub(super) fn saved_card(root: &Path, id: &str) -> Option<(V, i64)> {
+    if !card_id(id) {
+        return None;
+    }
+    document(&root.join("cards"), &format!("{id}.json")).filter(|(v, _)| v["card_id"] == id)
+}
+
+fn decision(root: &Path, id: &str, detail: bool) -> Option<V> {
+    let load = |dir: &str| {
+        document(&root.join(dir), &format!("{id}.json")).filter(|(v, _)| v["card_id"] == id)
+    };
+    let (c, time) = saved_card(root, id)?;
+    let completed = c["created_utc"]
+        .as_str()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map_or(time, |t| t.timestamp_millis());
+    let mut entry = json!({"id":id,"completed":completed,"decision":true,
+        "title":c["alpha_metrics"]["instrument"],"verdict":c["verdict"],"block":c["block"]});
+    if detail {
+        if let Some((trace, _)) = load("traces").filter(|(v, _)| {
+            v["snapshot"]["snapshot_id"] == c["snapshot_id"]
+                && v["snapshot"]["block"] == c["block"]
+                && v["session"] == c["runtime"]["session_id"]
+        }) {
+            entry["evidence"] = trace;
+        } else if let Some(s) = findings::snapshot(&root.join("staged"), &c) {
+            entry["evidence"] = json!({"snapshot":crate::decisions::snapshot_summary(&s)});
+        }
+        if let Some((delivery, _)) = load("delivery") {
+            entry["delivery"] = delivery;
+        } else if let Some(row) = ledger(root, "audit/dex_alerts.jsonl", id) {
+            entry["delivery"] =
+                json!({"reason":row["delivery"],"sent":row["sent"],"dex_screen":row});
+        }
+        entry["settlement"] = json!(
+            ledger(root, "memory/settlements.jsonl", id)
+                .filter(|s| s["snapshot_id"] == c["snapshot_id"] && s["block"] == c["block"])
+        );
+        entry["card"] = c;
+    }
+    Some(entry)
+}
+
+// Match the same recent window as Findings. Older links still resolve directly.
+fn archive(root: &Path) -> Result<Vec<V>> {
+    let mut rows = list(&root.join("research"))?;
+    for path in super::recent_cards(root)? {
+        if let Some(id) = path.file_stem().and_then(|x| x.to_str())
+            && let Some(item) = decision(root, id, false)
+        {
+            rows.push(item);
+        }
+    }
+    rows.sort_unstable_by_key(|row| std::cmp::Reverse(row["completed"].as_i64()));
+    Ok(rows)
+}
+
 pub(super) fn response(path: &str) -> Result<Vec<u8>> {
-    let root = state().join("research");
+    let root = state();
     if path == "/api/reports" {
-        return Ok(serde_json::to_vec(&list(&root)?)?);
+        return Ok(serde_json::to_vec(&archive(&root)?)?);
     }
     let item = path
         .strip_prefix("/api/reports/")
-        .and_then(|id| report(&root, id, true))
-        .context("Report unavailable. Pick another completed study.")?;
+        .and_then(|id| {
+            if card_id(id) {
+                decision(&root, id, true)
+            } else {
+                report(&root.join("research"), id, true)
+            }
+        })
+        .context("Report unavailable. Pick another report.")?;
     Ok(serde_json::to_vec(&item)?)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

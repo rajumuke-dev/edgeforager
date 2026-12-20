@@ -136,13 +136,24 @@ fn parse(text: &str) -> Value {
         .unwrap_or_default()
 }
 
+fn review_checks(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Value {
+    json!({
+        "snapshot":!strval(&p["snapshot_id"]).is_empty() && p["snapshot_id"]==bundle["snapshot_id"],
+        "block":p["block"].is_u64() && p["block"]==bundle["block"],
+        "portfolio":fit["fits_portfolio"]==true,
+        "positive_edge":positive(&metrics["expected_edge_bps"]),
+        "conviction":matches!(strval(&metrics["conviction_tier"]), "HIGH" | "MEDIUM" | "LOW")
+    })
+}
+
 fn assess(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Value {
     let raw = strval(&p["verdict"]).trim().to_uppercase();
     let mut flags = vec![];
-    if strval(&p["snapshot_id"]).is_empty() || p["snapshot_id"] != bundle["snapshot_id"] {
+    let checks = review_checks(bundle, fit, p, metrics);
+    if checks["snapshot"] != true {
         flags.push("Missing or mismatched snapshot citation.");
     }
-    if !p["block"].is_u64() || p["block"] != bundle["block"] {
+    if checks["block"] != true {
         flags.push("Missing, malformed or mismatched block citation.");
     }
     let model = match raw.as_str() {
@@ -152,12 +163,9 @@ fn assess(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Value {
             "INSUFFICIENT_EVIDENCE"
         }
     };
-    let eligible = fit["fits_portfolio"] == true
-        && positive(&metrics["expected_edge_bps"])
-        && matches!(
-            strval(&metrics["conviction_tier"]),
-            "HIGH" | "MEDIUM" | "LOW"
-        );
+    let eligible = checks["portfolio"] == true
+        && checks["positive_edge"] == true
+        && checks["conviction"] == true;
     if model == "REVIEW" && !eligible {
         flags.push("REVIEW failed the deterministic edge or portfolio check.");
     }
@@ -262,8 +270,43 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
     "next_check":comment("next_check","Re-check on subsequent settled snapshot."),"runtime":turn["runtime"]}))
 }
 
+// Keep a small copy of the evidence as it was at decision time, even when
+// public files expire. Do not persist a second portfolio, news body or mandate.
+pub(crate) fn snapshot_summary(b: &Value) -> Value {
+    let social = &b["social_feed"];
+    json!({"snapshot_id":b["snapshot_id"], "block":b["block"], "observed_utc":b["observed_utc"],
+        "source_mode":b["source_mode"],"request_sha256":b["request_sha256"],
+        "sizes":b["deterministic_calc"]["sizes"],"instruments":b["instruments"],
+        "status_source":b["status_feed"]["source"],"status_available":b["status_feed"]["available"],
+        "news_source":social["source"],"news_available":social["available"],
+        "posts":social["posts"].as_array().map(Vec::len),"quarantined":social["quarantined_count"],
+        "feed_errors":b["feed_errors"]})
+}
+
+fn decision_trace(input: &Value, turn: &Value, card: &Value) -> Value {
+    let mut rules = input["edge_rules"].clone();
+    if let Some(obj) = rules.as_object_mut() {
+        obj.retain(|key, v| key == "style" || v.is_boolean() || v.is_number());
+    }
+    let recall = &input["recall"];
+    let parsed = parse(strval(&turn["text"]));
+    json!({"card_id":card["card_id"],"snapshot":snapshot_summary(&input["bundle"]),
+        "session":turn["session"],"trace":turn["trace"],"rules":rules,
+        "track_record":recall["track_record"],"lessons":recall["relevant_lessons"].as_array().map(Vec::len),
+        "oms_connected":input["oms_context"]["connected"],
+        "citation":{"snapshot_id":parsed["snapshot_id"],"block":parsed["block"]},
+        "review_checks":review_checks(&input["bundle"],&input["fit"],&parsed,&input["alpha_metrics"]),
+        "sandbox_checks":turn["decision_checks"]})
+}
+
 pub fn validate(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
     let card = build_card(input, turn, strategy)?;
+    save_json(
+        state()
+            .join("traces")
+            .join(format!("{}.json", strval(&card["card_id"]))),
+        &decision_trace(input, turn, &card),
+    )?;
     save_json(
         state()
             .join("cards")

@@ -133,6 +133,16 @@ fn guest_and_host_checks_agree_on_archive_with_loopback_model() {
     assert_eq!(card["runtime"]["limits_result_seen"], true);
     assert_eq!(card["runtime"]["agent_runtime"], "openshell-b");
     assert_eq!(card["runtime"]["fallback_used"], false);
+    let saved: V = serde_json::from_reader(
+        fs::File::open(home.join("state/traces").join(file.file_name())).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved["card_id"], card["card_id"]);
+    assert_eq!(saved["trace"]["requests"].as_array().unwrap().len(), 2);
+    let tool = &saved["trace"]["requests"][1]["tools"][0];
+    assert_eq!(tool["operations"], json!(["--limits"]));
+    assert_eq!(tool["limits"]["review_allowed"], true);
+    assert!(!saved.to_string().contains("host-only-marker"));
     let log = fs::read_to_string(home.join("state/audit/broker_meta.jsonl")).unwrap();
     assert_eq!(log.lines().count(), 2);
     for marker in [

@@ -25,6 +25,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo test --locked --all-targets
+          node --test tests/timeline.test.cjs
       - name: Exercise release installer and replay through a symlink
         run: |
           export RUSTUP_HOME="$(rustup show home)"
