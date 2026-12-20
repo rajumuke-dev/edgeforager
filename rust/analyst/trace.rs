@@ -37,6 +37,7 @@ fn describe(call: &V, study: bool) -> V {
         && let Some(file) = Path::new(path).file_name().and_then(|f| f.to_str())
         && [
             "snapshot.json",
+            "history.json",
             "alpha_metrics.json",
             "triage.json",
             "private_mandate.json",
@@ -72,6 +73,7 @@ fn describe(call: &V, study: bool) -> V {
             "read_edge_rules",
             "recall_lessons",
             "past_failures",
+            "history",
             "compare_sizes",
             "--help",
         ];
@@ -215,4 +217,19 @@ fn oversized_excerpts_stop_before_the_budget_and_keep_request_times() {
     assert_eq!(data["requests"].as_array().unwrap().len(), 10);
     assert_eq!(data["requests"][2]["tools"][0]["bytes"], 16384);
     assert_eq!(data["requests"][3]["tools"], json!([]));
+}
+
+#[test]
+fn local_history_arguments_and_hits_are_private() {
+    let mut trace = Trace::default();
+    trace.observe(&json!({"messages":[
+       {"role":"assistant","tool_calls":[{"id":"history","function":{"name":"exec","arguments":r#"{"command":"/sandbox/agent agent-worker tools history news SECRET"}"#}}]},
+       {"role":"tool","tool_call_id":"history","content":"SECRET report"}
+    ]}),"lead",false);
+    let data = trace.finish("scan");
+    assert_eq!(
+        data["requests"][0]["tools"][0]["operations"],
+        json!(["history"])
+    );
+    assert!(!data.to_string().contains("SECRET"));
 }

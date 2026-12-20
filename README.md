@@ -76,6 +76,8 @@ The CLI controls the same settings. This example saves a stock and futures watch
 ./edgeforager collect --dry-run
 ```
 
+The [public schedule](docs/operations.md#collection-during-analysis) continues during analysis. A price gap on Base can trigger up to five additional observations of both sizes. The local live analyst can [search prior evidence](docs/operations.md#searching-local-history) without making an external request.
+
 **Providers can see the instruments, search terms and timing.** Keep holdings, risk limits and research questions out of public topics. After setup, use **Private instructions** for a question such as “Does the price move in AMD increase the semiconductor exposure I already have?” The analyst receives those instructions. The collector only receives the public plan.
 
 See [collection controls and overrides](docs/getting-started.md#collection-controls) for venue filters, retention and scheduling.

@@ -413,16 +413,19 @@ pub(super) struct History {
     pub news: Vec<V>,
     pub end: i64,
 }
+pub(super) fn quote_history(end: i64) -> Result<Vec<Observation>> {
+    let repo = crate::root();
+    let full = repo.join("../dex-lab");
+    let archive = if GRID.iter().all(|name| full.join(name).is_file()) {
+        full
+    } else {
+        repo.join("config/replay")
+    };
+    observations(&archive, &crate::state().join("staged"), end)
+}
 impl History {
     pub fn load(start: i64, end: i64) -> Result<Self> {
-        let repo = crate::root();
-        let full = repo.join("../dex-lab");
-        let archive = if GRID.iter().all(|name| full.join(name).is_file()) {
-            full
-        } else {
-            repo.join("config/replay")
-        };
-        let mut rows = observations(&archive, &crate::state().join("staged"), end)?;
+        let mut rows = quote_history(end)?;
         if start < end {
             rows.retain(|r| r.quote.t >= start);
         }

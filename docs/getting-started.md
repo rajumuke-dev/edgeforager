@@ -79,7 +79,7 @@ Use `collection --dry-run` with proposed changes to see the settings without sav
 
 An active watcher reloads collection settings between cycles. **Restart the watcher after changing the private mandate or model.** A command-line `--asset-class` overrides the saved markets for that command. The `all` override selects every market. Omit it to use your chosen subset.
 
-The Base pair, pools and both WETH quote sizes are fixed. Dedicated live `crypto` scans recheck the original route and size after the decision, at least a minute after the first quote and within five minutes. Combined scans rank the general market instruments.
+The Base pair, pools and both WETH quote sizes are fixed. Dedicated live `crypto` scans recheck the original route and size after the decision, at least a minute after the first quote and within five minutes. Combined scans rank the general market instruments. [Collection continues during analysis](operations.md#collection-during-analysis). Public price gaps can trigger up to five extra observations. A finite live Base command can stay open for nearly five minutes after the last primary capture to finish scheduled checks. The [local history tool](operations.md#searching-local-history) lets the live researcher look for prior evidence privately.
 
 ### Research controls
 

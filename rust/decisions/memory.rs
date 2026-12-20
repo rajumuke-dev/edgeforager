@@ -68,6 +68,10 @@ fn visible(r: &Value, b: &Value, strategy: &str) -> bool {
     }
 }
 pub fn recall(bundle: &Value, strategy: &str) -> Result<Value> {
+    Ok(scan_recall(bundle, strategy)?.0)
+}
+
+pub fn scan_recall(bundle: &Value, strategy: &str) -> Result<(Value, Vec<Value>)> {
     let live = bundle["source_mode"] == LIVE;
     let all = ledger("settlements.jsonl")?;
     let selected: Vec<_> = all
@@ -124,11 +128,18 @@ pub fn recall(bundle: &Value, strategy: &str) -> Result<Value> {
         }
         v
     };
-    Ok(
+    let recent = selected
+        .iter()
+        .rev()
+        .take(256)
+        .map(|r| trim(r, false))
+        .collect();
+    Ok((
         json!({"production":live&&(strategy.is_empty()||production(strategy)),"track_record":track,"all_lessons_count":lessons.len(),
         "relevant_lessons":lessons.iter().skip(lessons.len().saturating_sub(10)).map(|l|trim(l,true)).collect::<Vec<_>>(),
         "settled_records":selected.iter().skip(selected.len().saturating_sub(10)).map(|r|trim(r,false)).collect::<Vec<_>>() }),
-    )
+        recent,
+    ))
 }
 
 pub fn memory_md(view: &Value) -> String {

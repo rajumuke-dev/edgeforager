@@ -124,8 +124,12 @@ function preview() {
             (p.event_ids.length ? " · IDs " + p.event_ids.join(", ") : ""),
           "div",
         );
-      if (p.base)
+      if (p.base) {
         row(out, "Base", "WETH/USDC · Both sizes" + (p.base_status ? " · Network status" : ""), "div");
+        row(out, "Public price gap", "Up to 5 extra quotes in 45 seconds", "div");
+        if (!p.stocks.length && !p.commodities.length && !p.event_limit)
+          row(out, "Live checks", "Both sizes for up to 5 minutes after a scan", "div");
+      }
       if (p.topics.length) row(out, "Hacker News", p.topics.join(", "), "div");
       if (p.rss.length)
         row(

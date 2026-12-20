@@ -293,6 +293,24 @@ fn sample(cmd: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?.trim().to_owned())
 }
 
+// A Type=oneshot scanner stays "activating" during its public-only tail.
+// Never use a previous run's idle marker to admit a new study.
+fn model_released(unit: &str, report: &V) -> bool {
+    let field = |prefix: &str| unit.lines().find_map(|s| s.strip_prefix(prefix));
+    match field("ActiveState=") {
+        Some("inactive") => true,
+        Some("activating") => field("InvocationID=").is_some_and(|id| {
+            id.len() == 32
+                && id.bytes().all(|c| c.is_ascii_hexdigit())
+                && report["scan_invocation"] == id
+                && report["stopped_utc"].is_string()
+                && report["cycles_completed"] == 1
+                && report["cycles_failed"] == 0
+        }),
+        _ => false,
+    }
+}
+
 fn scan_window() -> Result<u64> {
     let timers: V = serde_json::from_str(&sample(
         "systemctl",
@@ -320,13 +338,20 @@ fn scan_window() -> Result<u64> {
         .as_str()
         .unwrap()
         .replace(".timer", ".service");
-    ensure!(
-        sample(
-            "systemctl",
-            &["--user", "show", &service, "-p", "ActiveState", "--value"]
-        )? == "inactive",
-        "Scanner busy"
-    );
+    let unit = sample(
+        "systemctl",
+        &[
+            "--user",
+            "show",
+            &service,
+            "-p",
+            "ActiveState",
+            "-p",
+            "InvocationID",
+        ],
+    )?;
+    let scan = read_json(state().join("audit/watch_soak.json"))?;
+    ensure!(model_released(&unit, &scan), "Scanner busy");
     let left = (timer["next"].as_u64().unwrap() / 1_000_000).saturating_sub(now() as u64);
     ensure!(left >= 165, "Insufficient scan window");
     Ok(left)
@@ -561,6 +586,26 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_this_services_finished_private_turn_releases_capacity() {
+        let id = "a".repeat(32);
+        let unit = format!("InvocationID={id}\nActiveState=activating");
+        let mut report = json!({"cycles_completed":1,"cycles_failed":0,"stopped_utc":"2026-12-20T23:00:00Z","scan_invocation":id});
+        assert!(model_released(&unit, &report));
+        assert!(model_released("ActiveState=inactive", &V::Null));
+        assert!(!model_released("ActiveState=activating", &report));
+        assert!(!model_released("ActiveState=failed", &report));
+        assert!(!model_released(
+            &unit.replace(&id, &"b".repeat(32)),
+            &report
+        ));
+        report["cycles_failed"] = json!(1);
+        assert!(!model_released(&unit, &report));
+        report["cycles_failed"] = json!(0);
+        report["stopped_utc"] = V::Null;
+        assert!(!model_released(&unit, &report));
+    }
+
     #[test]
     fn malformed_or_ambiguous_proposals_stay_prose() {
         let line = r#"IDEA {"name":"Test"}"#;
