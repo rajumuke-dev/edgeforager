@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="session" content="{{TOKEN}}" />
+    <title>EdgeForager · Research desk</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon-180.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/mo.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <div class="intro">
+      <div class="sky" aria-hidden="true">{{SKY}}</div>
+      <header class="wrap line">
+        <a class="brand" href="#/findings"
+          ><img src="/logo.svg" alt="EdgeForager" width="188" height="41"
+        /></a>
+        <nav>
+          <button data-view="findings" class="on">Findings <span id="count"></span></button
+          ><button data-view="collection">Collection</button
+          ><button data-view="private">Private instructions</button
+          ><button data-view="system">Activity</button>
+        </nav>
+        <span class="local"
+          ><svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="13" rx="2" />
+            <path d="M8 21h8m-4-4v4" /></svg
+          >Local dashboard</span
+        >
+      </header>
+      <div class="wrap banner">
+        <div class="pitch">
+          <div class="eyebrow">Research desk</div>
+          <h1>Market <em>research.</em></h1>
+          <p id="activity" role="status">Checking the latest activity…</p>
+          <a class="primary" href="#/collection"
+            >Edit collection
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 12h16m-7-7 7 7-7 7" /></svg
+          ></a>
+        </div>
+        <div class="stage">
+          <div class="halo"></div>
+          <div class="flares" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          {{MO}}<img class="solo" src="/mo-solo.png" alt="Mo reaching for a star inside a glass cube" />
+        </div>
+      </div>
+    </div>
+    <div class="wrap content">
+      <div id="message" role="alert" hidden></div>
+      <main>
+        <section id="findings">
+          <div class="line">
+            <h2>Ranked findings</h2>
+            <span id="markets"></span>
+          </div>
+          <div id="cards"></div>
+        </section>
+        <section id="collection" hidden>
+          <div class="line">
+            <h2>Collection settings</h2>
+            <span class="tag">OpenShell A</span>
+          </div>
+          <p>
+            Choose what to request from public feeds. Providers can see the symbols, topics and timing. Keep
+            personal details in Private instructions.
+          </p>
+          <form id="public-form">
+            <div class="layout">
+              <div>
+                <fieldset>
+                  <legend>Markets and instruments</legend>
+                  <label class="check"
+                    ><input type="checkbox" name="markets" value="stocks" />Stocks &amp; ETFs
+                    <small>Yahoo Finance</small></label
+                  >
+                  <label class="sub" data-for="stocks"
+                    >Ticker symbols<input name="stocks" placeholder="NVDA, AMD, TSLA" autocomplete="off"
+                  /></label>
+                  <label class="check"
+                    ><input type="checkbox" name="markets" value="commodities" />Commodity futures
+                    <small>Yahoo Finance</small></label
+                  >
+                  <label class="sub" data-for="commodities"
+                    >Futures symbols<input name="commodities" placeholder="CL=F, GC=F"
+                  /></label>
+                  <label class="check"
+                    ><input type="checkbox" name="markets" value="prediction-markets" />Prediction markets
+                    <small>Polymarket</small></label
+                  >
+                  <div class="sub" data-for="prediction-markets">
+                    <label
+                      >Event IDs <small>Leave blank for active events</small
+                      ><input name="event_ids" placeholder="Comma-separated numeric IDs" /></label
+                    ><label
+                      >Maximum events<input name="event_limit" type="number" min="1" max="30" required
+                    /></label>
+                  </div>
+                  <label class="check"
+                    ><input type="checkbox" name="markets" value="crypto" />Crypto <small>Base</small></label
+                  >
+                  <div class="sub" data-for="crypto">
+                    <p>Uniswap and PancakeSwap · WETH/USDC<br />Both 0.07 and 0.70 WETH are always quoted.</p>
+                    <label class="check"
+                      ><input name="base_status" type="checkbox" />Base network status</label
+                    >
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Discussion and news</legend>
+                  <label class="check"><input type="checkbox" name="hacker_news" />Hacker News search</label>
+                  <label class="sub" id="topics"
+                    >Public topics <small>Separate with commas</small
+                    ><input name="topics" placeholder="Use market defaults"
+                  /></label>
+                  <label class="check"
+                    ><input type="checkbox" name="rss" value="fed" />Federal Reserve press releases
+                    <small>RSS</small></label
+                  >
+                  <label class="check"
+                    ><input type="checkbox" name="rss" value="hn" />Hacker News front page
+                    <small>RSS</small></label
+                  >
+                </fieldset>
+              </div>
+              <div>
+                <fieldset>
+                  <legend>Watch schedule</legend>
+                  <label
+                    >Market scans, seconds<input type="number" required name="interval" min="1" max="86400"
+                  /></label>
+                  <label
+                    >News and status, seconds<input
+                      type="number"
+                      required
+                      name="news_interval"
+                      min="1"
+                      max="604800"
+                  /></label>
+                  <p>
+                    News runs on the first eligible market cycle. A scan can take longer than the target
+                    interval.
+                  </p>
+                  <label
+                    >Public history, days<input
+                      name="retention_days"
+                      type="number"
+                      min="0"
+                      max="3650"
+                      required
+                  /></label>
+                  <p>
+                    Zero keeps all history. A positive limit deletes older Rust snapshots and eligible news
+                    after a successful scan. Cards and lessons stay.
+                  </p>
+                </fieldset>
+                <fieldset class="preview">
+                  <legend>Public request preview</legend>
+                  <div id="preview"></div>
+                  <small>Local preview only. Saving applies on the next scan. Start monitoring with</small
+                  ><code>./edgeforager watch</code>
+                </fieldset>
+              </div>
+            </div>
+            <footer>
+              <span id="dirty"></span><button type="reset">Reset</button
+              ><button class="primary">Save collection</button>
+            </footer>
+          </form>
+        </section>
+        <section id="private" hidden>
+          <div class="line">
+            <h2>Private instructions</h2>
+            <span class="tag">OpenShell B</span>
+          </div>
+          <p>
+            Your research question guides the analyst. The public collector never receives it. If you opt into
+            Bedrock, private prompts and tool results go to AWS.
+          </p>
+          <form id="private-form">
+            <fieldset>
+              <legend>Research mandate</legend>
+              <label
+                >What should the analyst look for?<textarea
+                  name="mandate"
+                  rows="6"
+                  maxlength="4096"
+                  required
+                ></textarea>
+              </label>
+              <div class="line">
+                <small id="private-hint"></small><button class="primary">Save instructions</button>
+              </div>
+            </fieldset>
+          </form>
+        </section>
+        <section id="system" hidden>
+          <h2>Activity</h2>
+          <div class="grid" id="metrics"></div>
+          <h2>Model catalog</h2>
+          <div id="models"></div>
+        </section>
+      </main>
+      <div class="foot">EdgeForager · Research only · No trading or signing</div>
+    </div>
+  </body>
+</html>

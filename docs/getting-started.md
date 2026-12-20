@@ -1,158 +1,172 @@
 # Getting started on a DGX Spark or Amazon EC2
 
-EdgeForager runs on the Linux machine where you enter the commands. Pick the machine first, then choose where the analyst model runs. A DGX Spark can use Bedrock, and an EC2 host with suitable hardware can serve its own model.
+EdgeForager runs on the Linux host where you enter commands. The Rust CLI can replay historical quotes, collect live data or ask OpenClaw to analyze a snapshot.
 
-| Goal | What you need | Start here |
-|---|---|---|
-| Try a recorded example | Linux and Python 3.11+ | [First replay](#first-replay) |
-| Keep inference on your machine | OpenClaw, OpenShell and a tool-capable local model | [Local inference](#local-inference) |
-| Scan without downloading weights | OpenClaw, OpenShell and authorized Bedrock access | [Amazon Bedrock](#amazon-bedrock) |
-| Compare several historical ideas in parallel | Full JDK 17+ and PySpark, no model | [Parallel backtests](#parallel-backtests) |
-
-**Privacy and cost.** For local inference, the host relays requests from OpenShell B to a loopback model server. The public collector still contacts market feeds. A Bedrock scan sends analyst prompts and tool results to AWS. They can include portfolio details, mandate, orders, positions, lessons and other staged data. Each scan can make several paid requests. Use synthetic data first. Only use Bedrock for data you are authorized to share. Even with local inference on EC2, the instance stores your data. EdgeForager places no orders.
+| Goal | What you need |
+|---|---|
+| [Replay a recorded example](#first-replay) | A Linux checkout and the [Rust build tools](rust-install.md) |
+| [Preview or collect market data](#collection-controls) | A built CLI for preview, plus a running OpenShell gateway for live collection |
+| [Keep inference local](#local-inference) | OpenClaw, OpenShell and a tool-capable local model |
+| [Use Amazon Bedrock](#amazon-bedrock) | OpenClaw, OpenShell, AWS CLI v2 and authorized Bedrock access |
+| [Compare multiple ideas](#parallel-backtests) | The same native CLI and historical data |
 
 ## Choose a host
 
 ### Local DGX Spark
 
-Open a terminal on the Spark as your normal Linux user. For local models use the existing library under `~/Models`. Check its README and catalog if present before adding weights. The installer never downloads weights or changes model files. Continue to [First replay](#first-replay).
+Open a terminal as your normal Linux user. Keep local weights in `~/Models`. Check `~/Models/README.md` and `~/Models/catalog.json` before adding models. The installer leaves model files untouched.
 
 ### EC2 over SSH
 
-Ask the instance owner for an existing Linux host, its SSH username and address, and the approved connection method. You need a writable home directory and permission to install any missing prerequisites. For the tested OpenShell microVM configuration the host also needs usable KVM. On virtual EC2 hosts, ask the administrator to check [AWS nested virtualization support](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) and enable it on a supported instance if required. An ordinary SSH login alone does not grant KVM or Bedrock access. Replay and the Bedrock probe work without KVM.
+Use a Linux instance with a writable home directory and an approved SSH connection. The OpenShell microVM configuration requires usable KVM. Check [AWS nested virtualization support](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) with your administrator when choosing a virtual host. Historical replay and a standalone Bedrock probe can run without KVM.
 
-From your laptop, use your assigned SSH alias or adapt this [EC2 SSH example](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-linux-inst-ssh.html). Verify the host fingerprint with the administrator. Keep the private key on your laptop.
+From your laptop, use your assigned SSH alias or adapt the [AWS SSH example](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-linux-inst-ssh.html). Verify the host fingerprint and keep the private key on your laptop.
 
 ```bash
 chmod 400 ~/.ssh/research.pem
 ssh -i ~/.ssh/research.pem ubuntu@YOUR_EC2_HOST
 ```
 
-Run the remaining commands **inside the SSH session**. The Ubuntu example uses `ubuntu`. Amazon Linux commonly uses `ec2-user`. Use a dedicated account and encrypted storage for sensitive work. No public application ports are needed. EC2 compute and storage charges may continue after you disconnect.
+Run the remaining host commands **inside the SSH session**. The instance stores your profile and cards even when inference is local. Use a dedicated account and encrypted storage for sensitive work. Keep the dashboard port private. Compute and storage charges can continue after disconnection.
 
 ## First replay
 
-Check `python3 --version`. Use Python 3.11 or newer. On a fresh Ubuntu 24.04 host an administrator can install the basics with `sudo apt-get install git python3 python3-venv`. Clone with an account that has access, or use an authorized checkout supplied by the instance owner. Skip the clone if you already have one.
+Use a checkout containing `Cargo.toml`, `rust/` and `config/`. On Linux, install a recent stable Rust toolchain with Cargo, a C compiler, CMake and binutils. The [installation guide](rust-install.md) covers minimum versions and existing installations.
 
 ```bash
-git clone https://github.com/weijianzhg/edgeforager.git
-cd edgeforager
 ./install.sh --check --replay
 ./edgeforager backtest --idea config/ideas/small-gap.json \
   --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
 ```
 
-Under `strategy` expect one signal, one observed follow-up and zero positive follow-ups. The replay prints JSON and creates no research card. This is enough to explore the included data without a model, AWS account, GPU or Java.
+The first launch builds the release binary and needs access to uncached dependencies. In the JSON output, `strategy` should show one signal, one observed follow-up and zero positive follow-ups. This example needs no profile, GPU, model or cloud account.
+
+## Collection controls
+
+To explore a new plan without changing an existing installation, use a separate directory. Set the same environment variable in each terminal you use for this example.
+
+```bash
+export EDGEFORAGER_HOME="$HOME/.edgeforager-demo"
+./edgeforager dashboard
+```
+
+Open [the dashboard](http://127.0.0.1:18895/), then select **Collection**. Choose markets and instruments, enter any public search terms and review the public request preview before saving. Saving does not contact the feeds. Use **Private instructions** after profile setup for the analyst’s research question. A provider can observe requested symbols, keywords, IP address and timing.
+
+The CLI edits the same `collection.json` file. Run these commands in a second terminal to save a plan and inspect it locally.
+
+```bash
+export EDGEFORAGER_HOME="$HOME/.edgeforager-demo"
+./edgeforager collection --markets stocks,commodities \
+  --stocks NVDA,AMD,TSLA --commodities CL=F,GC=F \
+  --topics "semiconductors,oil supply" --hacker-news true --rss fed,hn \
+  --interval 300 --news-interval 1800
+./edgeforager collection
+./edgeforager collect --dry-run
+```
+
+Use `collection --dry-run` with proposed changes to see the settings without saving. Use `collect --dry-run` to see the public plan for a scan. Once OpenShell is ready, `./edgeforager collect` fetches one live snapshot without running the analyst.
+
+| Control | Behavior |
+|---|---|
+| `--markets` | Comma-separated `stocks`, `commodities`, `prediction-markets`, `crypto` or `all`. Use `--venues` to narrow the selection to matching providers. |
+| `--venues` | Available values are `equities-public`, `futures-energy`, `polymarket` and `base-dex`. Specifying only venues selects their markets. |
+| `--stocks`, `--commodities` | Up to 32 distinct uppercase symbols per market. Use Yahoo Finance ticker conventions. |
+| `--event-ids`, `--event-limit` | Up to 30 distinct numeric Polymarket event IDs. Leave IDs empty to request active events. The limit ranges from 1 to 30. |
+| `--topics`, `--hacker-news` | Up to 12 comma-separated public search terms. An empty list uses [market defaults](../config/sources.json). Use `--hacker-news false` to stop searches. |
+| `--rss`, `--base-status` | Approved RSS feeds are `fed` and `hn`. Pass `--rss ""` to clear both. Base status can be disabled with `--base-status false`. |
+| `--interval`, `--news-interval` | Target intervals in seconds. A persistent watcher checks news and status on the first eligible market cycle. A slow cycle can delay the next one. |
+| `--retention-days` | Zero retains history. A positive value of up to 3,650 deletes eligible older Rust snapshots and public news after successful scans. Cards and lessons remain. |
+
+An active watcher reloads collection settings between cycles. **Restart the watcher after changing the private mandate or model.** A command-line `--asset-class` overrides the saved markets for that command. The `all` override selects every market. Omit it to use your chosen subset.
+
+The Base pair, pools and both WETH quote sizes are fixed. Dedicated live `crypto` scans recheck the original route and size after the decision, at least a minute after the first quote and within five minutes. Combined scans rank the general market instruments.
 
 ## Prepare for analyst scans
 
-Skip this section for backtests. Both options start with one OpenClaw lead per scan. With local inference, the lead can ask for help inside the same sandbox. The agent, tools and rule checks run inside OpenShell B. The host CLI supports optional channel setup and alerts.
-
-1. Install the [OpenClaw CLI](https://docs.openclaw.ai/install) and [OpenShell CLI and gateway](https://github.com/ai-openshell/openshell/blob/main/docs/about/installation.mdx) for your Linux architecture. The tested versions were OpenClaw 2026.12.16 and OpenShell 0.1.12. For the microVM path use a package with the VM driver, such as the [0.1.12 Linux package](https://github.com/ai-openshell/openshell/releases/tag/v0.1.12). The [0.1.13 core release](https://github.com/ai-openshell/openshell/releases/tag/v0.1.13) omits the drivers. If you lack installation privileges, ask the host owner to prepare these tools.
-2. Run the checks below. For the microVM path, confirm the Linux user can access `/dev/kvm`. A connected gateway alone does not prove a sandbox will start.
-3. Allow the gateway to pull `ghcr.io/openclaw/openclaw:2026.12.16` for B and `docker.io/library/python:3.12-slim` for A. Check that the gateway supports bidirectional `sandbox exec --no-tty --no-login-shell` with the [agent check](operations.md#integration-tests). Live collection also needs the [approved feeds](../policies/collector.yaml). Keep the broker and dashboard on loopback.
+1. Install [OpenClaw](https://docs.openclaw.ai/install) and [OpenShell](https://github.com/ai-openshell/openshell) on the host. Start the OpenShell gateway and check the tools below. For a microVM host, confirm access to `/dev/kvm`.
+2. Allow the gateway to pull `docker.io/library/debian:trixie-slim` for the public collector and `ghcr.io/openclaw/openclaw:2026.12.16` for the analyst. The [collector policy](../policies/collector.yaml) lists approved endpoints. The [analyst policy](../policies/agent.yaml) has no public network destinations.
+3. Choose local inference or Bedrock. The host relays model requests from the sandbox. OpenClaw and the analyst’s tools run inside OpenShell B.
 
 ```bash
 openclaw --version
 openshell --version
 openshell status
-test -r /dev/kvm && test -w /dev/kvm && echo 'KVM accessible'
+./install.sh --check
 ```
-
-The scan installer links the checkout under `~/.local/bin` and preserves an existing EdgeForager profile. A replay install leaves existing command links in place. Keep the checkout in place. Optional Python packages go into `.venv` and the launcher uses them automatically. Add `--check` to check installed prerequisites without installing packages, configuring a profile or calling a model.
 
 ## Local inference
 
-1. Run `./edgeforager models list`. For managed models, compare the GGUF locations in [models.json](../config/models.json) with your library. For split models, put every numbered shard in the same directory. A **READY** label checks that the files exist and are nonempty. Install a compatible [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) on your path, or set `export EDGEFORAGER_LLAMA_SERVER=/absolute/path/to/llama-server`. For an existing local service, follow [operator endpoint setup](private-model.md) instead.
-2. Run the commands below. In the setup wizard choose **Local only** for alerts and a **READY** chat model or configured **ENDPOINT**. Leave the USDC paper balance blank for the first test. An optional decision specialist is unnecessary for this example.
-3. Look for the selected model, `provider=edgeforager-local`, a saved card and disabled alerts. The first scan uses a historical quote. The second contacts live feeds and requests another quote after analysis, within the five-minute alert window.
+Use `./edgeforager models list` to see the available models. For managed models, compare [models.json](../config/models.json) with the paths in your library. A **READY** label indicates that the GGUF files, including all expected shards, exist and are nonempty. Install a compatible [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) on your path or set `EDGEFORAGER_LLAMA_SERVER` to its absolute path.
+
+For an existing local server, use the [operator endpoint configuration](private-model.md#set-up-an-operator-endpoint). The server must advertise its alias at `/v1/models` and support streaming tool calls at `/v1/chat/completions`. An **ENDPOINT** label indicates a configured server. The operator controls its logs and data handling.
+
+Create a profile. Choose local-only alerts and an installed chat model or configured local endpoint. A new profile can leave the paper USDC balance blank. If you use `./install.sh` instead, it creates missing command links, starts setup only for new profiles and preserves existing profiles.
 
 ```bash
-./install.sh --check
-./install.sh
+./edgeforager setup
 ./edgeforager resources
-./edgeforager run --asset-class crypto --strategy test-local
-./edgeforager run --asset-class crypto --live
+./edgeforager collect --dry-run
+./edgeforager run --live
 ```
 
-To change an existing profile, use `./edgeforager models use inkling-2-mini` with an installed model ID. A missing or stopped local model never triggers cloud inference.
+For an archive-based analyst test, run `./edgeforager run --asset-class crypto --strategy test-local`. It still needs an analyst model, a configured WETH size and the OpenShell gateway. To monitor the saved markets for five live cycles, run `./edgeforager watch --cycles 5 --no-live-decision`. Omit the cycle limit for continuous monitoring. The optional specialist is a separate service.
 
 ## Amazon Bedrock
 
-A CPU-only host can use this route. Ask your administrator for a region with GPT-OSS access and an [IAM role with Bedrock Runtime permissions](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html) for the selected model. The relevant actions are `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream`. For example, the 20B foundation model ARN in Ireland is `arn:aws:bedrock:eu-west-1::foundation-model/openai.gpt-oss-20b-1:0`.
+**Each hosted scan sends prompts and tool results to AWS.** These may include portfolio details, research instructions, positions and previous lessons. Use synthetic data first. Each scan can make several billable requests. Local model failures never trigger automatic cloud inference.
 
-- On EC2, prefer an attached instance role with limited access. The SDK resolves its temporary credentials on the instance.
-- For an existing named AWS profile on the execution host, set `export AWS_PROFILE=my-profile`. For IAM Identity Center, refresh it with `aws sso login --profile my-profile` if needed. Keep credentials out of EdgeForager configuration and Git.
-- Allow HTTPS to the [regional Bedrock Runtime chat endpoint](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html). The host broker signs requests. OpenShell B keeps the same network policy.
+Install AWS CLI v2 with support for `aws configure export-credentials`. Use an authorized instance role or a named profile on the execution host, such as `export AWS_PROFILE=my-profile`. Keep credentials out of EdgeForager settings and Git. Choose a region with access to the selected GPT-OSS model and [Bedrock Runtime](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html). The host signs each request using temporary or configured credentials.
 
-**Try a synthetic request first.** This installs the optional SDK and checks a streamed function call. The probe is billable. It uses no portfolio or sandbox and never executes the returned tool. Change the example region to match your authorization.
+The following **billable synthetic probe** checks for a streamed tool call without sending a portfolio or executing the returned tool. Replace the example region with your authorized region.
 
 ```bash
-./install.sh --replay --bedrock
 ./edgeforager models probe bedrock-oss-20b --bedrock-region eu-west-1
 ```
 
-Expect `Bedrock streamed the expected tool call`. For GPT-OSS 120B, substitute `bedrock-oss-120b`. To try a full analyst run, complete [scan prerequisites](#prepare-for-analyst-scans) first. Use a fresh account or a separate data directory for paper tests. The following example keeps a new demo profile separate from the default one. The EdgeForager data directory persists across runs. Each scan gets a fresh OpenClaw profile inside B.
+Look for `"tool_call_verified": true`. For a full scan, complete the [sandbox prerequisites](#prepare-for-analyst-scans) first. The following creates a separate paper profile, then analyzes a historical Base quote using hosted inference.
 
 ```bash
 export EDGEFORAGER_HOME="$HOME/.edgeforager-bedrock-demo"
 ./install.sh --bedrock
-./edgeforager models list
+./edgeforager config show
 ./edgeforager run --asset-class crypto --strategy test-bedrock --bedrock-region eu-west-1
 ```
 
-A new profile selects `bedrock-oss-20b` with sample holdings, local alerts and no local specialist. If the profile already exists, check the starred model and delivery settings before proceeding. Use `./edgeforager models use bedrock-oss-20b` to switch models. **Every Bedrock run or watch requires an explicit region**, including when the model is saved. The command grants permission for that process to send analyst data to AWS. The included systemd timers do not grant this permission.
+A fresh Bedrock installation selects `bedrock-oss-20b`, local delivery and no local specialist. Existing profiles keep their model. Use `./edgeforager models use bedrock-oss-20b` or select `bedrock-oss-120b` if authorized. **Every hosted run or watch requires an explicit region.** For one paid live cycle, run `./edgeforager watch --asset-class crypto --cycles 1 --bedrock-region eu-west-1`. The included systemd services do not opt in to AWS.
 
-Check for `provider=edgeforager-bedrock`, a saved card and `Alert: disabled` with a fresh sample profile. The model's verdict can vary. For a live scan or one monitoring cycle, choose one command below. Omitting the cycle limit or setting `--cycles 0` starts ongoing paid inference. Stop it with Ctrl+C.
-
-```bash
-./edgeforager run --asset-class crypto --live --bedrock-region eu-west-1
-./edgeforager watch --asset-class crypto --cycles 1 --bedrock-region eu-west-1
-```
-
-Use `unset EDGEFORAGER_HOME` to return to the default data directory after the demo. The private research vault, automatic studies and local verification suites retain their local model requirements.
+Use `unset EDGEFORAGER_HOME` to return to your default data directory. Historical research studies, automatic studies and sandbox verification use local models.
 
 ## Parallel backtests
 
-DGX Spark is a computer. PySpark is an optional Python interface to Apache Spark. Either host can run the same backtests with two local workers. Each worker gets the complete replay history and evaluates independent ideas. This mode needs enough memory for those copies and the JVM. It does not configure a cluster, call Bedrock or launch OpenClaw.
-
-Install a full [Java 17+ JDK](https://spark.apache.org/docs/latest/api/python/getting_started/install.html), for example `sudo apt-get install openjdk-21-jdk-headless` on Ubuntu 24.04. Check `java -version` and set `JAVA_HOME` to the JDK directory if needed. The first PySpark download is several hundred megabytes.
+The Rust engine shares the same historical data across worker threads. Repeat `--idea` to evaluate a batch.
 
 ```bash
-./install.sh --replay --pyspark
-./edgeforager backtest --engine pyspark \
+./edgeforager backtest --engine parallel \
   --idea config/ideas/small-gap.json --idea config/ideas/news.json \
   --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
 ```
 
-Two ideas produce a JSON array in command-line order. One idea produces one object. Omit `--engine pyspark` to compare the same ideas with the standard Python engine. Spark startup warnings can appear on standard error.
+Two ideas produce a JSON array in command-line order. One idea produces one object. Omit `--engine parallel` to run serially. For historical compatibility, `--engine python` and `--engine pyspark` select native serial and parallel execution. Both work without Python, Spark or Java.
 
 ## View results over SSH
 
-Run `./edgeforager dashboard --terminal` on the host. For a browser view on a private instance, open a second terminal **on your laptop** and forward the dashboard port through SSH.
+Run `./edgeforager dashboard --terminal` on the host. For a browser view, start `./edgeforager dashboard` on the same host with the same data directory. In a second terminal on your laptop, forward the dashboard over SSH.
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18895:127.0.0.1:18895 \
   -i ~/.ssh/research.pem ubuntu@YOUR_EC2_HOST
 ```
 
-Run `./edgeforager dashboard` in the original remote shell with the same data directory, then open [the dashboard](http://127.0.0.1:18895/) on your laptop. The dashboard has no authentication. Avoid shared hosts and keep the port closed to public traffic. Stop the dashboard and tunnel with Ctrl+C in their respective terminals.
+Open [the dashboard](http://127.0.0.1:18895/) on your laptop. The dashboard has no user login. Keep it on loopback, avoid shared hosts and stop both processes with Ctrl+C when finished.
 
 ## Troubleshooting
 
-| Symptom | What to check |
+| Symptom | Check |
 |---|---|
-| Python cannot create a virtual environment | Install the matching Python venv package. Check that the checkout is writable. |
-| OpenShell disconnected | For a systemd user installation try `systemctl --user start openshell-gateway.service`, then `openshell status`. Check the VM driver and KVM access if sandbox creation fails. |
-| Weights missing | Check paths, split GGUF files and the server executable. Use an operator endpoint or the explicit Bedrock option if the host has no weights. |
-| AWS login or HTTP 403 error | Check the role or selected profile on the execution host, region, invocation permissions and model availability. Repeat the synthetic probe. |
-| Java gateway failed | Use a full JDK with `jdk.incubator.vector`. Check `JAVA_HOME` and start a shell without Spark Connect or submit overrides. |
-| Port 18890 in use | Finish any other scan or watcher on this host before starting a new one. |
+| Build fails | Check Rust and Cargo versions, CMake, C compiler, writable checkout and access to missing crates. |
+| OpenShell disconnected | Check `openshell status`, VM driver availability and KVM access on microVM hosts. |
+| Missing weights | Verify model paths, split GGUF files and the server executable. |
+| AWS credential or HTTP 403 error | Verify the active identity, region and model permissions before retrying a billable probe. |
+| Different markets than expected | Run `./edgeforager collection` and `./edgeforager collect --dry-run` in the same data directory as the watcher. Check for an explicit market override. |
 
-See [operations](operations.md) for profiles, monitoring and alerts, and [architecture](../ARCHITECTURE.md) for data boundaries.
-
-## What was tested
-
-In a previous test with sandboxed tools and host-side OpenClaw on 20 December 2026, a Linux DGX Spark running Python 3.12 completed the recorded case with local Inkling 2 Mini and with Bedrock GPT-OSS 20B in `eu-west-1`. Both cards recorded sandboxed `exec`, valid citations and no fallback. A single live Bedrock monitoring cycle collected both quotes, saved a card and settled the result with delivery disabled. GPT-OSS 120B passed the streamed tool-call probe. The two-idea replay produced identical JSON using Python and PySpark 4.3.0 with Corretto 21.
-
-The installer was also checked in a fresh Linux home without model weights. The EC2 instructions have not been exercised on a running instance. Check SSH, KVM, the OpenShell gateway and IAM access on your own host before relying on live scans.
+The [Rust install guide](rust-install.md) describes offline tests, upgrades and the optional performance comparison. Historical Python benchmark reports apply to earlier versions. Verify your own gateway, model and permissions before relying on a live deployment.

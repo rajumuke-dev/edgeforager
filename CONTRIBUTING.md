@@ -1,53 +1,51 @@
 # Contributing to EdgeForager
 
-Start with the [offline replay](README.md#try-it-offline) and the [architecture](ARCHITECTURE.md). The [engineering priorities](docs/improvements.md) describe known issues and the behavior a fix should demonstrate.
+Start with the [offline replay](README.md#try-it-offline) and [architecture](ARCHITECTURE.md). Use a Linux checkout with the [Rust build tools](docs/rust-install.md).
 
 ## Run the tests
 
-Use Linux and Python 3.11 or later. The offline tests and CLI use only the standard library. Run these commands from the repository root.
-
 ```bash
-python3 -m unittest discover -s tests -v
-python3 ./edgeforager --help
+./install.sh --check --replay
+cargo fmt --all -- --check
+cargo test --locked --all-targets
+./edgeforager --help
 ```
 
-For a focused change, select one test file. For example, after changing order sizing, run `python3 -m unittest discover -s tests -p 'test_sizing.py'`.
+For a focused change, run `cargo test --locked --test collection` for public plan handling, `cargo test --locked --test replay` for the offline CLI or `cargo test --locked research::market` for pricing and scoring. Run the [offline benchmark](docs/rust-install.md#check-correctness-and-measure-offline-replay) when comparing replay performance with a trusted historical checkout.
 
-Changes to model routing, sandbox policies or public requests also need [integration checks](docs/operations.md#integration-tests). Report which checks ran and which needed hardware or services you did not have.
+The [analyst integration test](tests/analyst.rs) includes a separate opt-in test with a synthetic local model. On a prepared OpenShell host, run `cargo test --release --locked --test analyst -- --ignored`. This starts an actual sandbox and may pull its image. Distinguish unit tests from observed sandbox behavior in your report. Run live tests only with appropriate services, synthetic profiles and permission to contact the selected feeds.
 
 ## Find the right code
 
 | Area | Start here |
 |---|---|
-| CLI and scan lifecycle | [Commands](src/cli.py) · [Watcher](src/watch.py) |
-| Public feeds | [Worker](src/collector_worker.py) · [Import and screening](src/collector.py) · [Source catalog](config/sources.json) |
-| Private analysis | [OpenClaw launcher](src/agent.py) · [Sandbox worker](src/agent_worker.py) · [Local broker](src/broker.py) · [Analyst tools](src/research_tools.py) |
-| Prices and decisions | [Calculator](src/calculator.py) · [Scoring](src/alpha_score.py) · [Validator](src/validator.py) |
-| Historical research | [Studies](src/research.py) · [Replay](src/idea_replay.py) · [Memory](src/memory_engine.py) |
-| Results and messages | [Dashboard](src/dashboard.py) · [Confirmation](src/dex_alerts.py) · [Delivery](src/notifier.py) |
+| Entry point and scan lifecycle | [Main](rust/main.rs) · [CLI](rust/cli.rs) · [Scan and watch](rust/scan.rs) |
+| Public settings and feeds | [Plan](rust/plan.rs) · [Requests](rust/feed.rs) · [Base](rust/base.rs) · [Import and screening](rust/collection.rs) |
+| Dashboard | [HTTP server](rust/dashboard.rs) · [Browser interface](rust/web) |
+| Private analysis | [OpenClaw](rust/analyst.rs) · [OpenShell B](rust/analyst/sandbox.rs) · [Guest](rust/analyst/guest.rs) · [Model routing](rust/analyst/model.rs) |
+| Prices, scoring and decisions | [Market calculations](rust/research/market.rs) · [Validator](rust/decisions.rs) |
+| Historical research | [Study and swarm](rust/research/study.rs) · [Replay](rust/research/replay.rs) · [Memory](rust/decisions/memory.rs) |
+| Delivery | [Channel setup](rust/decisions/channels.rs) · [Alert checks](rust/decisions/alerts.rs) |
 
-## Use a local model server
+## Change public collection
 
-Use the [private endpoint guide](docs/private-model.md) to add a tool-capable OpenAI-compatible server to the user’s `models.local.json`. An endpoint requires no dummy weight file. Keep aliases, credentials and local paths outside the checkout. Select the model with `./edgeforager models use MODEL_ID`. A listing of `ENDPOINT` indicates configuration only.
+For a personal watchlist, use [Collection settings](README.md#choose-what-to-collect). Changing the default instruments for new installations belongs in [config/sources.json](config/sources.json).
 
-## Add a public feed
+1. When adding a feed, define supported public fields and bounds in `Settings` and `Plan`. Validate both the host configuration and the worker input. Keep private instructions, positions, model details and notification settings out of the serialized plan.
+2. Add the request and response parser in [the worker](rust/feed.rs). Limit the [collector policy](policies/collector.yaml) to the required host, HTTP method and path. Keep the [analyst policy](policies/agent.yaml) closed to public destinations.
+3. Update the CLI, dashboard preview and importer together. Test invalid or stale responses, disabled feeds, saved settings and explicit overrides. Verify that changing private inputs leaves public requests unchanged.
+4. Supply a synthetic fixture or a sample you have permission to redistribute. Document the provider and what the request discloses.
 
-1. Add the public instrument list to [config/sources.json](config/sources.json) and implement the corresponding fixed requests in [the worker](src/collector_worker.py). The catalog alone does not change the worker.
-2. Limit the [collector policy](policies/collector.yaml) to the required host, HTTP method and path. Leave the [analyst policy](policies/analyst.yaml) closed to public sites.
-3. Include a small synthetic fixture or a sample you have permission to redistribute. Test malformed and stale responses and confirm that changing private positions or prompts cannot change the public request.
+## Change scoring or replay
 
-## Extend scoring
-
-The [interfaces](src/interfaces.py) define the `EdgeScorer` protocol and a loader for a local Python module exporting `SCORER`. A module under `~/.edgeforager/plugins/` runs with host privileges when loaded. The [scan path](src/cli.py) currently calls [the built-in scorer](src/alpha_score.py) directly. Adding a file alone will not change live results.
-
-Keep costs, funding checks and position limits deterministic. Test threshold values and missing data. A model verdict must never override a failed validation check.
+Keep costs, funding checks and position limits deterministic. Test exact threshold values, missing data and the original route at both quote sizes. A model verdict must never override a failed validation check. A later quote or news revision must never change what was visible to an earlier decision.
 
 ## Before opening a pull request
 
-- Describe the user-visible change, how to reproduce it and the tests you ran.
-- Flag changes to network access, data retention, model routing or alert delivery. Document any new endpoints in the [architecture](ARCHITECTURE.md).
-- Use synthetic examples. Remove keys, private paths, positions, recipient IDs and raw session logs from screenshots and fixtures.
-- If you change [the diagram](docs/architecture.svg), update [the PNG](docs/architecture.png) too. On Linux with GDK Pixbuf and the SVG loader installed, run `gdk-pixbuf-thumbnailer -s 1680 docs/architecture.svg docs/architecture.png`.
+- Describe the user-visible change, reproduction steps and tests. Identify any missing hardware or service checks.
+- Flag changes to network access, retention, model routing or alerts. Document new endpoints and permissions.
+- Remove credentials, private paths, positions, recipient IDs and raw logs from screenshots and fixtures.
+- If you change [the architecture diagram](docs/architecture.svg), update [the PNG](docs/architecture.png) too.
 
 ## Contribution terms
 

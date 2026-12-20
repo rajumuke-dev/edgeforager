@@ -25,11 +25,11 @@ The host prints the private study directory under `~/.edgeforager/state/research
 
 ```mermaid
 flowchart TB
-    A["OpenShell A · fixed public requests, no agent"] --> B["Host · time stamps, deduplication, screening"]
-    B --> N["Append-only story revisions and quote archive"]
+    A["OpenShell A · configured public requests, no agent"] --> B["Host · time stamps, deduplication, screening"]
+    B --> N["Retained story revisions and quote archive"]
     B --> Q["Quarantine · no suspect text to agents"]
     N --> D["Host · discovery cutoff and scheduled quotes only"]
-    D --> R["Disposable OpenShell research vault · shared scratch"]
+    D --> R["Disposable OpenShell research vault · shared notes"]
     R --> P["Host · accept data-only rules and freeze proposals"]
     N --> E["Trusted chronological evaluator"]
     P --> E
@@ -38,16 +38,16 @@ flowchart TB
     L --> M["Optional OpenClaw alert"]
 ```
 
-- **Collection.** Fixed requests fetch both Base quote sizes, a status summary and two Hacker News searches. Each search requests up to four stories. The host deduplicates, checks instruction patterns and uses local Nemotron when enabled. Suspect text and failed classifications are withheld. A classifier can miss an attack. The vault assumes every snippet and every peer contribution could be hostile.
-- **Research.** Each study gets a new temporary OpenClaw profile, local provider with no model fallback, separate workspace and the [agent policy](../policies/agent.yaml) with no allowed network endpoints. The host requires an observed OpenShell supervisor denial for a probe before staging study files. The probe tests one destination. It cannot certify the entire machine. OpenClaw sessions and tools run together inside the disposable vault. Local inference runs on the host.
-- **Collaboration.** The default is one lead. Use `--agents` to request up to six lead sessions per round, each with optional helpers. They share the local model, shell and Python workspace. Researchers can leave files, check each other’s methods and read prior contributions and discovery results. Additional rounds create fresh conversations. The host supplies no personal holdings, live memory, channel credentials or order interface. The host does not import or run code from scratch space.
+- **Collection.** A Base scan requests both quote sizes. Network status, Hacker News topics and the approved RSS feeds are [configurable](operations.md#choose-what-to-collect). Each search requests up to four stories. The host deduplicates, checks instruction patterns and uses local Nemotron when enabled. Suspect text and failed classifications are withheld. A classifier can miss an attack. The vault assumes every snippet and every peer contribution could be hostile.
+- **Research.** Each lead session gets a new temporary OpenClaw profile, local provider with no model fallback, separate workspace and the [agent policy](../policies/agent.yaml) with no allowed network endpoints. The host requires an observed OpenShell supervisor denial for a probe before staging study files. The probe tests one destination. It cannot certify the entire machine. OpenClaw sessions and tools run together inside the disposable vault. Local inference runs on the host.
+- **Collaboration.** The default is one lead. Use `--agents` to request up to six lead sessions per round, each with optional helpers. Each lead receives a fresh sandbox and uses the same local model. The host passes prior notes and discovery results to later sessions in board files. Additional rounds create fresh conversations. The host supplies no personal holdings, live memory, channel credentials or order interface. The host does not import or run code from scratch space.
 - **Evaluation.** Free-form work is welcome. Only a bounded JSON proposal on an `IDEA` line is replayed by trusted host code. The first evaluator supports Base WETH/USDC, the two exact sizes, a minimum modeled spread, optional literal news terms, lookback and horizon. Other hypotheses remain notes. The host records the discovery results before showing them to peers. No evaluation after the holdout boundary is returned to them. Research results cannot update weights, memory, alert thresholds, Telegram or trades.
 
 ## What “known then” means
 
 A discussion published at 09:00 and first recorded at 09:07 is absent from the 09:05 decision. If the headline changes at 09:12, the 09:10 decision can use only the earlier version. When multiple events share a second, the version must be strictly earlier than the decision. A withdrawal closes the prior version. A missing story in a limited search does not prove deletion.
 
-The publication time belongs to the Hacker News discussion. The original publisher may have reported the event earlier. The database begins with actual host captures. Never substitute a current search result, a current comment count or an undated status summary for contemporaneous history. Live crypto uses only recent, still-present, screened versions known before its quote. Missing news coverage gets its own result in the [replay](../src/idea_replay.py).
+The publication time belongs to the Hacker News discussion. The original publisher may have reported the event earlier. The database begins with actual host captures. Never substitute a current search result, a current comment count or an undated status summary for contemporaneous history. Live crypto uses only recent, still-present, screened versions known before its quote. Missing news coverage gets its own result in the [replay](../rust/research/replay.rs).
 
 The evaluator compares the proposed rule to the same market filter without news and to the subset with visible news. It chooses a route at the first quote and reprices the same size and pools later. Selectively collected follow-up quotes never generate signals. Missing outcomes are unknown. A later quote does not show continuous availability, fills or actual profits.
 
@@ -64,7 +64,7 @@ The trial produced no validated trading opportunity. No wallet or message was in
 
 ## Automatic studies on the Spark
 
-The [optional Linux user timer](../deploy/systemd/edgeforager-swarm.timer) runs a low-priority capacity check about a minute after the previous check or study ends. It expects the five-minute `edgeforager-scan.timer`, an existing EdgeForager profile and a managed local llama.cpp model. See the [installation commands](operations.md#use-spare-capacity-on-the-spark). Use `./edgeforager swarm` for status or `./edgeforager swarm --once` to request the same guarded check immediately.
+The [optional Linux user timer](../deploy/systemd/edgeforager-swarm.timer) runs a low-priority capacity check about a minute after the previous check or study ends. It expects the five-minute `edgeforager-scan.timer`, an existing EdgeForager profile and a managed local llama.cpp model. See the [installation commands](operations.md#linux-timers). Use `./edgeforager swarm` for status or `./edgeforager swarm --once` to request the same guarded check immediately.
 
 - A successful live Base scan must have a new block observed within ten minutes. The matching scheduled quote must pass validation and be present in the discovery data. Each block gets at most one attempt. Missed work never queues.
 - The scanner must be idle with at least 165 seconds until its next scheduled start. Manual and automatic studies share a single lock. Each study has at most four minutes and aims to stop 30 seconds before the next scan to allow cleanup.
@@ -72,17 +72,17 @@ The [optional Linux user timer](../deploy/systemd/edgeforager-swarm.timer) runs 
 - CPU and GPU activity determine admission. The guard continues checking memory and temperatures during inference. A new unrelated workload may still contend with a running study. The service never stops another user's work.
 - One lead investigates WETH/USDC and decides whether to ask for local help. The host replays supported proposals on the available history. This is exploratory work on the same data. Use a separate chronological holdout to check a claim. The swarm cannot trade, send alerts, change the scanner or update its memory.
 
-The dashboard shows the last check and latest successful study. The command also shows the report path relative to `~/.edgeforager/state/research/`. Reports and small manifests persist locally. Automatic runs discard temporary copies of quote and news files after staging and research. The source archive stays intact.
+The Activity tab shows the latest automatic study status. The command also shows the report path relative to `~/.edgeforager/state/research/`. Reports and small manifests persist locally. Automatic runs discard temporary copies of quote and news files after staging and research. The source archive stays intact.
 
 To pause future launches, run `systemctl --user disable --now edgeforager-swarm.timer`. To also end an active study, run `systemctl --user stop edgeforager-swarm.service`. Restart automatic checks with `systemctl --user enable --now edgeforager-swarm.timer`. These controls leave the live scan timer alone.
 
-### First scheduled trial
+### First scheduled trial on the earlier Python build
 
 On 20 December 2026 the timer waited during the 09:15 UTC scan and started a two-session study at 09:16:40. Inkling 2 Mini reviewed a dataset with 12,112 scheduled quotes and 12 news versions. OpenShell denied the outbound probe. The study finished at 09:18:45, 77 seconds before the next scheduled scan. GPU temperature peaked at 58°C, the hottest thermal zone reached 66.7°C and available memory stayed at or above 70.8 GiB. There was too little news history to evaluate the one proposed rule. The trial verified scheduling and isolation for this run. It established no trading edge.
 
 ## Memory and temperature
 
-EdgeForager checks Linux available memory and applicable cgroup restrictions, the GPU temperature and system thermal zones. The [NVIDIA utility](https://docs.nvidia.com/deploy/nvidia-smi/index.html) supplies the GPU temperature. On this Spark the GPU memory counters returned unavailable, so the guard uses available system memory. The dashboard shows a reading at page load and the last scanner peaks.
+EdgeForager checks Linux available memory and applicable cgroup restrictions, the GPU temperature and system thermal zones. The [NVIDIA utility](https://docs.nvidia.com/deploy/nvidia-smi/index.html) supplies the GPU temperature. On this Spark the GPU memory counters returned unavailable, so the guard uses available system memory. The Activity tab shows available memory and GPU temperature.
 
 The following limits are application choices. They leave operating headroom and provide no guarantee against overheating.
 

@@ -1,20 +1,17 @@
-#!/usr/bin/env python3
-"""EdgeForager CLI entrypoint."""
-import os
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent
-# Optional dependencies installed by install.sh also work through the CLI symlinks.
-venv = ROOT / ".venv"
-if (venv / ".edgeforager").is_file() and Path(sys.prefix).resolve() != venv.resolve():
-    python = venv / "bin/python"
-    if not python.is_file():
-        sys.exit("Missing installer environment. Re-run ./install.sh with your selected options.")
-    os.execv(python, [str(python), str(ROOT / "edgeforager"), *sys.argv[1:]])
-sys.path.insert(0, str(ROOT))
-
-from src.cli import main
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+#!/usr/bin/env bash
+# Resolve both installed command names without changing the caller's directory.
+set -euo pipefail
+umask 077
+root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+export EDGEFORAGER_ROOT="$root"
+binary="$root/target/release/edgeforager"
+if [[ ! -x "$binary" ]] ||
+   [[ -n "$(find "$root/rust" "$root/src/assets" "$root/Cargo.toml" "$root/Cargo.lock" "$root/config/replay" -type f -newer "$binary" -print -quit)" ]]; then
+  export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+  command -v cargo >/dev/null || {
+    echo "Install Rust and Cargo or run ./install.sh --check --replay. See docs/rust-install.md." >&2
+    exit 1
+  }
+  (cd "$root" && cargo build --release --locked --target-dir "$root/target" --bin edgeforager)
+fi
+exec "$binary" "$@"

@@ -1,5 +1,7 @@
 # EdgeForager on DGX Spark · 20 December 2026
 
+> Historical Python build. The file paths, commands and measurements below refer to the pre-migration project. See the [Rust guide](operations.md) for current instructions.
+
 These results were recorded before the [EdgeForager rename](operations.md#existing-installations). The original evidence retains the identifiers used at the time. The five-stage run took 157 seconds. The analyst used Inkling 2 Mini with low reasoning effort through the local OpenClaw profile. Its tool execution ran in OpenShell. The run also used the local Nemotron 3.5 Decision 8B service. No order was placed.
 
 For the later EdgeForager runs with synthetic data and disabled delivery, see the [private endpoint comparison](privacy-evidence.md) and [16-session isolation benchmark](isolated-privacy.md). Those checks used separate profiles and different network controls.

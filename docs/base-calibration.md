@@ -1,5 +1,7 @@
 # Which Base quotes deserve a Telegram alert?
 
+> Historical Python build. The file paths, commands and measurements below refer to the pre-migration project. See the [Rust guide](operations.md) for current instructions.
+
 **20 December 2026 · WETH/USDC on Base · Paper research**
 
 One quote passed the new score of 70 under the default rules. Its estimated gain of 5.9 US cents turned into a loss by the very next block. **None of the 14 positive quotes was positive on the original route one minute later.** A high first score alone gives a person reading a message little reason to act.

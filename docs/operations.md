@@ -1,115 +1,117 @@
 # Running EdgeForager
 
-[Quick start](../README.md) · [Monitoring and alerts](#monitoring-and-alerts) · [Linux timers](#linux-timers) · [Integration tests](#integration-tests) · [Troubleshooting](#troubleshooting)
+[Install the Rust CLI](rust-install.md) · [Collection](#choose-what-to-collect) · [Monitoring and alerts](#monitoring-and-alerts) · [Linux timers](#linux-timers) · [Integration tests](#integration-tests)
 
-Run commands from the repository root. The [offline replay](../README.md#try-it-offline) works before you configure anything here.
+Run commands from the checkout. The first launch builds the locked release binary if needed. The [offline replay](rust-install.md#replay-with-the-bundled-data) needs no profile or model.
 
 ## Existing installations
 
-Existing AlphaLock checkouts can update the Git remote with `git remote set-url origin https://github.com/weijianzhg/edgeforager.git`. Use `./edgeforager dashboard` without repeating setup. The `alphalock` command remains an alias.
+Fresh installations use `~/.edgeforager/`. If only `~/.alphalock/` has a profile, EdgeForager reuses it in place. `EDGEFORAGER_HOME` and `EDGEFORAGER_LLAMA_SERVER` take precedence over their `ALPHALOCK_` equivalents. Set a new absolute data directory before setup to test separately.
 
-- Fresh installs use `~/.edgeforager/`. EdgeForager reuses an existing `~/.alphalock/` profile in place. When both contain profiles, `~/.edgeforager/` wins.
-- `EDGEFORAGER_HOME` and `EDGEFORAGER_LLAMA_SERVER` take precedence over `ALPHALOCK_HOME` and `ALPHALOCK_LLAMA_SERVER`. Existing OpenClaw analyst and alert profiles keep their credentials and history.
-- Existing `alphalock-scan.timer` and `alphalock-swarm.timer` installations can continue using the compatibility command. Keep only one set of timers enabled. To switch names, disable the old timers with `systemctl --user disable --now alphalock-swarm.timer alphalock-scan.timer`, let any running jobs finish, then follow [Linux timers](#linux-timers).
+Until you save `collection.json`, an older profile's interests and venues select matching markets. Check `./edgeforager collect --dry-run` before going live. The installer preserves existing command links. Use `./edgeforager` to target this checkout.
 
 ## Prepare the host
 
-For a first install, see [DGX Spark and EC2 setup](getting-started.md). The steps below use local inference. For scans without local weights, see [Bedrock setup and data sharing](getting-started.md#amazon-bedrock). The local path needs Python 3.11+, OpenClaw, a running OpenShell gateway, a local chat model with tool support and network access to the [approved feeds](../policies/collector.yaml).
-
-1. Check the model paths and `llama_server_bin` in [config/models.json](../config/models.json). The supplied paths reflect the reference machine. To override the server binary, set `EDGEFORAGER_LLAMA_SERVER` to its absolute path. Alternatively, [configure a local OpenAI-compatible endpoint](private-model.md).
-2. Run the checks below. Confirm the gateway is connected. `READY` in the model list means the configured path exists. It does not test inference.
-3. Run `./edgeforager setup` interactively. Select **Local only**, choose an installed model and enter paper balances. For Base, use exactly **0.07 or 0.70 WETH**. A blank or insufficient USDC balance prevents Base alerts.
+Use Linux, Rust 1.94.1 or later, build tools, OpenClaw and a running OpenShell gateway. Check [model paths](../config/models.json) or [configure a local endpoint](private-model.md). The first live scan can pull the Debian and OpenClaw images.
 
 ```bash
 ./install.sh --check
-openshell status
-./edgeforager models list
 ./edgeforager resources
+./edgeforager models list
+./edgeforager setup
+./edgeforager dashboard
 ```
 
-Setup saves the profile to `~/.edgeforager/profile.json`. Interactive setup can preserve existing research settings. **Non-interactive setup replaces the profile.** To change only delivery preferences, use `./edgeforager setup --alerts-only`.
+Choose **Local only** for notifications to keep results on the host. The chat model is a separate choice. For local inference choose an installed model or a trusted endpoint. Select a paper size of 0.07 or 0.70 WETH for Base. A missing or insufficient USDC balance blocks Base alerts.
 
-The first scan can pull the OpenClaw and Python images. Each scan creates one fresh OpenClaw profile in B. Previous analyst profiles stay on disk. The host still writes filtered live `MEMORY.md` in the analyst workspace for compatibility. Review the [host and sandbox boundaries](../ARCHITECTURE.md) before using sensitive inputs.
+Open [the local dashboard](http://127.0.0.1:18895/) and keep it private. Run other commands in a second terminal. Over SSH, use `./edgeforager dashboard --terminal` for ranked findings.
+
+## Choose what to collect
+
+In **Collection**, select the markets, enter public symbols and topics, then inspect **Public request preview** before choosing **Save collection**. Saving settings does not launch a scan. Providers can see requested symbols, topics and timing. Keep sensitive criteria in **Private instructions**.
+
+| Control | Available choices |
+|---|---|
+| Stocks and ETFs | Up to 32 distinct uppercase Yahoo Finance symbols |
+| Commodity futures | Up to 32 symbols such as `CL=F`, `GC=F` and `HG=F` |
+| Prediction markets | Up to 30 numeric Polymarket event IDs, or leave blank for active events. Set the result limit from 1 to 30. |
+| Crypto | WETH/USDC on Base, both public sizes across Uniswap and PancakeSwap. Network status is optional. |
+| Discussions | Toggle Hacker News search. Enter up to 12 comma-separated terms, or leave blank for market defaults. |
+| RSS | Federal Reserve press releases (`fed`) and Hacker News front page (`hn`) |
+| Schedule | Market cycles every 1–86,400 seconds. News and status every 1–604,800 seconds on eligible cycles. |
+| Public history | Zero preserves history. A positive limit up to 3,650 days deletes older Rust snapshots and eligible news revisions after successful live work. Cards, lessons and audit logs stay. |
+
+The CLI edits the same settings. This example saves two markets, previews the resulting public plan and collects once without starting an analyst.
+
+```bash
+./edgeforager collection --markets stocks,commodities \
+  --stocks NVDA,AMD,TSLA --commodities CL=F,GC=F \
+  --hacker-news true --topics "semiconductors,oil supply" --rss fed \
+  --interval 300 --news-interval 1800
+./edgeforager collect --dry-run
+./edgeforager collect
+```
+
+Use `./edgeforager collection` to inspect saved settings. Add `--dry-run` to a `collection` edit to test it without saving. A per-command `--asset-class` overrides the saved market selection. `all` selects all four markets. Arbitrary URLs require changes to the [worker](../rust/feed.rs) and [OpenShell policy](../policies/collector.yaml).
 
 ## Check a market
 
 ```bash
+./edgeforager run --live
 ./edgeforager run --asset-class crypto --live
-./edgeforager dashboard --terminal
 ./edgeforager memory show
 ```
 
-A live Base scan allows a five-minute alert window starting at the first quote. For example, a decision after 103 seconds gets a fresh quote just after the two-minute mark. Read the verdict, objection and next check on the card. The [local dashboard](http://127.0.0.1:18895/) is available while `./edgeforager dashboard` is running. Keep it private.
-
-| Verdict | Meaning |
-|---|---|
-| `REVIEW` | The evidence and portfolio checks support human investigation. |
-| `REJECT` | The analyst or a validation rule rejected the idea. Check the reasons on the card. |
-| `EXPIRED` | The analyst considers the opportunity too old. |
-| `INSUFFICIENT_EVIDENCE` | The available evidence could not support a conclusion. |
+A crypto-only run without `--live` uses archived quotes. Other markets use live collection. Dedicated live Base scans request both sizes again at the next minute checkpoint after the decision, even if the analyst rejects the finding. The original five-minute deadline applies throughout. Dispatch also requires a second quote no more than 15 seconds old. Mixed-market scans use general ranking. A `REVIEW` card invites human investigation. EdgeForager places no orders.
 
 ### Optional text screening
 
-A single `run` uses deterministic triage by default. To use the local Nemotron 3.5 Decision 8B service, add `--live-decision`. The [broker](../src/broker.py) expects a separately provisioned service at `127.0.0.1:8091`, a user unit named `nemotron-decision.socket` and a key at `~/.config/nemotron-decision/api-key`. The installer supplies none of these.
-
-```bash
-./edgeforager run --asset-class commodities --live --live-decision
-```
+A single run uses deterministic screening by default. `--live-decision` requests the separately provisioned Nemotron Decision service at `127.0.0.1:8091`. It uses `nemotron-decision.socket` and `~/.config/nemotron-decision/api-key`. Text that fails specialist screening is withheld.
 
 ### Change the research rules
 
-Inspect the current settings before making changes. The following example selects mean reversion, requires a catalyst and sets a minimum edge of 10 basis points (0.1%) and a minimum edge-to-cost ratio of 2.
+Save the analyst's question in **Private instructions**. Restart any active watcher after changing the mandate, model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
 
 ```bash
-./edgeforager config show --plugins
-./edgeforager config edge --style mean_reversion --min-edge-bps 10 --min-ratio 2.0 --require-catalyst
+./edgeforager config show
+./edgeforager config edge --style mean_reversion --min-edge-bps 10 --min-ratio 2 --require-catalyst
 ```
 
-To supply private trade history, positions or order book data, replace the paths below with local files. See the [file reader](../src/oms_bridge.py) for accepted fields. The command imports a copy under `~/.edgeforager/private_oms/`. Reimport to refresh it. Keep private files outside the checkout.
+To import private data, replace these example paths. The [importer](../rust/decisions/settings.rs) stores copies in `private_oms/` under your data directory. Reimport to refresh them.
 
 ```bash
 ./edgeforager config connect --trades /path/to/trades.csv \
-  --positions /path/to/oms.json --orderbook /path/to/orderbook.json
+  --positions /path/to/positions.json --orderbook /path/to/orderbook.json
 ```
 
-Switch the chat model with `./edgeforager models use nemotron-3.5-lightning` if its weights are installed. Restart any active watcher to load new research settings.
+### Amazon Bedrock
+
+Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan requires a Bedrock model and an explicit region. **AWS receives prompts and tool results, which can include private data. Charges may apply.** The optional `models probe` sends a billable synthetic tool request.
+
+```bash
+./edgeforager models probe bedrock-oss-20b --bedrock-region eu-west-1
+./edgeforager run --live --model bedrock-oss-20b --bedrock-region eu-west-1
+```
 
 ## Monitoring and alerts
 
-Use one watcher at a time. This example stops after five cycles. Omit `--cycles 5` to keep scanning until interrupted. The watcher enables specialist screening by default for local profiles with the specialist enabled, so keep `--no-live-decision` if the [Nemotron service](#optional-text-screening) is unavailable.
-
 ```bash
-./edgeforager watch --asset-class crypto --interval 300 --cycles 5 --no-live-decision
+./edgeforager watch --cycles 5 --no-live-decision
 ```
 
-To review the historical record, run `./edgeforager memory show`. Repeated closing prices do not settle a live finding. [Research studies](research-vault.md) and replay outcomes stay separate from live decisions.
+Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data directory. It rereads the public settings each cycle. A command-line `--interval` takes precedence. News runs on the first cycle, after relevant plan changes and on the first eligible cycle after the news interval. A slow scan can exceed the target interval. The watcher reuses the selected model. Local specialist screening depends on the saved profile and can be disabled with `--no-live-decision`.
 
 ### Connect Telegram or WhatsApp
 
-1. Run `./edgeforager setup --alerts-only` with an existing profile. Pick a detected OpenClaw account or link one. Telegram may need a private `/start` message. For WhatsApp, use **Linked devices** to scan the QR code.
-2. Confirm the destination, especially for a group chat. Select a reminder or a summary of public facts. A setup test sends a real message if you opt in.
-3. To stop external delivery, return to the same menu and select **Local only**. The watcher reads alert preferences between cycles.
-
-The host excludes private sizes, holdings, rules, untrusted text and model commentary from alerts. The topic and timing can still reveal your interests. A gateway receipt records submission to the messaging service.
+Run `./edgeforager setup --alerts-only` and select the account, destination and message type. Opting into a setup test sends a real message. Select **Local only** to stop external delivery. The host rereads notification settings before delivery. Templates omit holdings, private sizes and analyst prose. The topic and timing can still disclose interests.
 
 ### Why was an alert withheld?
 
-Check the dashboard for the last 24 hours of scan and delivery decisions. The [sender](../src/notifier.py) applies all relevant checks.
-
-| Check | Default requirement |
-|---|---|
-| Review | Validated `REVIEW`, portfolio fit, positive modeled edge, medium or high conviction and a score of at least 70/100 |
-| Freshness | Stocks and commodities expire after 20 minutes. Prediction events are watch-only. |
-| Base confirmation | Sufficient paper USDC and a second qualifying price on the same route and size, after the decision and at least 60 seconds from the first quote. Dispatch must start within five minutes of the first quote and within 15 seconds of the second. |
-| Repeat messages | No duplicate quote and a one-hour cooldown per topic and destination |
+Inspect **Activity**, the card's **Evidence and checks**, and the [sender](../rust/decisions/alerts.rs). Default gates include a verified `REVIEW`, portfolio fit, freshness, score of at least 70, duplicate suppression and a one-hour cooldown. Prediction events are observation-only. Base also requires a fresh, funded recheck on the original route and size after the decision. A late analyst turn can miss this window.
 
 ## Linux timers
 
-The example user services expect a default profile, the local model configuration and `~/.local/bin/edgeforager`. Run `./install.sh` to create or replace both command symlinks. The installer starts interactive setup if the profile is missing. Review the [scan service](../deploy/systemd/edgeforager-scan.service) and its PATH before enabling it. It uses the watcher's default specialist screening.
-
-### Scan Base every five minutes
-
-Stop any foreground watcher first. The timer runs one cycle at a time and releases the managed model between scans. The five-minute alert deadline includes data collection, model startup after the first quote, research and confirmation. The lead may finish early. Longer runs can leave too little idle time for an automatic study.
+The example [scan service](../deploy/systemd/edgeforager-scan.service) runs one watch cycle every five minutes with the saved markets. It expects a default data directory and a local model. Confirm `readlink -f ~/.local/bin/edgeforager` points to this checkout and stop any foreground watcher first. A persistent watcher maintains different news and market intervals across cycles.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -119,65 +121,24 @@ systemctl --user enable --now edgeforager-scan.timer
 systemctl --user list-timers edgeforager-scan.timer
 ```
 
-### Use spare capacity on the Spark
-
-With the scan timer running, the [optional research timer](research-vault.md#automatic-studies-on-the-spark) can start one study per new eligible live block. One OpenClaw lead can ask for help using the same local model. The live scanner has priority.
-
-```bash
-install -m 0644 deploy/systemd/edgeforager-swarm.* ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now edgeforager-swarm.timer
-./edgeforager swarm
-```
-
-### Stop scheduled work
-
-Disable the timers you enabled. A service already running can finish its current job.
-
-```bash
-systemctl --user disable --now edgeforager-swarm.timer
-systemctl --user disable --now edgeforager-scan.timer
-```
-
-## Local privacy checks
-
-Use the [endpoint guide](private-model.md) to run a synthetic pair through an operator-hosted model. The [isolated benchmark](isolated-privacy.md) runs a separate DGX Spark experiment with temporary profiles, two network namespaces and disabled delivery. Review its storage findings before introducing private data. Protect both the EdgeForager data directory and OpenClaw session databases, including copies in backups and swap.
-
-To check the archived results offline, run the following from the repository root. The checker validates coverage and consistency. It does not execute a model or authenticate the original host.
-
-```bash
-python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.json
-```
+The optional `edgeforager-swarm.timer` checks spare capacity for local studies. Install the matching swarm files and enable that timer separately. Use `systemctl --user disable --now edgeforager-scan.timer` to stop future scans. Disable the swarm timer separately if enabled.
 
 ## Integration tests
 
-Pause other scans and studies and wait for active jobs to finish. Run `python3 -B scripts/verify_agent.py` to check the [full agent](../src/agent.py) using local Inkling 2 Mini, an available port 18971 and a running OpenShell gateway. It uses archived quotes, a temporary data directory and synthetic portfolios. It sends no alerts. During the first model request it samples the OpenClaw process and session database inside B. It records whether the agent previewed the limits and checks that sandbox and host rules agree, the verdict is correct, the supervisor denied a public request, a snapshot write failed and the sandbox was removed. These checks sample the running guest and test specific operations. They cannot establish the absence of other channels.
+Run `cargo test --locked --all-targets` for ordinary tests. The [loopback integration test](private-model.md#reproduce-the-checks) uses the real OpenClaw image with a synthetic model. For live checks, pause other scans, confirm model availability and use a separate `EDGEFORAGER_HOME` to keep test evidence apart.
 
-The [recorded replay with one lead per scan](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. The two scans took 60.91 and 53.60 seconds including probes. This archived test measures processing time without waiting for a live confirmation. The analyst time includes the process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. A quote observed before the decision cannot authorize delivery. A new quote cannot extend the five-minute deadline.
+| Command | What it exercises |
+|---|---|
+| `./edgeforager verify --suite m1` | Paired public Base requests, two private sizes, Inkling 2 Mini verdicts, sandbox probes and managed model shutdown |
+| `./edgeforager verify --suite m1 --test-model-switch` | Also starts and stops Nemotron 3.5 Lightning |
+| `./edgeforager verify --suite m2` | Live collection, OpenShell denials, hostile text, Decision 8B triage and Inkling 2 Mini validation |
+| `./edgeforager verify --suite demo` | Paired checks, live commodities, hostile input, historical settlement and a local alert preview |
 
-A separate delegation check on the Spark used an empty workspace with a random value in `sample.txt`. The lead called `python3 -I /sandbox/worker.py ask 'Read /sandbox/workspace/sample.txt and return the exact string in that file.'` The helper read the file, and the lead returned the matching value. Both used the same local model inside B. This exercise explicitly requested help. Ordinary scans decide whether to delegate.
-
-The following suites also contact public feeds. The [offline tests](../CONTRIBUTING.md#run-the-tests) need none of those services.
-
-| Command | What it exercises | Local models |
-|---|---|---|
-| `./edgeforager verify --suite m1` | Paired public requests, private verdicts, blocked network access and a stopped model | Inkling 2 Mini |
-| `./edgeforager verify --suite m1 --test-model-switch` | Also switches the chat model | Inkling 2 Mini and Nemotron 3.5 Lightning |
-| `./edgeforager verify --suite m2` | Public collection, hostile input, denied operations and validation | Inkling 2 Mini and the Decision 8B service |
-| `./edgeforager verify --suite demo` | Combined checks and a historical follow-up quote | Inkling 2 Mini and the Decision 8B service |
-
-The demo previews its message locally. Adding `--send-alert` explicitly requests a **real** labeled historical message if opportunity details are enabled. It has a separate 45-point threshold and duplicate tracking.
-
-Compare your results with the [recorded demo](verification-2026-12-20.md). The project includes the [sample quotes](../config/replay) used for replay. An optional larger archive is described in the [calibration study](base-calibration.md#reproduce-the-result).
+Adding `--send-alert` to the demo requests a **real** labeled historical message. The [recorded replay](openshell-agent-2026-12-20.json) and [privacy benchmark](isolated-privacy.md) are historical Python results. Use current test output to assess the Rust build.
 
 ## Troubleshooting
 
-| Symptom | First check |
-|---|---|
-| Missing model or server | Compare `./edgeforager models list` with [model paths](../config/models.json) and check the server binary separately. |
-| Sandbox fails to start | Check `openshell status` and gateway access to both the OpenClaw and Python images. |
-| Broker port in use | Check for a watcher, scheduled scan or verification run using port 18890. |
-| Model startup blocked | Inspect `./edgeforager resources` and the [resource limits](research-vault.md#memory-and-temperature). |
-| No findings in the dashboard | A standalone backtest prints JSON. Run a live scan to create a research card. |
-
-Private state defaults to `~/.edgeforager/`. Look in `state/cards/` for verdicts, `state/audit/` for evidence and `state/research/` for studies. Treat the entire directory as sensitive. `EDGEFORAGER_HOME` changes EdgeForager's data directory. OpenClaw profiles remain separate.
+- For sandbox failures, check `openshell status`, image access and the effective policies.
+- For startup failures, compare `./edgeforager resources` and `./edgeforager models list` with your model paths and server configuration.
+- If the dashboard has no cards, run an analyst scan. Collection alone saves public snapshots. Backtests print reports.
+- Inspect `state/cards/`, `state/audit/`, `state/staged/` and `state/research/` under the active data directory. Treat the entire directory as sensitive.

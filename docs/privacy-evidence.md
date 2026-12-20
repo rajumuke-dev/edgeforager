@@ -1,5 +1,7 @@
 # Two private decisions, one public request pattern
 
+> Historical Python build. The file paths, commands and measurements below refer to the pre-migration project. See the [Rust guide](operations.md) for current instructions.
+
 **20 December 2026 · DGX Spark · [Recorded result and file hashes](private-model-run-2026-12-20.json)**
 
 See the [16-session privacy benchmark](isolated-privacy.md) for hostile market text, separate model and analyst network boundaries, and the local retention finding.

@@ -1,0 +1,578 @@
+//! Opt-in outbound boundary. Only host-provided public facts reach a channel.
+use super::*;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
+
+pub(super) fn valid_account(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|x| x.is_ascii_alphanumeric() || b"-_".contains(&x))
+}
+pub(super) fn valid_profile(s: &str) -> bool {
+    let id = s.to_ascii_lowercase();
+    s.is_empty()
+        || (valid_account(s)
+            && !matches!(
+                id.as_str(),
+                "edgeforager-analyst" | "alphalock-analyst" | "edgeforager-bedrock"
+            )
+            && !id.starts_with("edgeforager-research-")
+            && !id.starts_with("edgeforager-audit-"))
+}
+pub(super) fn target(channel: &str, s: &str) -> bool {
+    let pat = match channel {
+        "telegram" => r"^-?[0-9]{5,20}$",
+        "whatsapp" => r"^(?:\+[1-9][0-9]{7,14}|[0-9]{5,24}(?:-[0-9]{5,16})?@g\.us)$",
+        _ => return false,
+    };
+    Regex::new(pat).unwrap().is_match(s)
+}
+pub fn notifications(config: &Value) -> Result<Value> {
+    let mut n = json!({"mode":"local","channel":"","target":"","account":"default","scheduled_only":true,
+        "openclaw_profile":null,"min_score":70.,"cooldown_seconds":3600,"max_age_seconds":1200});
+    if config.is_null() {
+        return Ok(n);
+    }
+    for (k, v) in config
+        .as_object()
+        .context("Invalid notification settings")?
+    {
+        if n.get(k).is_some() {
+            n[k] = v.clone();
+        }
+    }
+    if n["mode"] == "local" {
+        return Ok(n);
+    }
+    let ch = strval(&n["channel"]);
+    if n["openclaw_profile"].is_null() {
+        n["openclaw_profile"] = json!(if ch == "whatsapp" {
+            channels::alert_profile()
+        } else {
+            ""
+        });
+    }
+    ensure!(
+        n["mode"] == "openclaw-channel"
+            && n["openclaw_profile"].as_str().is_some_and(valid_profile)
+            && target(strval(&n["channel"]), strval(&n["target"]))
+            && valid_account(strval(&n["account"]))
+            && n["scheduled_only"].is_boolean()
+            && n["cooldown_seconds"].as_i64().is_some_and(|v| v >= 60)
+            && n["max_age_seconds"]
+                .as_i64()
+                .is_some_and(|v| (1..=QUOTE_AGE).contains(&v))
+            && number(&n["min_score"]).is_some_and(|v| (45.0..=100.0).contains(&v)),
+        "Invalid channel, recipient or alert thresholds"
+    );
+    Ok(n)
+}
+
+fn receipt(status: bool, out: &Value, channel: &str) -> &'static str {
+    let parts = [out, &out["payload"], &out["payload"]["result"]];
+    if parts
+        .iter()
+        .any(|p| matches!(strval(&p["deliveryStatus"]), "pending" | "queued"))
+    {
+        return "pending";
+    }
+    if parts
+        .iter()
+        .any(|p| p["sentBeforeError"] == true || p["dryRun"] == true)
+    {
+        return "unconfirmed";
+    }
+    if parts
+        .iter()
+        .any(|p| matches!(strval(&p["deliveryStatus"]), "failed" | "suppressed"))
+    {
+        return "failed";
+    }
+    if !status
+        || out["channel"] != channel
+        || out["action"] != "send"
+        || parts.iter().any(|p| {
+            p["ok"] == false || (!p["deliveryStatus"].is_null() && p["deliveryStatus"] != "sent")
+        })
+    {
+        return "unconfirmed";
+    }
+    if parts.iter().any(|p| {
+        !strval(&p["messageId"]).is_empty() || p["messageId"].as_u64().is_some_and(|x| x > 0)
+    }) {
+        "sent"
+    } else {
+        "unconfirmed"
+    }
+}
+pub(super) fn send(n: &Value, message: &str) -> &'static str {
+    if n["mode"] != "openclaw-channel" || notifications(n).is_err() {
+        return "invalid-config";
+    }
+    let ch = strval(&n["channel"]);
+    match channels::run(
+        strval(&n["openclaw_profile"]),
+        &[
+            "message",
+            "send",
+            "--channel",
+            ch,
+            "--account",
+            strval(&n["account"]),
+            "--target",
+            strval(&n["target"]),
+            "--message",
+            message,
+            "--json",
+        ],
+        60,
+        None,
+    ) {
+        Ok((success, out)) => receipt(success, &out, ch),
+        Err(_) => "unconfirmed",
+    }
+}
+
+// Commit a reservation before launching the gateway. Even an interrupted
+// send cannot be retried unless a definitive failure was recorded.
+fn dispatch(
+    path: &Path,
+    n: &Value,
+    topic: &str,
+    observed: i64,
+    demo: bool,
+    expires_at: Option<i64>,
+    deliver: impl FnOnce() -> &'static str,
+) -> Result<&'static str> {
+    let id = memory::identity(&[
+        n["openclaw_profile"].clone(),
+        n["channel"].clone(),
+        n["account"].clone(),
+        n["target"].clone(),
+        json!(topic),
+        json!(demo),
+    ]);
+    let key = hex::encode(Sha256::digest(id.as_bytes()));
+    let mut db = Connection::open(path)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("CREATE TABLE IF NOT EXISTS alerts (topic TEXT PRIMARY KEY, observed INTEGER, next_at INTEGER, status TEXT)",[])?;
+    // Waiting for the write lock can consume the remaining quote lifetime.
+    let fresh = || {
+        expires_at.is_none_or(|end| {
+            (observed..=end).contains(&Utc::now().timestamp())
+                && Utc::now().timestamp_millis() <= end.saturating_mul(1000)
+        })
+    };
+    if !fresh() {
+        return Ok("stale-quote");
+    }
+    let old = tx
+        .query_row(
+            "SELECT observed,next_at,status FROM alerts WHERE topic=?",
+            [&key],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    if let Some((last, next, status)) = old {
+        if observed < last || (observed == last && status != "failed") {
+            return Ok("duplicate");
+        }
+        if now() < next {
+            return Ok("cooldown");
+        }
+    }
+    let delay = n["cooldown_seconds"].as_i64().context("Invalid cooldown")?;
+    tx.execute(
+        "INSERT OR REPLACE INTO alerts VALUES (?,?,?,?)",
+        params![key, observed, now().saturating_add(delay), "sending"],
+    )?;
+    tx.commit()?;
+    let status = if fresh() { deliver() } else { "stale-quote" };
+    let until = now().saturating_add(if status == "failed" { 60 } else { delay });
+    db.execute(
+        "UPDATE alerts SET status=?,next_at=? WHERE topic=? AND observed=?",
+        params![status, until, key, observed],
+    )?;
+    Ok(status)
+}
+
+struct Recheck {
+    t: i64,
+    block: u64,
+    eligible: bool,
+    score: f64,
+    net: f64,
+}
+fn rescore(
+    card: &Value,
+    later: &Value,
+    settled: &Value,
+    profile: &Value,
+    rules: &Value,
+) -> Option<Recheck> {
+    let row = rows(settled)
+        .iter()
+        .map(|r| &r["settlement"])
+        .find(|r| r["card_id"] == card["card_id"])?;
+    let q = &row["quote_evidence"];
+    let raw = &later["raw_quotes"];
+    let p = &profile["portfolio"];
+    let (calc, buy, sell, size) = memory::route(card, raw).ok()?;
+    let observed = stamp(&card["observed_utc"])?;
+    let decision = stamp(&card["created_utc"])?;
+    let t = raw["t"].as_i64()?;
+    let block = raw["b"].as_u64()?;
+    let delay = t.checked_mul(1000)?.checked_sub(observed)?;
+    if row["verification"] != "live-quote"
+        || later["source_mode"] != LIVE
+        || q["kind"] != "base-dex"
+        || block <= card["block"].as_u64()?
+        || observed > decision
+        || decision >= t * 1000
+        || !(RECHECK_SECONDS * 1000..=RECHECK_AGE * 1000).contains(&delay)
+        || q["later_block"] != block
+        || q["later_observed_ts"] != t
+        || q["buy_pool"] != buy
+        || q["sell_pool"] != sell
+        || number(&q["size_weth"])? != size
+        || number(&p["order_size_weth"])? != size
+        || number(&q["net_usdc"])? != number(&calc["sizes"][format!("{size:.2}")]["net_usdc"])?
+    {
+        return None;
+    }
+    let b = json!({"asset_class":"crypto","deterministic_calc":calc});
+    let fit = research::fit(&b, p).ok()?;
+    let a = research::alpha(&b, &fit, p, rules, &json!({})).ok()?;
+    let eligible =
+        fit["usdc_balance_status"] == "sufficient" && fit["fits_portfolio"] == true && strong(&a);
+    Some(Recheck {
+        t,
+        block,
+        eligible,
+        score: number(&a["alpha_score"])?,
+        net: number(&fit["net_usdc"])?,
+    })
+}
+fn strong(a: &Value) -> bool {
+    matches!(strval(&a["conviction_tier"]), "MEDIUM" | "HIGH") && positive(&a["expected_edge_bps"])
+}
+fn facts(card: &Value) -> Option<(String, i64, String)> {
+    let n = &card["authoritative_numbers"];
+    let a = &card["alpha_metrics"];
+    if n["mode"] == "base-dex" {
+        let venue = |v: &Value| match strval(v) {
+            "U1" | "U5" => Some("Uniswap"),
+            "P1" | "P5" => Some("PancakeSwap"),
+            _ => None,
+        };
+        let buy = venue(&n["route"]["buy_pool"])?;
+        let sell = venue(&n["route"]["sell_pool"])?;
+        let block = card["block"].as_u64()?;
+        if buy == sell
+            || block == 0
+            || a["direction"] != "CROSS_VENUE_ARB"
+            || !positive(&n["net_usdc"])
+        {
+            return None;
+        }
+        return Some((
+            "WETH/USDC".into(),
+            stamp(&card["observed_utc"])? / 1000,
+            format!(
+                "WETH/USDC on Base · block {block}\n{buy} quoted a lower buy price than the sell price on {sell}. The gap covered fees, price impact and estimated network costs in the simulation. It can vanish in a single block. Recheck both quotes."
+            ),
+        ));
+    }
+    if n["mode"] != "multi-asset" {
+        return None;
+    }
+    let top = &a["ranked_universe"][0];
+    let symbol = top["symbol"].as_str()?;
+    let plan = crate::plan::Settings::load().ok()?;
+    let allowed = match strval(&top["asset_class"]) {
+        "stocks" => top["venue"] == "equities-public" && plan.stocks.iter().any(|x| x == symbol),
+        "commodities" => {
+            top["venue"] == "futures-energy" && plan.commodities.iter().any(|x| x == symbol)
+        }
+        _ => false,
+    };
+    let price = number(&top["price"])?;
+    let change = number(&top["change_pct"])?;
+    if !allowed || top["currency"] != "USD" || price <= 0. || change == 0. {
+        return None;
+    }
+    let direction = if change > 0. { "up" } else { "down" };
+    Some((
+        symbol.into(),
+        top["observed_ts"].as_i64()?,
+        format!(
+            "{symbol} · ${price:.4}\nThe latest quote is {direction} {:.2}% from the chart's reference close. The move passed the cost screen. Check whether the next quote holds or reverses the move.",
+            change.abs()
+        ),
+    ))
+}
+fn render(date: &DateTime<Utc>, text: &str, demo: bool) -> String {
+    let title = if demo {
+        "DEMO · Historical replay"
+    } else {
+        "Research alert"
+    };
+    format!(
+        "EdgeForager · {title}\n{}\n{text}\nNo trade was placed.",
+        date.format("%d %b %Y %H:%M:%S UTC")
+    )
+}
+
+pub fn demo_preview(card: &Value) -> Result<String> {
+    let (_, observed, text) = facts(card).context("Invalid demo facts")?;
+    Ok(render(
+        &DateTime::<Utc>::from_timestamp(observed, 0).context("Invalid demo timestamp")?,
+        &text,
+        true,
+    ))
+}
+
+fn reason(card: &Value, n: &Value, check: Option<&Recheck>, demo: bool) -> &'static str {
+    if n["mode"] != "openclaw-channel" {
+        return "disabled";
+    }
+    if demo && n["scheduled_only"] == true {
+        return "demo-disabled";
+    }
+    let allowed_source = if demo {
+        matches!(
+            strval(&card["source_mode"]),
+            "archive" | "pinned-openshell-a"
+        )
+    } else {
+        card["source_mode"] == LIVE
+    };
+    if !allowed_source {
+        return "wrong-source";
+    }
+    if !demo && !production(strval(&card["strategy_id"])) {
+        return "test-strategy";
+    }
+    let nums = &card["authoritative_numbers"];
+    if !validated(card) || card["verdict"] != "REVIEW" || nums["fits_portfolio"] != true {
+        return "not-validated";
+    }
+    let a = &card["alpha_metrics"];
+    let min = if demo {
+        45.
+    } else {
+        number(&n["min_score"]).unwrap_or(101.)
+    };
+    if !strong(a) || !number(&a["alpha_score"]).is_some_and(|x| (min..=100.).contains(&x)) {
+        return "below-threshold";
+    }
+    let Some((topic, mut observed, mut text)) = facts(card) else {
+        return "invalid-card";
+    };
+    let mut max_age = n["max_age_seconds"].as_i64().unwrap_or_default();
+    if !demo && topic == "WETH/USDC" {
+        if nums["usdc_balance_status"] != "sufficient" {
+            return "unverified-funding";
+        }
+        let Some(c) = check else {
+            return "missing-recheck";
+        };
+        if !c.eligible || c.net <= 0. || !(min..=100.).contains(&c.score) {
+            return "recheck-failed";
+        }
+        text.push_str(&format!("\nBoth quotes cleared costs {}s apart on the same route. The second check was at block {}. Prices between checks are unknown.",c.t-observed,c.block));
+        // A refresh never extends the deadline of the original observation.
+        let remaining = observed.saturating_add(RECHECK_AGE).saturating_sub(c.t);
+        max_age = max_age.min(CAPTURE_AGE).min(remaining);
+        observed = c.t;
+    }
+    let Some(date) = DateTime::<Utc>::from_timestamp(observed, 0) else {
+        return "invalid-card";
+    };
+    if !demo
+        && !(0..=max_age * 1000)
+            .contains(&(Utc::now().timestamp_millis() - date.timestamp_millis()))
+    {
+        return "stale-quote";
+    }
+    let message = if n["scheduled_only"] == true {
+        "EdgeForager · Check your local research dashboard.".to_owned()
+    } else {
+        render(&date, &text, demo)
+    };
+    dispatch(
+        &state().join("alerts.sqlite3"),
+        n,
+        &topic,
+        observed,
+        demo,
+        (!demo).then(|| observed.saturating_add(max_age)),
+        || send(n, &message),
+    )
+    .unwrap_or("state-unavailable")
+}
+
+fn screen(card: &Value, c: Option<&Recheck>, min: f64, status: &str) -> Value {
+    let n = &card["authoritative_numbers"];
+    let a = &card["alpha_metrics"];
+    let positive = positive(&n["net_usdc"]);
+    let funded = n["usdc_balance_status"] == "sufficient";
+    let fit = positive && funded && n["fits_portfolio"] == true;
+    let rules = fit && a["conviction_tier"] != "NO_EDGE";
+    let score =
+        rules && strong(a) && number(&a["alpha_score"]).is_some_and(|x| (min..=100.).contains(&x));
+    let model = card["model_verdict"] == "REVIEW";
+    let valid = model && validated(card);
+    let confirmed = score
+        && valid
+        && c.is_some_and(|r| r.net > 0. && r.eligible && (min..=100.).contains(&r.score));
+    let sent = status == "sent";
+    let gates = [
+        ("costs", positive),
+        ("funding", funded),
+        ("portfolio", fit),
+        ("edge-rules", rules),
+        ("score", score),
+        ("model", model),
+        ("validator", valid),
+        ("missing-recheck", c.is_some()),
+        ("recheck-costs", c.is_some_and(|r| r.net > 0.)),
+        ("recheck-limits", confirmed),
+        ("delivery", sent),
+    ];
+    let stage = gates
+        .iter()
+        .find(|(_, ok)| !*ok)
+        .map_or("sent", |(name, _)| *name);
+    json!({"card_id":card["card_id"],"created_utc":card["created_utc"],"stage":stage,"delivery":status,
+        "net_positive":positive,"portfolio_pass":fit,"rules_pass":rules,"score_pass":score,"model_review":model,
+        "validated_review":valid,"rechecked":c.is_some(),"recheck_positive":c.map(|x|x.net>0.),"recheck_block":c.map(|x|x.block),
+        "confirmed":confirmed,"sent":sent})
+}
+
+fn notify(card: &Value, profile: &Value, check: Option<&Recheck>, demo: bool) -> Value {
+    let Ok(n) = notifications(&profile["notifications"]) else {
+        return json!({"delivered_externally":false,"reason":"invalid-config"});
+    };
+    let status = reason(card, &n, check, demo);
+    json!({"delivered_externally":status=="sent","reason":status,"mode":n["mode"],"channel":n["channel"],"scheduled_only":n["scheduled_only"]})
+}
+pub fn demo_alert(card: &Value, profile: &Value) -> Result<Value> {
+    Ok(notify(card, profile, None, true))
+}
+pub fn deliver(
+    card: &Value,
+    later: Option<&Value>,
+    settled: &Value,
+    profile: &Value,
+    rules: &Value,
+) -> Result<Value> {
+    let check = later.and_then(|b| rescore(card, b, settled, profile, rules));
+    let mut out = notify(card, profile, check.as_ref(), false);
+    if card["source_mode"] == LIVE
+        && production(strval(&card["strategy_id"]))
+        && card["authoritative_numbers"]["mode"] == "base-dex"
+    {
+        let row = screen(
+            card,
+            check.as_ref(),
+            number(&profile["notifications"]["min_score"]).unwrap_or(70.),
+            strval(&out["reason"]),
+        );
+        let path = state().join("audit");
+        fs::create_dir_all(&path)?;
+        memory::append(&path.join("dex_alerts.jsonl"), &row)?;
+        out["dex_screen"] = row;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn duplicate_and_pending_receipts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("alerts.sqlite3");
+        let n = notifications(
+            &json!({"mode":"openclaw-channel","channel":"telegram","target":"123456"}),
+        )?;
+        assert_eq!(
+            dispatch(&path, &n, "NVDA", 100, false, Some(101), || panic!(
+                "expired quote"
+            ))?,
+            "stale-quote"
+        );
+        assert_eq!(
+            dispatch(&path, &n, "NVDA", 100, false, None, || "pending")?,
+            "pending"
+        );
+        assert_eq!(
+            dispatch(&path, &n, "NVDA", 100, false, None, || panic!())?,
+            "duplicate"
+        );
+        assert_eq!(
+            dispatch(&path, &n, "NVDA", 101, false, None, || panic!())?,
+            "cooldown"
+        );
+        assert_eq!(
+            dispatch(&path, &n, "NVDA", 100, true, None, || "sent")?,
+            "sent"
+        );
+        let mut response =
+            json!({"action":"send","channel":"telegram","payload":{"result":{"messageId":84}}});
+        assert_eq!(receipt(true, &response, "telegram"), "sent");
+        response["dryRun"] = json!(true);
+        assert_eq!(receipt(true, &response, "telegram"), "unconfirmed");
+        Ok(())
+    }
+    #[test]
+    fn preview_excludes_private_input_and_recheck_is_required() -> Result<()> {
+        let n = notifications(
+            &json!({"mode":"openclaw-channel","channel":"telegram","target":"123456"}),
+        )?;
+        let mut card = json!({"card_id":"abc","strategy_id":"watch","source_mode":LIVE,
+            "verdict":"REVIEW","model_verdict":"REVIEW","rejected_by_validator":false,"validator_flags":[],
+            "block":66205625,"observed_utc":"2026-12-05T00:45:00Z","analyst_summary":"PRIVATE",
+            "authoritative_numbers":{"mode":"base-dex","fits_portfolio":true,"usdc_balance_status":"sufficient",
+                "net_usdc":0.058577,"matched_size_weth":0.07,"route":{"buy_pool":"P1","sell_pool":"U5"}},
+            "alpha_metrics":{"instrument":"PRIVATE","direction":"CROSS_VENUE_ARB","expected_edge_bps":6.01,
+                "alpha_score":79.0,"conviction_tier":"MEDIUM"}});
+        let preview = demo_preview(&card)?;
+        for s in ["0.07", "PRIVATE", "0.058577", "6.01"] {
+            assert!(!preview.contains(s));
+        }
+        for s in [
+            "Historical replay",
+            "PancakeSwap",
+            "Uniswap",
+            "No trade was placed",
+        ] {
+            assert!(preview.contains(s));
+        }
+        assert_eq!(reason(&card, &n, None, false), "missing-recheck");
+        card["authoritative_numbers"]["usdc_balance_status"] = json!("unknown");
+        assert_eq!(reason(&card, &n, None, false), "unverified-funding");
+        card["source_mode"] = json!("archive");
+        assert_eq!(reason(&card, &n, None, false), "wrong-source");
+        assert_eq!(reason(&card, &n, None, true), "demo-disabled");
+        Ok(())
+    }
+    #[test]
+    fn target_and_profile_guards() {
+        assert!(!valid_profile("edgeforager-bedrock"));
+        assert!(!valid_profile("EDGEFORAGER-analyst"));
+        assert!(target("whatsapp", "+12025550101"));
+        assert!(!target("whatsapp", "+12025550101\nmore"));
+        assert!(!target("telegram", "-12345@evil"));
+        assert!(notifications(&json!({"mode":"openclaw-channel","channel":"telegram","target":"12345","scheduled_only":"false"})).is_err());
+    }
+}

@@ -41,5 +41,17 @@ network_policies:
         enforcement: enforce
         rules:
           - allow: {method: GET, path: /api/v2/summary.json}
+      - host: www.federalreserve.gov
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /feeds/press_all.xml}
+      - host: news.ycombinator.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /rss}
     binaries:
-      - path: /usr/local/bin/python3.12
+      - path: /sandbox/workspace/edgeforager

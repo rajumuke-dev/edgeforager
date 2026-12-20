@@ -1,5 +1,5 @@
 [Unit]
-Description=EdgeForager public Base market check every five minutes
+Description=EdgeForager saved public market plan every five minutes
 
 [Timer]
 OnStartupSec=30s

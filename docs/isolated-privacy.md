@@ -1,5 +1,7 @@
 # EdgeForager private research benchmark
 
+> Historical Python build. The file paths, commands and measurements below refer to the pre-migration project. See the [Rust guide](operations.md) for current instructions.
+
 **20 December 2026 · DGX Spark · OpenClaw · Inkling 2 Mini · [Recorded evidence](isolated-privacy-2026-12-20.json)**
 
 The isolated analyst returned the expected decision with both citations in 16 of 16 synthetic sessions. The model received both confidential markers every time. None of the 32 markers appeared in the monitored assistant tool arguments, replies, cards or audit summaries. No other session’s marker appeared in the observed tool results.
