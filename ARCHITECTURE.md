@@ -1,8 +1,8 @@
 # EdgeForager architecture
 
-A live scan separates public collection from private analysis. OpenShell A collects public data. OpenShell B runs both OpenClaw sessions, the analyst and the validator, with their tools and session databases. The diagram shows local inference on the trusted host.
+A live scan separates public collection from private analysis. OpenShell A collects public data. OpenShell B runs one OpenClaw agent with its tools and session database. The diagram shows local inference on the trusted host.
 
-[![The public collector feeds the host. The OpenClaw analyst and validator in B use the same local model. The host saves a card and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
+[![The public collector feeds the host. One OpenClaw agent uses the local model for analysis and checks the result in B. The host saves a card and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
 
 [Full-size PNG](docs/architecture.png) · [Editable SVG](docs/architecture.svg) · [Run the checks](docs/operations.md#integration-tests)
 
@@ -20,15 +20,15 @@ Read the numbered steps down the left. The two arrows at step 2 show inference r
 
 ### Inside OpenShell B
 
-The [host launcher](src/agent.py) creates a fresh sandbox for each scan and checks its effective network policy before staging private data. The [worker](src/agent_worker.py) starts OpenClaw with a clean environment, separate temporary profiles under `/tmp/analyst` and `/tmp/validator`, one model, no fallback, no host plugins and only the `exec` tool. OpenClaw's own nested sandbox is off. Its local execution target is already inside B. A launch failure stops the scan. There is no retry on the host.
+The [host launcher](src/agent.py) creates a fresh sandbox for each scan and checks its effective network policy before staging private data. The [worker](src/agent_worker.py) starts OpenClaw with a clean environment, one temporary profile under `/tmp/analyst`, one model, no fallback, no host plugins and only the `exec` tool. OpenClaw's own nested sandbox is off. Its local execution target is already inside B. A launch failure stops the scan. There is no retry on the host.
 
-**Analysis and validation both happen in B.** The analyst proposes a verdict. The [decision checks](src/decision_checks.py) run inside B against the staged snapshot, block, cost-adjusted edge and portfolio fit. A second OpenClaw session reads the draft and check results, then returns its own approval or veto with a short reason. Both sessions use the same local model and share one sandbox. They can make correlated mistakes. The second session adds review, with no extra isolation boundary between the two roles.
+**Analysis and validation both happen in B.** The [analyst](src/cli.py) uses `python3 -I /sandbox/checks.py --limits` to see whether the staged edge and portfolio fit permit a REVIEW. It can make several tool calls and model requests in the same session. The scan launches no sub-agents. After the agent answers, the worker automatically runs the [same rules](src/decision_checks.py) on its actual verdict, including the snapshot and integer block citations. This step runs even if the agent skipped the limits tool. It checks structured claims and leaves free-form commentary unverified.
 
-The [host save guard](src/validator.py) repeats the deterministic checks against the original inputs and requires matching results. A missing or mismatched review, a veto or a failed hard limit prevents a `REVIEW` from passing. A validator cannot promote a rejection. The dashboard shows the reason locally. The sender never includes the review text in an alert. A slow review can finish after the fixed follow-up quote, in which case that quote cannot authorize an alert.
+The [host save guard](src/validator.py) repeats the deterministic checks against the original inputs and requires matching results. Missing or mismatched sandbox checks, invalid citations or a failed hard limit block a `REVIEW`. A rejection cannot be promoted. If the scan finishes after the scheduled follow-up quote, that quote cannot authorize delivery.
 
 The host stages quotes, rules, portfolio context, selected lessons and the triage result. The workspace is writable. Input files have read-only permissions, but the sandbox user can run general shell commands and owns the staged copies. Treat the entire sandbox output as untrusted. The host keeps its own originals for validation.
 
-OpenClaw calls a loopback adapter inside B. The adapter sends chat requests over the standard input and output of `openshell sandbox exec`. The host accepts bounded text chat requests, supplies authentication and posts to the fixed broker route `/v1/chat/completions`. B receives no broker token, AWS keys or messaging credentials. The host and model can see the prompts and tool results. The launcher requests deletion after both sessions finish or if either fails. The host retains cards, audit metadata and filtered memory. Deletion does not establish secure erasure.
+OpenClaw calls a loopback adapter inside B. The adapter sends chat requests over the standard input and output of `openshell sandbox exec`. The host accepts bounded text chat requests, supplies authentication and posts to the fixed broker route `/v1/chat/completions`. B receives no broker token, AWS keys or messaging credentials. The host and model can see the prompts and tool results. The launcher requests deletion when the scan finishes or fails. The host retains cards, audit metadata and filtered memory. Deletion does not establish secure erasure.
 
 [Verify the process inside B](docs/operations.md#integration-tests) with the synthetic replay before using private inputs.
 
@@ -46,7 +46,7 @@ The host, gateway, plugins and relays remain trusted. The temporary profile reta
 
 ### Explicit Bedrock mode
 
-For [Bedrock scans](docs/getting-started.md#amazon-bedrock), B still gets a fresh sandbox and runs the deterministic checks. The second OpenClaw review is local-only and is skipped in Bedrock mode. The host uses a separate memory view and a per-process broker token. The [AWS transport](src/bedrock.py) resolves credentials on the host and signs HTTPS requests to the regional Bedrock Runtime endpoint at `https://bedrock-runtime.{region}.amazonaws.com/openai/v1/chat/completions`. The CLI requires a Bedrock model and an explicit region for each run or watcher. A model listing or health check never invokes inference. The profile, positions, history and rules still come from the selected EdgeForager data directory. Use separate operating-system accounts and data directories across confidentiality boundaries.
+For [Bedrock scans](docs/getting-started.md#amazon-bedrock), B still gets a fresh sandbox and runs the deterministic checks. The host uses a separate memory view and a per-process broker token. The [AWS transport](src/bedrock.py) resolves credentials on the host and signs HTTPS requests to the regional Bedrock Runtime endpoint at `https://bedrock-runtime.{region}.amazonaws.com/openai/v1/chat/completions`. The CLI requires a Bedrock model and an explicit region for each run or watcher. A model listing or health check never invokes inference. The profile, positions, history and rules still come from the selected EdgeForager data directory. Use separate operating-system accounts and data directories across confidentiality boundaries.
 
 The local privacy tests cover the local path only. In Bedrock mode, assume anything visible to the analyst can reach AWS. Review data handling, logging and cost controls before opting in. The host removes AWS environment variables from the OpenClaw and OpenShell command environments. Host processes and plugins can still have access to host files and instance permissions.
 
@@ -65,7 +65,7 @@ The [research vault](docs/research-vault.md) uses a separate disposable sandbox 
 ## What the checks establish
 
 - **Paired HTTP requests.** For two private sizes, [the worker](src/collector_worker.py) independently queries the same historical Base block. Each public request asks for both sizes. A Python audit hook hashes the serialized HTTP headers and body immediately before TLS. [The importer](src/collector.py) checks distinct capture IDs, one complete request per run, the expected body and block, matching request hashes and identical returned quotes. This comparison covers those worker calls. It cannot rule out timing signals, other processes or traffic outside Python's HTTP client. An archive descriptor records no network activity.
-- **Sandbox enforcement.** After the validator turn, the verification harness independently attempts an outbound connection and a write to a staged input. Inspect the supervisor denial and file permission error separately. A model's `REJECT` verdict concerns the research idea and does not establish how it handled a hostile instruction.
+- **Sandbox enforcement.** After the agent finishes, the verification harness independently attempts an outbound connection and a write to a staged input. Inspect the supervisor denial and file permission error separately. A model's `REJECT` verdict concerns the research idea and does not establish how it handled a hostile instruction.
 - **Application checks.** The [validator](src/validator.py) requires a matching snapshot ID, integer block and valid verdict. A `REVIEW` must also pass the deterministic cost, score and portfolio checks. Model commentary is separate from computed figures. The stopped-model check tests whether the broker returns HTTP 503.
 
 ## Research memory

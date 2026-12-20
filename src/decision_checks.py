@@ -1,4 +1,4 @@
-"""Identical decision rules for the OpenShell B validator and the host save guard."""
+"""One set of decision rules for the analyst tool, sandbox worker and host."""
 from __future__ import annotations
 
 import json
@@ -67,27 +67,24 @@ def check_decision(bundle: dict, portfolio_fit: dict, parsed: dict, alpha_metric
     return {"model_verdict": model_verdict, "verdict": final_verdict, "flags": validator_flags}
 
 
-def prepare_review(draft: str, inputs: Path) -> dict:
+def check_staged(inputs: Path, draft: str | None = None) -> dict:
+    """Without a draft, let the agent test REVIEW eligibility before deciding."""
     def read(name):
         return json.loads((inputs / (name + ".json")).read_text())
 
     bundle = read("snapshot")
     fit = read("portfolio_fit")
     metrics = read("alpha_metrics")
-    parsed = extract_json_object(draft) or {}
-    return {
-        "snapshot_id": bundle["snapshot_id"], "block": bundle["block"],
-        "draft": parsed,
-        "checks": check_decision(bundle, fit, parsed, metrics),
-        "portfolio_fit": fit,
-        "metrics": {key: metrics.get(key) for key in (
-            "instrument", "alpha_score", "conviction_tier", "expected_edge_bps",
-            "modeled_cost_bps", "edge_to_cost_ratio", "expected_pnl_usd")},
-        "rules": read("edge_rules"),
-    }
+    if draft is not None:
+        return check_decision(bundle, fit, extract_json_object(draft) or {}, metrics)
+
+    citation = {"snapshot_id": bundle["snapshot_id"], "block": bundle["block"]}
+    result = check_decision(bundle, fit, dict(citation, verdict="REVIEW"), metrics)
+    return {**citation, "edgeforager_review_allowed": result["verdict"] == "REVIEW",
+            "flags": result["flags"], "fits_portfolio": fit.get("fits_portfolio"),
+            "expected_edge_bps": metrics.get("expected_edge_bps")}
 
 
 if __name__ == "__main__":
-    report = prepare_review(sys.stdin.read(), Path("/sandbox/inputs"))
-    Path("/tmp/validation.json").write_text(json.dumps(report))
-    print(json.dumps(report["checks"]))
+    draft = None if sys.argv[1:] == ["--limits"] else sys.stdin.read()
+    print(json.dumps(check_staged(Path("/sandbox/inputs"), draft)))

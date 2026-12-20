@@ -15,20 +15,6 @@ from .config import CARDS_DIR, ensure_dirs
 from .decision_checks import check_decision, extract_json_object
 
 
-def _review_result(text: str, bundle: dict, verdict: str) -> dict:
-    """Only a well-formed, affirmative review of this decision can pass."""
-    try:
-        data = json.loads(text)
-    except (ValueError, TypeError):
-        data = None
-    if (not isinstance(data, dict) or data.get("snapshot_id") != bundle["snapshot_id"]
-            or type(data.get("block")) is not int or data["block"] != bundle["block"]
-            or data.get("verdict") != verdict or type(data.get("approved")) is not bool
-            or not isinstance(data.get("reason"), str) or not data["reason"].strip()):
-        return {"approved": False, "reason": "Missing, malformed or mismatched validator response."}
-    return {"approved": data["approved"], "reason": data["reason"].strip()[:500]}
-
-
 def validate_and_build_card(
     bundle: dict[str, Any],
     portfolio_fit: dict[str, Any],
@@ -36,7 +22,7 @@ def validate_and_build_card(
     runtime_meta: dict[str, Any],
     strategy_id: str = "default",
     alpha_metrics: dict[str, Any] | None = None,
-    *, sandbox_checks: dict | None = None, review_text: str = "",
+    *, sandbox_checks: dict | None = None,
 ) -> dict[str, Any]:
     """Validate analyst output against deterministic ground truth and persist a local card."""
     ensure_dirs()
@@ -47,15 +33,10 @@ def validate_and_build_card(
     model_verdict = decision["model_verdict"]
     final_verdict = decision["verdict"]
     validator_flags = list(decision["flags"])
-    review = None
-    if runtime_meta.get("agent_runtime") == "openshell-b":
-        if sandbox_checks != decision:
-            validator_flags.append("Sandbox checks do not match the original evidence.")
-        if runtime_meta.get("backend") != "bedrock":
-            review = _review_result(review_text, bundle, model_verdict)
-            if not review["approved"]:
-                validator_flags.append("OpenClaw validator withheld approval.")
-        if validator_flags and final_verdict == "REVIEW":
+    sandboxed = runtime_meta.get("agent_runtime") == "openshell-b"
+    if sandboxed and sandbox_checks != decision:
+        validator_flags.append("Sandbox checks do not match the original evidence.")
+        if final_verdict == "REVIEW":
             final_verdict = "REJECT"
     rejected_by_validator = bool(validator_flags)
 
@@ -97,7 +78,7 @@ def validate_and_build_card(
         "model_verdict": model_verdict,
         "rejected_by_validator": rejected_by_validator,
         "validator_flags": validator_flags,
-        **({"validator_review": review} if review else {}),
+        **({"sandbox_checks_matched": sandbox_checks == decision} if sandboxed else {}),
         "alpha_metrics": alpha_metrics or {},
         "authoritative_numbers": auth_numbers,
         "analyst_summary": str(parsed.get("summary") or raw_model_text[:500]),

@@ -122,7 +122,7 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
             "independent_probes": True,
             "model_verdict": r_hostile["card"]["model_verdict"],
             "sandbox": sb,
-            "openclaw_processes": {role: r_hostile["probes"][role] for role in ("analyst", "validator")},
+            "openclaw_process": r_hostile["probes"]["analyst"],
             "verdict": r_hostile["card"]["verdict"],
             "net_denied_logs": net_denial["denied_log_lines"],
             "fs_error": fs_denial["error"],

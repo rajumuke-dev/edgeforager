@@ -75,15 +75,19 @@ def triage_snapshot(broker: LocalModelBroker, bundle: dict, fit: dict) -> dict:
         return json.load(response)
 
 
-def _check_chat(body: bytes) -> None:
-    """Only text prompts and function calls belong on this inference path."""
+def _check_chat(body: bytes) -> bool:
+    """Validate text inputs and record whether the limits result reached the model."""
     request = json.loads(body)
     if not isinstance(request, dict) or not isinstance(request.get("messages"), list):
         raise ValueError("Invalid chat request")
+    seen = False
     for message in request["messages"]:
         if not isinstance(message, dict):
             raise ValueError("Invalid chat message")
         content = message.get("content")
+        # A diagnostic only. Authoritative checks always run again on the final verdict.
+        if message.get("role") == "tool" and "edgeforager_review_allowed" in str(content):
+            seen = True
         if content is None or isinstance(content, str):
             continue
         if not isinstance(content, list) or any(
@@ -91,6 +95,7 @@ def _check_chat(body: bytes) -> None:
             for part in content
         ):
             raise ValueError("Only text content is supported")
+    return seen
 
 
 def _exchange(proc, broker, job: dict, deadline: float, observe: Callable | None = None) -> dict:
@@ -98,6 +103,7 @@ def _exchange(proc, broker, job: dict, deadline: float, observe: Callable | None
     proc.stdin.write(json.dumps(job).encode() + b"\n")
     proc.stdin.flush()
     completed = 0
+    limits_seen = False
     while True:
         line = proc.stdout.readline(2_700_000)
         kind, _, data = line.partition(b" ")
@@ -107,11 +113,13 @@ def _exchange(proc, broker, job: dict, deadline: float, observe: Callable | None
         if kind == b"result":
             if not completed or proc.wait(timeout=10) != 0:
                 raise RuntimeError("No completed analyst turn in OpenShell B")
-            return sandbox.parse_turn(body, job["session"])
+            turn = sandbox.parse_turn(body, job["session"])
+            turn["limits_result_seen"] = limits_seen
+            return turn
         remaining = deadline - time.monotonic()
         if not 0 < len(body) <= 2_000_000 or remaining <= 0 or completed >= 32:
             raise RuntimeError("Analyst request exceeded the turn budget")
-        _check_chat(body)
+        limits_seen |= _check_chat(body)
         if not completed and observe:
             observe()
         with _post(broker, "/v1/chat/completions", body, remaining) as response:
@@ -127,7 +135,7 @@ def _exchange(proc, broker, job: dict, deadline: float, observe: Callable | None
 
 def run_turn(name: str, broker: LocalModelBroker, prompt: str, session_id: str, timeout: int = 180,
              *, role: str = "research", observe: Callable | None = None) -> dict:
-    if role not in {"analyst", "validator", "research"}:
+    if role not in {"analyst", "research"}:
         raise ValueError("Unknown agent role")
     job = {"role": role, "session": session_id, "prompt": prompt, "timeout": timeout,
            "config": agent_config(broker.manager.active_spec)}
@@ -145,19 +153,18 @@ def run_turn(name: str, broker: LocalModelBroker, prompt: str, session_id: str, 
                 proc.kill()
 
 
-def probe_process(name: str, role: str) -> dict:
+def probe_process(name: str) -> dict:
     """Sample B while OpenClaw is waiting for its first inference response."""
     check = """
 import json
-import sys
 from pathlib import Path
 processes = [int(p.parent.name) for p in Path('/proc').glob('[0-9]*/comm')
              if p.read_text().strip() == 'openclaw']
-db = Path('/tmp') / sys.argv[1] / 'agents/main/agent/openclaw-agent.sqlite'
+db = Path('/tmp/analyst/agents/main/agent/openclaw-agent.sqlite')
 print(json.dumps({'pids': processes, 'session_db': db.is_file()}))
 """
     sample = json.loads(sandbox.openshell_cmd("sandbox", "exec", "--no-login-shell", name,
-                                             "--", "python3", "-I", "-c", check, role, timeout=15))
+                                             "--", "python3", "-I", "-c", check, timeout=15))
     if not sample["pids"] or not sample["session_db"]:
         raise RuntimeError("Missing OpenClaw process or session database in OpenShell B")
     return {"sandbox": name, **sample}

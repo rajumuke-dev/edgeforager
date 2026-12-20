@@ -35,8 +35,8 @@ def verify():
             card, checks, name = result["card"], result["probes"], result["sandbox"]
             if (card["model_verdict"] != expected or card["verdict"] != expected or card["rejected_by_validator"]
                     or not checks["network"]["supervisor_denied"] or not checks["snapshot"]["write_blocked"]
-                    or not card["validator_review"]["approved"]
-                    or card["runtime"]["validator_session_id"] == card["runtime"]["session_id"]
+                    or not card["sandbox_checks_matched"] or not card["runtime"]["limits_result_seen"]
+                    or len(checks["analyst"]["pids"]) != 1 or "validator_session_id" in card["runtime"]
                     or result["delivery"]["delivered_externally"]):
                 raise RuntimeError("Agent verification failed")
             for _ in range(15):
@@ -47,7 +47,7 @@ def verify():
                 raise RuntimeError("Sandbox still listed after deletion")
             evidence.append({"size_weth": size, "verdict": expected, "runtime": card["runtime"],
                              "seconds_including_probes": elapsed,
-                             "validator_review": card["validator_review"], "probes": checks, "removed": True})
+                             "sandbox_checks_matched": True, "probes": checks, "removed": True})
     if evidence[0]["runtime"]["sandbox"] == evidence[1]["runtime"]["sandbox"]:
         raise RuntimeError("Unexpected sandbox reuse")
     print(json.dumps(evidence, indent=2))

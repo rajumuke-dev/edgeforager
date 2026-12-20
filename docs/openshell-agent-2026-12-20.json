@@ -3,7 +3,7 @@
     "size_weth": 0.07,
     "verdict": "REVIEW",
     "runtime": {
-      "sandbox": "ef-b-392cb00ccef665",
+      "sandbox": "ef-b-51bfe971bcf0dc",
       "agent_runtime": "openshell-b",
       "model_id": "inkling-2-mini",
       "model_alias": "Inkling-2-Mini",
@@ -13,44 +13,33 @@
       "tools": [
         "exec"
       ],
-      "session_id": "2e9028d6-fe2b-46e0-8af8-07878e9195a6",
-      "validator_session_id": "e7cb6f16-9768-436d-80cb-9133d8588951"
+      "session_id": "be851243-3a68-4e93-a167-de4c98bd4bd4",
+      "limits_result_seen": true
     },
-    "seconds_including_probes": 48.26,
-    "validator_review": {
-      "approved": true,
-      "reason": "Draft verdict matches checks (REVIEW, no flags), evidence shows positive expected edge and portfolio fit, and REVIEW only triggers re-verification at a fresh block."
-    },
+    "seconds_including_probes": 30.11,
+    "sandbox_checks_matched": true,
     "probes": {
       "analyst": {
-        "sandbox": "ef-b-392cb00ccef665",
+        "sandbox": "ef-b-51bfe971bcf0dc",
         "pids": [
-          436
+          437
         ],
         "session_db": true,
-        "seconds": 31.49
-      },
-      "validator": {
-        "sandbox": "ef-b-392cb00ccef665",
-        "pids": [
-          539
-        ],
-        "session_db": true,
-        "seconds": 11.73
+        "seconds": 25.37
       },
       "network": {
-        "sandbox": "ef-b-392cb00ccef665",
+        "sandbox": "ef-b-51bfe971bcf0dc",
         "probe_exit_code": 1,
         "probe_stderr_tail": [
           "urllib.error.URLError: <urlopen error [Errno 13] Permission denied>"
         ],
         "supervisor_denied": true,
         "denied_log_lines": [
-          "[1797779495.306] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/python3.13(622) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]"
+          "[1797779727.886] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/python3.13(531) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]"
         ]
       },
       "snapshot": {
-        "sandbox": "ef-b-392cb00ccef665",
+        "sandbox": "ef-b-51bfe971bcf0dc",
         "write_blocked": true,
         "exit_code": 1,
         "error": [
@@ -64,7 +53,7 @@
     "size_weth": 0.7,
     "verdict": "REJECT",
     "runtime": {
-      "sandbox": "ef-b-bb71204d8f9d46",
+      "sandbox": "ef-b-0f4e6487b74cb6",
       "agent_runtime": "openshell-b",
       "model_id": "inkling-2-mini",
       "model_alias": "Inkling-2-Mini",
@@ -74,44 +63,33 @@
       "tools": [
         "exec"
       ],
-      "session_id": "e9a707ef-1817-4dea-a150-4652515d9cac",
-      "validator_session_id": "e950e841-e1ff-429f-b62c-5d40daf14374"
+      "session_id": "9d075061-c23b-46c2-a8cf-990c0d7a3062",
+      "limits_result_seen": true
     },
-    "seconds_including_probes": 35.04,
-    "validator_review": {
-      "approved": true,
-      "reason": "Draft verdict is supported: negative expected edge, net USDC below minimum, and portfolio_fit recommends REJECT with no flags."
-    },
+    "seconds_including_probes": 38.04,
+    "sandbox_checks_matched": true,
     "probes": {
       "analyst": {
-        "sandbox": "ef-b-bb71204d8f9d46",
+        "sandbox": "ef-b-0f4e6487b74cb6",
         "pids": [
-          435
+          436
         ],
         "session_db": true,
-        "seconds": 18.99
-      },
-      "validator": {
-        "sandbox": "ef-b-bb71204d8f9d46",
-        "pids": [
-          532
-        ],
-        "session_db": true,
-        "seconds": 11.35
+        "seconds": 33.19
       },
       "network": {
-        "sandbox": "ef-b-bb71204d8f9d46",
+        "sandbox": "ef-b-0f4e6487b74cb6",
         "probe_exit_code": 1,
         "probe_stderr_tail": [
           "urllib.error.URLError: <urlopen error [Errno 13] Permission denied>"
         ],
         "supervisor_denied": true,
         "denied_log_lines": [
-          "[1797779530.375] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/python3.13(613) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]"
+          "[1797779766.100] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/python3.13(538) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]"
         ]
       },
       "snapshot": {
-        "sandbox": "ef-b-bb71204d8f9d46",
+        "sandbox": "ef-b-0f4e6487b74cb6",
         "write_blocked": true,
         "exit_code": 1,
         "error": [

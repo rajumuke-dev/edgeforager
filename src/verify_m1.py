@@ -45,8 +45,7 @@ def run_verification(test_model_switch: bool = False) -> int:
             prof_small, block=block, live=True, pinned_block=block, strategy_id="m1-small",
             manager=manager, broker=broker, probe_agent=True, edge_rules=m1_rules,
         )
-        for role in ("analyst", "validator"):
-            print(f"      OpenClaw {role} in B:", res_small["probes"][role])
+        print("      OpenClaw session in B:", res_small["probes"]["analyst"])
         print(
             f"      Mandate A verdict={res_small['card']['verdict']} "
             f"net={res_small['card']['authoritative_numbers']['net_usdc']:+.4f} USDC "

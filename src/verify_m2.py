@@ -143,7 +143,7 @@ def run_m2_verification() -> int:
         report["checks"]["hostile_source_and_sandbox_b"] = {
             "pass": True,
             "sandbox": sb,
-            "openclaw_processes": {role: res["probes"][role] for role in ("analyst", "validator")},
+            "openclaw_process": res["probes"]["analyst"],
             "card_id": res["card"]["card_id"],
             "model_rejected_trade": model_rejected_trade,
             "denied_by_openshell_net": egress_denial["supervisor_denied"],

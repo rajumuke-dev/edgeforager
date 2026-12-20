@@ -46,7 +46,7 @@ Under `strategy` expect one signal, one observed follow-up and zero positive fol
 
 ## Prepare for analyst scans
 
-Skip this section for backtests. Both options run the OpenClaw analyst, tools and rule checks inside OpenShell B. Local inference also runs a second OpenClaw session there to review the draft. Bedrock mode makes no additional validator call. The host CLI supports optional channel setup and alerts.
+Skip this section for backtests. Both options use one OpenClaw session per scan. The agent, tools and rule checks run inside OpenShell B. The host CLI supports optional channel setup and alerts.
 
 1. Install the [OpenClaw CLI](https://docs.openclaw.ai/install) and [OpenShell CLI and gateway](https://github.com/ai-openshell/openshell/blob/main/docs/about/installation.mdx) for your Linux architecture. The tested versions were OpenClaw 2026.12.16 and OpenShell 0.1.12. For the microVM path use a package with the VM driver, such as the [0.1.12 Linux package](https://github.com/ai-openshell/openshell/releases/tag/v0.1.12). The [0.1.13 core release](https://github.com/ai-openshell/openshell/releases/tag/v0.1.13) omits the drivers. If you lack installation privileges, ask the host owner to prepare these tools.
 2. Run the checks below. For the microVM path, confirm the Linux user can access `/dev/kvm`. A connected gateway alone does not prove a sandbox will start.

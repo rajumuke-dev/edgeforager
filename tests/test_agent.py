@@ -1,5 +1,6 @@
-"""Offline checks for whole-agent isolation, broker framing and validator vetoes."""
+"""Offline checks for whole-agent isolation, broker framing and single-session validation."""
 import base64
+from contextlib import nullcontext
 import io
 import json
 from pathlib import Path
@@ -89,19 +90,47 @@ class AgentTests(unittest.TestCase):
                 agent._exchange(proc, Mock(), {"session": "x"}, time.monotonic()+3)
             post.assert_not_called()
 
-    def test_both_roles_require_matching_model_tool_and_session(self):
+    def test_scan_requires_matching_model_tool_and_session(self):
         spec = config.get_model_spec("inkling-2-mini")
-        for role in ("analyst", "validator"):
-            for bad in ({"reported_session_id": "stale"}, {"fallback_used": True},
-                        {"tools": ["exec", "message"]}, {"provider": "other"}, {"model": "other"}):
-                turn = dict(ok=True, model=spec["alias"], tools=["exec"], provider=config.chat_provider(spec),
-                            reported_session_id="x", fallback_used=False)
-                with patch.object(agent, "run_turn", return_value={**turn, **bad}), \
-                        patch.object(cli.uuid, "uuid4", return_value="x"), self.assertRaises(RuntimeError):
-                    cli._scan_turn("b", Mock(request_log=[]), spec, role, "prompt", None)
+        for bad in ({"reported_session_id": "stale"}, {"fallback_used": True},
+                    {"tools": ["exec", "sessions_spawn"]}, {"provider": "other"}, {"model": "other"}):
+            turn = dict(ok=True, model=spec["alias"], tools=["exec"], provider=config.chat_provider(spec),
+                        reported_session_id="x", fallback_used=False)
+            with patch.object(agent, "run_turn", return_value={**turn, **bad}), \
+                    patch.object(cli.uuid, "uuid4", return_value="x"), self.assertRaises(RuntimeError):
+                cli._scan_turn("b", Mock(request_log=[]), spec, "prompt", None)
+
+    def test_one_turn_per_scan(self):
+        profile = config.UserProfile(active_chat_model="inkling-2-mini")
+        manager = Mock()
+        gateway = Mock(manager=manager, request_log=[])
+        spec = config.get_model_spec(profile.active_chat_model)
+        bundle = dict(snapshot_id="sample", block=1, source_mode="archive", first_seen_utc=None)
+        def turn(sb, broker, prompt, session, **kwargs):
+            self.assertEqual(kwargs["role"], "analyst")
+            self.assertIn("/sandbox/checks.py --limits", prompt)
+            return dict(ok=True, model=spec["alias"], provider=config.chat_provider(spec), tools=["exec"],
+                        session_id=session, reported_session_id=session, fallback_used=False, text="{}",
+                        limits_result_seen=True, decision_checks={"flags": ["Invalid verdict"]})
+
+        with patch.object(agent, "analyst_sandbox", return_value=nullcontext("b")), \
+                patch.object(agent, "run_turn", side_effect=turn) as run, \
+                patch.object(agent, "triage_snapshot"), patch.object(cli, "stage_inputs_into_sandbox"), \
+                patch.object(cli, "build_recall_bundle", return_value={"settled_records": []}), \
+                patch.object(cli, "sync_openclaw_memory_md"), patch.object(cli, "quantify_bundle_alpha"), \
+                patch.object(cli, "evaluate_general_portfolio_fit"), \
+                patch.object(cli, "validate_and_build_card") as save:
+            cli._analyze_bundle(bundle, profile, "test", "stocks", False, 0, manager, gateway, cli.EdgeRules(), True)
+        run.assert_called_once()
+        self.assertEqual(save.call_args.kwargs["sandbox_checks"], {"flags": ["Invalid verdict"]})
+
+    def test_limits_diagnostic_counts_tool_results_only(self):
+        for role in ("user", "assistant", "tool"):
+            message = {"role": role, "content": '{"edgeforager_review_allowed": false}'}
+            self.assertEqual(agent._check_chat(json.dumps({"messages": [message]}).encode()), role == "tool")
 
 
-class ReviewTests(unittest.TestCase):
+class DecisionTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(validator, "CARDS_DIR", self.folder))
@@ -110,36 +139,34 @@ class ReviewTests(unittest.TestCase):
         self.fit = dict(mode="multi-asset", fits_portfolio=True, reasons=[])
         self.metrics = dict(expected_edge_bps=10, conviction_tier="HIGH")
         self.draft = dict(snapshot_id="sample", block=1, verdict="REVIEW")
-        self.review = dict(**self.draft, approved=True, reason="Costs and limits checked.")
 
-    def decide(self, review, *, tamper=False):
+    def stage(self):
         for name, value in (("snapshot", self.bundle), ("portfolio_fit", self.fit),
-                            ("alpha_metrics", self.metrics), ("edge_rules", {})):
+                            ("alpha_metrics", self.metrics)):
             (self.folder / (name + ".json")).write_text(json.dumps(value))
+
+    def decide(self, *, tamper=False):
+        self.stage()
         draft = json.dumps(self.draft)
-        result = decision_checks.prepare_review(draft, self.folder)
+        checks = decision_checks.check_staged(self.folder, draft)
         return validator.validate_and_build_card(
             self.bundle, self.fit, draft, {"agent_runtime": "openshell-b", "backend": "llama-server"},
-            alpha_metrics=self.metrics, sandbox_checks={} if tamper else result["checks"], review_text=review)
+            alpha_metrics=self.metrics, sandbox_checks=None if tamper else checks)
 
-    def test_only_explicit_matching_approval_can_pass(self):
-        self.assertEqual(self.decide(json.dumps(self.review))["verdict"], "REVIEW")
-        for bad in ({"approved": False}, {"approved": "true"}, {"block": True},
-                    {"snapshot_id": "wrong"}, {"verdict": "REJECT"}, {"reason": " "}):
-            card = self.decide(json.dumps({**self.review, **bad}))
-            self.assertTrue(card["rejected_by_validator"])
-            self.assertEqual(card["verdict"], "REJECT")
-        for bad in ("", "{}", "yes", "[]"):
-            self.assertEqual(self.decide(bad)["verdict"], "REJECT")
+    def test_limits_tool_and_final_checks_agree_on_economics(self):
+        for fit, edge, allowed in ((True, 10, True), (True, -1, False), (False, 10, False)):
+            self.fit["fits_portfolio"] = fit
+            self.metrics["expected_edge_bps"] = edge
+            card = self.decide()
+            limits = decision_checks.check_staged(self.folder)
+            self.assertEqual(limits["edgeforager_review_allowed"], allowed)
+            self.assertEqual(card["verdict"] == "REVIEW", allowed)
+            self.assertTrue(card["sandbox_checks_matched"])
 
-    def test_validator_cannot_override_host_or_upgrade_a_rejection(self):
-        approved = json.dumps(self.review)
-        self.assertEqual(self.decide(approved, tamper=True)["verdict"], "REJECT")
-        self.fit["fits_portfolio"] = False
-        self.assertEqual(self.decide(approved)["verdict"], "REJECT")
-        self.fit["fits_portfolio"] = True
-        self.metrics["expected_edge_bps"] = -1
-        self.assertEqual(self.decide(approved)["verdict"], "REJECT")
-        self.metrics["expected_edge_bps"] = 1
-        self.draft["verdict"] = "REJECT"
-        self.assertEqual(self.decide(approved)["verdict"], "REJECT")
+    def test_final_checks_cannot_be_skipped_or_overridden(self):
+        self.assertEqual(self.decide(tamper=True)["verdict"], "REJECT")
+        self.draft["block"] = True
+        self.assertEqual(self.decide()["verdict"], "REJECT")
+        self.draft.update(block=1, verdict="REJECT")
+        self.assertEqual(self.decide()["verdict"], "REJECT")
+        self.assertEqual(decision_checks.check_staged(self.folder, "")["verdict"], "INSUFFICIENT_EVIDENCE")
