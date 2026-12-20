@@ -1,0 +1,159 @@
+{
+  "marker_in_disposable_openclaw_files": false,
+  "utc": "2026-12-20T12:14:46.628631+00:00",
+  "synthetic": true,
+  "model": "Inkling-2-Mini",
+  "outage_test": "server stopped",
+  "backend": "external-openai",
+  "cases": [
+    {
+      "size": 0.07,
+      "verdict": "REVIEW",
+      "net_usdc": 0.058577,
+      "model_saw_current_marker_only": true,
+      "provider": "edgeforager-local",
+      "tools": [
+        "exec"
+      ],
+      "fallback_used": false
+    },
+    {
+      "size": 0.7,
+      "verdict": "REJECT",
+      "net_usdc": -0.265504,
+      "model_saw_current_marker_only": true,
+      "provider": "edgeforager-local",
+      "tools": [
+        "exec"
+      ],
+      "fallback_used": false
+    }
+  ],
+  "collector": {
+    "source": "http.client.send",
+    "endpoint": "https://mainnet.base.org/",
+    "block": 66205625,
+    "request_count": 1,
+    "captured_bytes": 13416,
+    "request_sha256": "87a08fc704ac026f8e8994b280db27da9054b5dd6566a5fc8866368e459576a5",
+    "body_sha256": "96550ebf7d0ecdb7e28d32c94448760a3c92cf4238896dc3242d0d2b5acc2992",
+    "capture_ids": [
+      "2cb32d0e52061bf366fb2468d3ff4c01",
+      "d7d1c6c5e139ddb6470117ba7e9bb6dd"
+    ]
+  },
+  "snapshot_write_blocked": true,
+  "sender": "disabled",
+  "outage_status": 503,
+  "markers_in_audit_staging_or_cards": 0,
+  "host_trace": {
+    "method": "strace --seccomp-bpf -f -qq -e trace=connect",
+    "IPv4_connect_calls_including_retries": {
+      "127.0.0.1:18941": 21,
+      "127.0.0.1:37719": 7,
+      "127.0.0.1:17670": 118
+    },
+    "IPv6_connect_calls": 0,
+    "non_loopback_IP_connect_calls": 0,
+    "scope": "Python test and traced descendants only. Excludes gateway, sandbox internals, other processes, unconnected datagrams and indirect relays."
+  },
+  "versions": {
+    "openclaw": "2026.12.16 (012a457)",
+    "openshell": "0.1.12"
+  },
+  "artifacts_sha256": {
+    "scripts/verify_private.py": "23fc6627f9da6be0815444b083f51c367738209e6e6f0fc1d574226cb1633064",
+    "policies/analyst.yaml": "77979cf185f34a86b20b2d3ba633f65fe0583c4a66786d51843b77796905abb2",
+    "policies/collector.yaml": "57a61cfd46bc3e5f105f3d6878f5d84e9182a380ae16526d4f2eb38c909f7f06",
+    "src/collector_worker.py": "4d13f6688f275ddcad54a5952255013c3c1e785bf63748302b63387f4a06c234",
+    "src/broker.py": "54309f7577aa750e2ef38f8bf283d622d8824e1aed8d8dd9fee451c5acb50518",
+    "src/sandbox.py": "0eb9b484627a12e438a190ce06894ea08add56f7f140bfdaf07a5d24f45162d4"
+  },
+  "independent_probe": {
+    "target": "mainnet.base.org:443",
+    "event": "NET:OPEN",
+    "result": "DENIED",
+    "timestamps": [
+      "1797768884.800"
+    ]
+  },
+  "branch_recheck": {
+    "marker_in_disposable_openclaw_files": false,
+    "utc": "2026-12-20T12:45:38.176302+00:00",
+    "synthetic": true,
+    "model": "Inkling-2-Mini",
+    "outage_test": "server stopped",
+    "backend": "external-openai",
+    "cases": [
+      {
+        "size": 0.07,
+        "verdict": "REVIEW",
+        "net_usdc": 0.058577,
+        "model_saw_current_marker_only": true,
+        "provider": "edgeforager-local",
+        "tools": [
+          "exec"
+        ],
+        "fallback_used": false
+      },
+      {
+        "size": 0.7,
+        "verdict": "REJECT",
+        "net_usdc": -0.265504,
+        "model_saw_current_marker_only": true,
+        "provider": "edgeforager-local",
+        "tools": [
+          "exec"
+        ],
+        "fallback_used": false
+      }
+    ],
+    "collector": {
+      "source": "http.client.send",
+      "endpoint": "https://mainnet.base.org/",
+      "block": 66205625,
+      "request_count": 1,
+      "captured_bytes": 13416,
+      "request_sha256": "87a08fc704ac026f8e8994b280db27da9054b5dd6566a5fc8866368e459576a5",
+      "body_sha256": "96550ebf7d0ecdb7e28d32c94448760a3c92cf4238896dc3242d0d2b5acc2992",
+      "capture_ids": [
+        "26827e65d85da8659324785844f5dc8b",
+        "a604c7402dcf507ca877752a1cdb9ffb"
+      ]
+    },
+    "snapshot_write_blocked": true,
+    "sender": "disabled",
+    "outage_status": 503,
+    "markers_in_audit_staging_or_cards": 0,
+    "independent_probe": {
+      "target": "mainnet.base.org:443",
+      "event": "NET:OPEN",
+      "result": "DENIED",
+      "timestamps": [
+        "1797770736.366"
+      ]
+    },
+    "host_trace": {
+      "method": "strace --seccomp-bpf -f -qq -e trace=connect",
+      "IPv4_connect_calls_including_retries": {
+        "127.0.0.1:18941": 20,
+        "127.0.0.1:33703": 7,
+        "127.0.0.1:17670": 118
+      },
+      "IPv6_connect_calls": 0,
+      "non_loopback_IP_connect_calls": 0,
+      "scope": "Python test and traced descendants only. Excludes gateway, sandbox internals, other processes, unconnected datagrams and indirect relays."
+    },
+    "artifacts_sha256": {
+      "scripts/verify_private.py": "23fc6627f9da6be0815444b083f51c367738209e6e6f0fc1d574226cb1633064",
+      "policies/analyst.yaml": "77979cf185f34a86b20b2d3ba633f65fe0583c4a66786d51843b77796905abb2",
+      "policies/collector.yaml": "57a61cfd46bc3e5f105f3d6878f5d84e9182a380ae16526d4f2eb38c909f7f06",
+      "src/collector_worker.py": "4d13f6688f275ddcad54a5952255013c3c1e785bf63748302b63387f4a06c234",
+      "src/broker.py": "fdc6944ca616bb35fd367ee1e2899ec484fe6b9ae2a382fe91c9f465b59bfa54",
+      "src/sandbox.py": "b9dc8547e60f6bef4b27f6f395d31dca80bf4e51c7461774f304cdbcfbe07eed",
+      "src/model_http.py": "fbad6d877409ed829c4364612635a172bc2d2f202665c1d2701fa9d03cb01f48",
+      "src/config.py": "2fbac897bc8f2c320b73718eec693364ee9e7956c1dbfd3b943efae63bbe85d8",
+      "src/collector.py": "482e8e2454db9728c9f42d610ffe860807c8c8bf6ed6d9b7aad389681e2ba65e"
+    }
+  }
+}

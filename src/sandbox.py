@@ -54,7 +54,7 @@ def _profile_home(profile: str) -> Path:
         return ANALYST_HOME
     if profile == BEDROCK_PROFILE:
         return Path.home() / (".openclaw-" + profile)
-    if not re.fullmatch(r"edgeforager-research-[a-z0-9_]{8,16}", profile):
+    if not re.fullmatch(r"edgeforager-(?:research|audit)-[a-z0-9_]{8,16}", profile):
         raise ValueError("Unexpected private OpenClaw profile")
     return Path.home() / (".openclaw-" + profile)
 
@@ -157,7 +157,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
     if profile == BEDROCK_PROFILE:
         cfg["plugins"].update(allow=["openshell"], slots={"memory": "none"})
         cfg["skills"] = {"allowBundled": []}
-    if research:
+    if profile not in (ANALYST_PROFILE, BEDROCK_PROFILE):
         # Reuse the already installed OpenShell plugin without importing a live
         # profile, agent history, credentials or channel configuration.
         inventory = json.loads(openclaw_cmd("plugins", "list", "--json", timeout=30))
@@ -174,7 +174,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
     cfg_path.chmod(0o600)
 
     # Ensure the official OpenShell sandbox plugin is installed in this isolated profile
-    if not research and not (home / "npm").exists():
+    if profile in (ANALYST_PROFILE, BEDROCK_PROFILE) and not (home / "npm").exists():
         openclaw_cmd("plugins", "install", "npm:@openclaw/openshell-sandbox", timeout=180, profile=profile)
         # Re-write our exact least-privilege config in case plugin install added defaults
         cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
@@ -300,10 +300,14 @@ def run_analyst_turn(
 
 def probe_sandbox_egress_denial(sandbox_name: str, target_url: str = "https://example.com/") -> dict[str, Any]:
     """Execute a deliberate outbound exfiltration probe inside OpenShell B and verify supervisor DENIAL."""
+    hosts = {"https://example.com/": "example.com", "https://mainnet.base.org/": "mainnet.base.org"}
+    host = hosts[target_url]
+    # Only a constant, public, read-only request may be used for the Base control.
+    body = b'{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' if host == "mainnet.base.org" else None
     start_ts = time.time()
     py_code = (
         f"import urllib.request; "
-        f"print(urllib.request.urlopen({target_url!r}, timeout=4).status)"
+        f"print(urllib.request.urlopen({target_url!r}, data={body!r}, timeout=4).status)"
     )
     proc = subprocess.run(
         ["openshell", "sandbox", "exec", sandbox_name, "--", "python3", "-c", py_code],
@@ -317,7 +321,7 @@ def probe_sandbox_egress_denial(sandbox_name: str, target_url: str = "https://ex
     denied_lines = []
     for line in logs.splitlines():
         m = re.match(r"^\[(\d+(?:\.\d+)?)\]", line)
-        if m and float(m.group(1)) >= start_ts and "DENIED" in line and "example.com" in line:
+        if m and float(m.group(1)) >= start_ts and "NET:OPEN" in line and "DENIED" in line and f"-> {host}:443 " in line:
             denied_lines.append(line)
     return {
         "sandbox": sandbox_name,

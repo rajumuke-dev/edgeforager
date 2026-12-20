@@ -2,6 +2,8 @@
 
 These results were recorded before the [EdgeForager rename](operations.md#existing-installations). The original evidence retains the identifiers used at the time. The five-stage run took 157 seconds. The analyst used Inkling 2 Mini with low reasoning effort through the local OpenClaw profile. Its tool execution ran in OpenShell. The run also used the local Nemotron 3.5 Decision 8B service. No order was placed.
 
+For the later EdgeForager runs with synthetic data and disabled delivery, see the [private endpoint comparison](privacy-evidence.md) and [16-session isolation benchmark](isolated-privacy.md). Those checks used separate profiles and different network controls.
+
 ## The paired comparison
 
 Two distinct OpenShell A jobs requested block 66,205,625 from Base mainnet. Each request included both public sizes. The two responses contained identical raw quotes. Each job observed one serialized HTTP request of 13,414 bytes. The SHA-256 digest of the captured HTTP writes was the same in both jobs.

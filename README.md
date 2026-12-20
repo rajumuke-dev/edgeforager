@@ -61,6 +61,8 @@ On Base, the collector requests quotes for **both 0.07 and 0.70 WETH**. Your hos
 
 OpenShell isolates the collector and the analyst’s tools. OpenClaw, plugins and the dashboard run on the trusted host. The model runs there by default. [Read the trust boundaries](ARCHITECTURE.md) or [inspect the recorded checks](docs/verification-2026-12-20.md).
 
+In a separate [local privacy benchmark](docs/isolated-privacy.md), OpenClaw returned the expected verdict and citations in 16 synthetic sessions, including 12 with hostile market text. None of the 32 test markers appeared in monitored replies, tool arguments, cards or audit summaries. **All 16 verdicts were searchable locally before cleanup.** The benchmark adds network isolation for the analyst and model that ordinary scans do not enable.
+
 ## Run a live scan
 
 These steps use local inference on Linux. For hosted inference, follow the [Bedrock instructions](docs/getting-started.md#amazon-bedrock). Before your first local scan, check that you have the following.
@@ -107,6 +109,7 @@ See the [source list](config/sources.json) for exact instruments. Public prices 
 
 | I want to… | Start here |
 |---|---|
+| Connect and test a private inference server | [Local model verification](docs/private-model.md) |
 | Configure a model, change rules or use local portfolio files | [Setup and configuration](docs/operations.md) |
 | Schedule scans or receive Telegram and WhatsApp alerts | [Monitoring and alerts](docs/operations.md#monitoring-and-alerts) |
 | Test ideas against historical quotes and news | [Research vault](docs/research-vault.md) |

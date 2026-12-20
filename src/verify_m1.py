@@ -15,7 +15,7 @@ import sys
 import urllib.error
 import urllib.request
 
-from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
+from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker, local_open
 from .cli import run_single_cycle
 from .collector import verify_paired_requests
 from .config import PortfolioProfile, UserProfile
@@ -56,7 +56,7 @@ def run_verification(test_model_switch: bool = False) -> int:
         print(f"\n[3/5] Running Mandate B (0.70 WETH) on same block {block} inside OpenShell B...")
         prof_large = UserProfile(
             active_chat_model="inkling-2-mini",
-            portfolio=PortfolioProfile(order_size_weth=0.70, max_position_usd=5000.0, min_net_edge_usd=0.01),
+            portfolio=PortfolioProfile(order_size_weth=0.70, max_position_usd=2500.0, min_net_edge_usd=0.01),
         )
         res_large = run_single_cycle(
             prof_large, block=block, live=True, pinned_block=block, strategy_id="m1-large",
@@ -101,7 +101,7 @@ def run_verification(test_model_switch: bool = False) -> int:
         )
         got_503 = False
         try:
-            urllib.request.urlopen(req, timeout=5)
+            local_open(req, timeout=5)
         except urllib.error.HTTPError as exc:
             got_503 = exc.code == 503
             print(f"      Broker returned HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')}")

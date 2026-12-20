@@ -16,7 +16,7 @@ Existing AlphaLock checkouts can update the Git remote with `git remote set-url 
 
 For a first install, see [DGX Spark and EC2 setup](getting-started.md). The steps below use local inference. For scans without local weights, see [Bedrock setup and data sharing](getting-started.md#amazon-bedrock). The local path needs Python 3.11+, OpenClaw, a running OpenShell gateway, a local chat model with tool support and network access to the [approved feeds](../policies/collector.yaml).
 
-1. Check the model paths and `llama_server_bin` in [config/models.json](../config/models.json). The supplied paths reflect the reference machine. To override the server binary, set `EDGEFORAGER_LLAMA_SERVER` to its absolute path. Alternatively, [configure a local OpenAI-compatible endpoint](../CONTRIBUTING.md#use-a-local-model-server).
+1. Check the model paths and `llama_server_bin` in [config/models.json](../config/models.json). The supplied paths reflect the reference machine. To override the server binary, set `EDGEFORAGER_LLAMA_SERVER` to its absolute path. Alternatively, [configure a local OpenAI-compatible endpoint](private-model.md).
 2. Run the checks below. Confirm the gateway is connected. `READY` in the model list means the configured path exists. It does not test inference.
 3. Run `./edgeforager setup` interactively. Select **Local only**, choose an installed model and enter paper balances. For Base, use exactly **0.07 or 0.70 WETH**. A blank or insufficient USDC balance prevents Base alerts.
 
@@ -137,6 +137,16 @@ Disable the timers you enabled. A service already running can finish its current
 ```bash
 systemctl --user disable --now edgeforager-swarm.timer
 systemctl --user disable --now edgeforager-scan.timer
+```
+
+## Local privacy checks
+
+Use the [endpoint guide](private-model.md) to run a synthetic pair through an operator-hosted model. The [isolated benchmark](isolated-privacy.md) runs a separate DGX Spark experiment with temporary profiles, two network namespaces and disabled delivery. Review its storage findings before introducing private data. Protect both the EdgeForager data directory and OpenClaw session databases, including copies in backups and swap.
+
+To check the archived results offline, run the following from the repository root. The checker validates coverage and consistency. It does not execute a model or authenticate the original host.
+
+```bash
+python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.json
 ```
 
 ## Integration tests

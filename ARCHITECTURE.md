@@ -22,6 +22,16 @@ Read the numbered steps down the left. The two arrows at step 2 show tool calls 
 
 The [broker](src/broker.py) supports managed `llama-server` and operator-run loopback endpoints. A local endpoint is a trust decision. Review any server or plugin before letting it process private data.
 
+### Opt-in privacy benchmark
+
+The [two-session endpoint check](docs/privacy-evidence.md) tests the local broker, disposable OpenClaw sessions and stopped-model behavior. The [16-session benchmark](docs/isolated-privacy.md) adds the following controls to the diagram above.
+
+- The public collector finishes and is removed before the test creates synthetic private markers.
+- The [launcher](scripts/isolated_privacy.py) places the broker and OpenClaw in one loopback-only network namespace and the GPU model server in another. Fixed Unix sockets relay inference to the model and let the analyst reach the trusted OpenShell gateway. Only the analyst receives gateway credentials.
+- Analyst tools use the [research policy](policies/research.yaml) with no network endpoints. Direct socket checks run independently in both namespaces. Separate harness probes test the tool sandbox after each decision.
+
+The host, gateway, plugins and relays remain trusted. The temporary profile retained searchable verdicts during testing. The launcher does not change storage or network isolation for ordinary scans or hosted inference.
+
 ### Explicit Bedrock mode
 
 For [Bedrock scans](docs/getting-started.md#amazon-bedrock), the host uses a separate `edgeforager-bedrock` OpenClaw profile, separate tool workspace and a per-process broker token. The [AWS transport](src/bedrock.py) resolves credentials on the host and signs HTTPS requests to the regional Bedrock Runtime endpoint at `https://bedrock-runtime.{region}.amazonaws.com/openai/v1/chat/completions`. The CLI requires a Bedrock model and an explicit region for each run or watcher. A model listing or health check never invokes inference. The profile, positions, history and rules still come from the selected EdgeForager data directory. Use separate operating-system accounts and data directories across confidentiality boundaries.
