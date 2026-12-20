@@ -121,7 +121,7 @@ systemctl --user list-timers edgeforager-scan.timer
 
 ### Use spare capacity on the Spark
 
-With the scan timer running, the [optional research timer](research-vault.md#automatic-studies-on-the-spark) can start one study per new eligible live block. Two independent OpenClaw sessions share a managed local model. The live scanner has priority.
+With the scan timer running, the [optional research timer](research-vault.md#automatic-studies-on-the-spark) can start one study per new eligible live block. One OpenClaw lead can ask for help using the same local model. The live scanner has priority.
 
 ```bash
 install -m 0644 deploy/systemd/edgeforager-swarm.* ~/.config/systemd/user/
@@ -151,9 +151,11 @@ python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.jso
 
 ## Integration tests
 
-Pause other scans and studies and wait for active jobs to finish. Run `python3 -B scripts/verify_agent.py` to check the [full agent](../src/agent.py) using local Inkling 2 Mini, an available port 18971 and a running OpenShell gateway. It uses archived quotes, a temporary data directory and synthetic portfolios. It sends no alerts. During the first model request it samples the OpenClaw process and session database inside B. It looks for the limits field in model-bound tool output, then checks that sandbox and host rules agree, the verdict is correct, the supervisor denied a public request, a snapshot write failed and the sandbox was removed. These checks sample the running guest and test specific operations. They cannot establish the absence of other channels.
+Pause other scans and studies and wait for active jobs to finish. Run `python3 -B scripts/verify_agent.py` to check the [full agent](../src/agent.py) using local Inkling 2 Mini, an available port 18971 and a running OpenShell gateway. It uses archived quotes, a temporary data directory and synthetic portfolios. It sends no alerts. During the first model request it samples the OpenClaw process and session database inside B. It records whether the agent previewed the limits and checks that sandbox and host rules agree, the verdict is correct, the supervisor denied a public request, a snapshot write failed and the sandbox was removed. These checks sample the running guest and test specific operations. They cannot establish the absence of other channels.
 
-The [recorded replay with one session per scan](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. The analyst time includes the process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. If the scheduled second quote arrives before the session finishes, it cannot authorize delivery.
+The [recorded replay with one lead per scan](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. The two scans took 60.91 and 53.60 seconds including probes. These times leave little margin for a one-minute live recheck. The analyst time includes the process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. If the scheduled second quote arrives before the session finishes, it cannot authorize delivery.
+
+A separate delegation check on the Spark used an empty workspace with a random value in `sample.txt`. The lead called `python3 -I /sandbox/worker.py ask 'Read /sandbox/workspace/sample.txt and return the exact string in that file.'` The helper read the file, and the lead returned the matching value. Both used the same local model inside B. This exercise explicitly requested help. Ordinary scans decide whether to delegate.
 
 The following suites also contact public feeds. The [offline tests](../CONTRIBUTING.md#run-the-tests) need none of those services.
 

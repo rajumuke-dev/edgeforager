@@ -122,7 +122,7 @@ class AutoSwarm(unittest.TestCase):
         self.assertEqual(a.run(self.args), 0)
         execute.assert_called_once()
         study = execute.call_args.args[0]
-        self.assertEqual((study.agents, study.rounds, study.model), (2, 1, "test"))
+        self.assertEqual((study.agents, study.rounds, study.model), (1, 1, "test"))
         self.assertEqual(execute.call_args.kwargs["trigger_block"], 42)
         state = json.loads(self.status.read_text())
         self.assertEqual((state["status"], state["last_report"]), ("waiting", "study-1/report.json"))

@@ -1,6 +1,6 @@
 """Offline checks for whole-agent isolation, broker framing and single-session validation."""
 import base64
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from src import agent, cli, config, decision_checks, sandbox, validator
+from src import agent, agent_worker, cli, config, decision_checks, research_tools, sandbox, validator
 
 
 class AgentTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class AgentTests(unittest.TestCase):
             self.assertNotIn("operator-secret", json.dumps(cfg))
             self.assertNotIn("channels", cfg)
             self.assertFalse(cfg["plugins"]["enabled"])
-            self.assertEqual(cfg["tools"]["allow"], ["exec"])
+            self.assertEqual(set(cfg["tools"]["allow"]), {"read", "write", "edit", "exec", "process"})
             self.assertFalse(cfg["tools"]["elevated"]["enabled"])
             self.assertEqual(cfg["agents"]["defaults"]["model"]["fallbacks"], [])
             self.assertEqual(list(cfg["models"]["providers"]), [config.chat_provider(spec)])
@@ -108,10 +108,10 @@ class AgentTests(unittest.TestCase):
         bundle = dict(snapshot_id="sample", block=1, source_mode="archive", first_seen_utc=None)
         def turn(sb, broker, prompt, session, **kwargs):
             self.assertEqual(kwargs["role"], "analyst")
-            self.assertIn("/sandbox/checks.py --limits", prompt)
-            return dict(ok=True, model=spec["alias"], provider=config.chat_provider(spec), tools=["exec"],
+            self.assertIn(agent.DELEGATION, prompt)
+            return dict(ok=True, model=spec["alias"], provider=config.chat_provider(spec), tools=["read"],
                         session_id=session, reported_session_id=session, fallback_used=False, text="{}",
-                        limits_result_seen=True, decision_checks={"flags": ["Invalid verdict"]})
+                        limits_result_seen=False, decision_checks={"flags": ["Invalid verdict"]})
 
         with patch.object(agent, "analyst_sandbox", return_value=nullcontext("b")), \
                 patch.object(agent, "run_turn", side_effect=turn) as run, \
@@ -123,6 +123,53 @@ class AgentTests(unittest.TestCase):
             cli._analyze_bundle(bundle, profile, "test", "stocks", False, 0, manager, gateway, cli.EdgeRules(), True)
         run.assert_called_once()
         self.assertEqual(save.call_args.kwargs["sandbox_checks"], {"flags": ["Invalid verdict"]})
+
+    def test_research_can_use_files_or_build_tools(self):
+        for tools in (["read"], ["write", "exec", "process"], ["read", "edit"]):
+            self.assertTrue(agent.used_research_tools(tools))
+        for tools in ([], ["write"], ["exec", "message"], ["read", "web_fetch"]):
+            self.assertFalse(agent.used_research_tools(tools))
+        self.assertNotIn(agent.DELEGATION, cli.build_analyst_prompt("crypto", local=False))
+
+    def test_tool_menu_supports_single_and_combined_requests(self):
+        def call(*names):
+            output = io.StringIO()
+            with patch("sys.argv", ["tools.py", *names]), redirect_stdout(output), \
+                    patch.object(research_tools, "_load", side_effect=lambda name: {"file": name}):
+                research_tools.main()
+            return output.getvalue()
+        self.assertIn("edge_score", call("--help"))
+        self.assertEqual(set(json.loads(call())), {"market_overview", "edge_score", "portfolio_fit"})
+        combined = json.loads(call("edge_score", "read_oms"))
+        for name in combined:
+            self.assertEqual(combined[name], json.loads(call(name)))
+        self.assertEqual(set(combined), {"edge_score", "read_oms"})
+
+    def test_local_helpers_use_fresh_state_and_share_the_turn_deadline(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = folder / "context.json"
+        self.enterContext(patch.object(agent_worker, "HELPER", path))
+        def run(state, cfg, session, prompt, timeout):
+            self.assertTrue(state.is_dir())
+            self.assertLessEqual(timeout, 60)
+            identity = dict(sessionId=session, provider="edgeforager-local", model="Inkling-2-Mini")
+            return {"meta": {"agentMeta": identity}, "payloads": [{"text": "evidence"}]}
+        with patch.object(agent_worker, "run_local", side_effect=run) as launch:
+            for model, seconds in (("bedrock-oss-20b", 60), ("inkling-2-mini", -1), ("inkling-2-mini", 60)):
+                cfg = agent.agent_config(config.get_model_spec(model))
+                path.write_text(json.dumps({"config": cfg, "deadline": time.monotonic() + seconds}))
+                if seconds < 0 or model.startswith("bedrock"):
+                    with self.assertRaises(SystemExit):
+                        agent_worker.ask("check")
+                    launch.assert_not_called()
+            output = io.StringIO()
+            with redirect_stdout(output):
+                agent_worker.ask("calculate")
+                agent_worker.ask("question")
+            self.assertEqual(output.getvalue().splitlines(), ["evidence", "evidence"])
+            first, second = launch.call_args_list
+            self.assertNotEqual(first.args[2], second.args[2])
+            self.assertFalse(first.args[0].exists() or second.args[0].exists())
 
     def test_limits_diagnostic_counts_tool_results_only(self):
         for role in ("user", "assistant", "tool"):

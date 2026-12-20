@@ -44,6 +44,13 @@ class ResearchIsolation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 research._proposal(text)
 
+    def test_one_lead_by_default_with_optional_help(self):
+        parser = argparse.ArgumentParser()
+        research.add_commands(parser.add_subparsers())
+        args = parser.parse_args(["research"])
+        self.assertEqual((args.agents, args.rounds), (1, 1))
+        self.assertIn(agent.DELEGATION, research.BRIEF)
+
     def test_each_worker_gets_a_distinct_transcript(self):
         def local(sb, broker, prompt, session):
             self.assertEqual(sb, "sb")

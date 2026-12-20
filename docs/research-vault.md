@@ -1,6 +1,6 @@
 # EdgeForager research vault
 
-Use the research vault to test a market hypothesis against past data. OpenClaw sessions share a temporary sandbox where they can write Python, inspect quotes and challenge each other’s conclusions. The host tests proposed rules separately. Results stay local and cannot trigger alerts or change the live scanner.
+Use the research vault to test a market hypothesis against past data. One OpenClaw lead chooses its methods, builds tools and checks its conclusions in a temporary sandbox. It can consult other local OpenClaw sessions when useful. The host tests proposed rules separately. Results stay local and cannot trigger alerts or change the live scanner.
 
 ## Start a study
 
@@ -9,7 +9,7 @@ Run these from the EdgeForager project. The standalone backtest reads local data
 ```bash
 ./edgeforager resources
 ./edgeforager backtest --idea config/ideas/news.json
-./edgeforager research --agents 3 --rounds 1 --question "Investigate whether recent discussion precedes gaps that remain visible a minute later."
+./edgeforager research --question "Investigate whether recent discussion precedes gaps that remain visible a minute later."
 ```
 
 To keep a later period completely out of the researchers' files, choose an exclusive discovery cutoff and a later exclusive end. The host evaluates the frozen proposals on the later period only after the researchers finish.
@@ -40,7 +40,7 @@ flowchart TB
 
 - **Collection.** Fixed requests fetch both Base quote sizes, a status summary and two Hacker News searches. Each search requests up to four stories. The host deduplicates, checks instruction patterns and uses local Nemotron when enabled. Suspect text and failed classifications are withheld. A classifier can miss an attack. The vault assumes every snippet and every peer contribution could be hostile.
 - **Research.** Each study gets a new temporary OpenClaw profile, local provider with no model fallback, separate workspace and the [agent policy](../policies/agent.yaml) with no allowed network endpoints. The host requires an observed OpenShell supervisor denial for a probe before staging study files. The probe tests one destination. It cannot certify the entire machine. OpenClaw sessions and tools run together inside the disposable vault. Local inference runs on the host.
-- **Collaboration.** Two to six independent OpenClaw conversations use one loaded model in turn. Each has shell and Python access in the shared vault. Researchers can leave files, check each other’s methods and read prior contributions and discovery results. Additional rounds create fresh conversations. The host supplies no personal holdings, live memory, channel credentials or order interface. The host does not import or run code from scratch space.
+- **Collaboration.** The default is one lead. Use `--agents` to request up to six lead sessions per round, each with optional helpers. They share the local model, shell and Python workspace. Researchers can leave files, check each other’s methods and read prior contributions and discovery results. Additional rounds create fresh conversations. The host supplies no personal holdings, live memory, channel credentials or order interface. The host does not import or run code from scratch space.
 - **Evaluation.** Free-form work is welcome. Only a bounded JSON proposal on an `IDEA` line is replayed by trusted host code. The first evaluator supports Base WETH/USDC, the two exact sizes, a minimum modeled spread, optional literal news terms, lookback and horizon. Other hypotheses remain notes. The host records the discovery results before showing them to peers. No evaluation after the holdout boundary is returned to them. Research results cannot update weights, memory, alert thresholds, Telegram or trades.
 
 ## What “known then” means
@@ -70,7 +70,7 @@ The [optional Linux user timer](../deploy/systemd/edgeforager-swarm.timer) runs 
 - The scanner must be idle with at least 165 seconds until its next scheduled start. Manual and automatic studies share a single lock. Each study has at most four minutes and aims to stop 30 seconds before the next scan to allow cleanup.
 - Before starting, the host checks three samples over roughly four seconds. GPU utilization must stay at or below 20% across samples, CPU time must be at least half idle, and temperatures must be below 65°C on the GPU and 75°C in the monitored thermal zones. Both temperature readings are required. Keep 10 GiB of free disk and room in memory for two model loads plus the system reserve below.
 - CPU and GPU activity determine admission. The guard continues checking memory and temperatures during inference. A new unrelated workload may still contend with a running study. The service never stops another user's work.
-- Two researchers work in sequence for one round on WETH/USDC. Each chooses its approach. The host replays supported proposals on the available history. This is exploratory work on the same data. Use a separate chronological holdout to check a claim. The swarm cannot trade, send alerts, change the scanner or update its memory.
+- One lead investigates WETH/USDC and decides whether to ask for local help. The host replays supported proposals on the available history. This is exploratory work on the same data. Use a separate chronological holdout to check a claim. The swarm cannot trade, send alerts, change the scanner or update its memory.
 
 The dashboard shows the last check and latest successful study. The command also shows the report path relative to `~/.edgeforager/state/research/`. Reports and small manifests persist locally. Automatic runs discard temporary copies of quote and news files after staging and research. The source archive stays intact.
 

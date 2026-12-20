@@ -24,9 +24,7 @@ MIN_WINDOW = 165
 CLEANUP_MARGIN = 30
 QUESTION = (
     "Investigate or challenge a possible WETH/USDC edge using the available market and discussion history. "
-    "Choose what is worth investigating and coordinate with peers. Look for contrary evidence or missing data. "
-    "Keep the study short. Summarize in two sentences and include one IDEA if warranted. "
-    "Leave replay calculations to the host."
+    "What evidence supports or weakens the case for human review?"
 )
 
 
@@ -158,10 +156,10 @@ def _once(state: dict) -> int:
         _check_idle(model)
         remaining = _scan_window()
         yield_to_live_scan(lambda: None, timeout=0)
-        args = argparse.Namespace(question=QUESTION, agents=2, rounds=1, model=model,
+        args = argparse.Namespace(question=QUESTION, agents=1, rounds=1, model=model,
                                   as_of=int(time.time()), holdout_from=None)
         state["attempted_block"] = block
-        _publish(state, "running", "Two researchers sharing one local model.")
+        _publish(state, "running", "OpenClaw is researching the latest observations locally.")
         with _deadline(min(240, remaining - CLEANUP_MARGIN)):
             directory, report = execute_study(args, trigger_block=block)
         state.update(last_success_utc=_utc(), last_report=directory.name + "/report.json",

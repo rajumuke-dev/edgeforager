@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="552" viewBox="0 0 840 552" role="img" aria-labelledby="title desc">
   <title id="title">EdgeForager live Base scan</title>
-  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. One OpenClaw agent runs inside OpenShell B, analyzes the quote and validates the finding with local tools. The host serves local inference. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
+  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. An OpenClaw lead runs inside OpenShell B. It chooses its tools, can ask local helpers and validates its findings. The host serves local inference. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
   <style>
     text { font-family: "Liberation Sans", Arial, sans-serif; fill: #132e46 }
     .label { font-size: 15px; font-weight: 700; letter-spacing: 1.25px }
@@ -49,9 +49,9 @@
       <path d="M0-11 10-7v7Q10 7 0 12Q-10 7-10 0v-7Z"/><path d="m-4 0 3 3 5-6"/>
     </g>
     <text x="56" y="33" class="label teal">02   /   OPENSHELL B</text>
-    <text x="22" y="68" class="name">One OpenClaw agent</text>
-    <text x="22" y="98" class="detail">Analyze the quote and validate</text>
-    <text x="22" y="122" class="detail">the finding against your limits.</text>
+    <text x="22" y="68" class="name">OpenClaw lead agent</text>
+    <text x="22" y="98" class="detail">Investigate and validate findings.</text>
+    <text x="22" y="122" class="detail">Ask local helpers as needed.</text>
   </g>
   <g transform="translate(484 206)">
     <rect class="host" width="332" height="140" rx="13"/>

@@ -125,10 +125,14 @@ COMMANDS = {
 
 
 def main() -> None:
-    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+    names = sys.argv[1:] or ["market_overview", "edge_score", "portfolio_fit"]
+    if names == ["--help"]:
+        print("python3 tools.py [OPERATION ...]", *sorted(COMMANDS), sep="\n")
+        return
+    if any(name not in COMMANDS for name in names):
         print(json.dumps({"error": "usage", "commands": sorted(COMMANDS.keys())}))
         sys.exit(2)
-    result = COMMANDS[sys.argv[1]]()
+    result = COMMANDS[names[0]]() if len(names) == 1 else {name: COMMANDS[name]() for name in names}
     print(json.dumps(result, indent=2))
 
 

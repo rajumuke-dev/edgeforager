@@ -55,11 +55,11 @@ Local inference is the default. **Bedrock sends prompts and tool results, includ
 
 The diagram shows the default local path.
 
-[![Live scan flow. OpenShell A collects public data. One OpenClaw agent analyzes and validates the finding in OpenShell B. The host serves local inference. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
+[![Live scan flow. OpenShell A collects public data. An OpenClaw lead analyzes and validates the finding in OpenShell B. The host serves local inference. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
 
 On Base, the collector requests quotes for **both 0.07 and 0.70 WETH**. Your host picks the relevant size locally. About a minute later, the collector requests both again regardless of the verdict. Before sending an alert, the host rechecks the original route and size.
 
-**Analysis and validation both run inside OpenShell B.** Each local scan gets a fresh sandbox. One OpenClaw agent uses local tools to analyze the quote and check its finding in the same session. The host enforces hard limits, saves the card and handles optional alerts. [Read the trust boundaries](ARCHITECTURE.md) or [verify the agent](docs/operations.md#integration-tests). The [recorded local replay](docs/openshell-agent-2026-12-20.json) includes the process check, validation results and supervisor denials for each scan.
+**Analysis and validation both run inside OpenShell B.** Each local scan gets a fresh sandbox. One OpenClaw lead decides what to investigate, builds or selects tools and tests its conclusions. It can work alone or ask local helpers in the same sandbox. There is no fixed checklist or separate reviewer. The host enforces hard limits, saves the card and handles optional alerts. [Read the trust boundaries](ARCHITECTURE.md) or [verify the agent](docs/operations.md#integration-tests). The [recorded local replay](docs/openshell-agent-2026-12-20.json) includes the process check, validation results and supervisor denials for each scan.
 
 In a separate [local privacy benchmark](docs/isolated-privacy.md), OpenClaw returned the expected verdict and citations in 16 synthetic sessions, including 12 with hostile market text. None of the 32 test markers appeared in monitored replies, tool arguments, cards or audit summaries. **All 16 verdicts were searchable locally before cleanup.** That earlier benchmark used a host-side agent with separate network namespaces. It measures a different configuration.
 

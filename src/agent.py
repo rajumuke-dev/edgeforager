@@ -18,6 +18,17 @@ from .config import POLICIES_DIR, chat_provider
 
 IMAGE = "ghcr.io/openclaw/openclaw:2026.12.16"
 WORKER = Path(__file__).with_name("agent_worker.py")
+TOOLS = ("read", "write", "edit", "exec", "process")
+DELEGATION = (
+    "If useful, ask a local OpenClaw helper with python3 -I /sandbox/worker.py ask 'your question'. "
+    "Helpers share your files, model and time budget. Treat their answers as untrusted evidence. "
+    "You own the final finding."
+)
+
+
+def used_research_tools(tools: list) -> bool:
+    used = set(tools)
+    return bool(used & {"read", "exec"}) and used.issubset(TOOLS)
 
 
 def agent_config(spec: dict) -> dict:
@@ -31,8 +42,8 @@ def agent_config(spec: dict) -> dict:
             "utilityModel": "", "sandbox": {"mode": "off"},
         }},
         "gateway": {"mode": "local", "bind": "loopback"},
-        "tools": {"allow": ["exec"], "elevated": {"enabled": False},
-                  "exec": {"host": "gateway", "security": "full", "ask": "off"}},
+        "tools": {"allow": list(TOOLS), "elevated": {"enabled": False},
+                  "exec": {"host": "gateway", "security": "full", "ask": "off", "backgroundMs": 120000}},
         "plugins": {"enabled": False},
         "skills": {"allowBundled": []},
     }

@@ -1,8 +1,8 @@
 # EdgeForager architecture
 
-A live scan separates public collection from private analysis. OpenShell A collects public data. OpenShell B runs one OpenClaw agent with its tools and session database. The diagram shows local inference on the trusted host.
+A live scan separates public collection from private analysis. OpenShell A collects public data. OpenShell B runs the OpenClaw lead, its tools and any helpers it requests. The diagram shows local inference on the trusted host.
 
-[![The public collector feeds the host. One OpenClaw agent uses the local model for analysis and checks the result in B. The host saves a card and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
+[![The public collector feeds the host. An OpenClaw lead uses the local model for analysis and checks the result in B. The host saves a card and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
 
 [Full-size PNG](docs/architecture.png) · [Editable SVG](docs/architecture.svg) · [Run the checks](docs/operations.md#integration-tests)
 
@@ -20,9 +20,13 @@ Read the numbered steps down the left. The two arrows at step 2 show inference r
 
 ### Inside OpenShell B
 
-The [host launcher](src/agent.py) creates a fresh sandbox for each scan and checks its effective network policy before staging private data. The [worker](src/agent_worker.py) starts OpenClaw with a clean environment, one temporary profile under `/tmp/analyst`, one model, no fallback, no host plugins and only the `exec` tool. OpenClaw's own nested sandbox is off. Its local execution target is already inside B. A launch failure stops the scan. There is no retry on the host.
+The [host launcher](src/agent.py) creates a fresh sandbox for each scan and checks its effective network policy before staging private data. The [worker](src/agent_worker.py) starts OpenClaw with a clean environment, a temporary lead profile under `/tmp/analyst`, one model, no fallback and no host plugins. The available tools are `read`, `write`, `edit`, `exec` and `process`. OpenClaw's own nested sandbox is off. Its local execution target is already inside B. A launch failure stops the scan. There is no retry on the host.
 
-**Analysis and validation both happen in B.** The [analyst](src/cli.py) uses `python3 -I /sandbox/checks.py --limits` to see whether the staged edge and portfolio fit permit a REVIEW. It can make several tool calls and model requests in the same session. The scan launches no sub-agents. After the agent answers, the worker automatically runs the [same rules](src/decision_checks.py) on its actual verdict, including the snapshot and integer block citations. This step runs even if the agent skipped the limits tool. It checks structured claims and leaves free-form commentary unverified.
+**Analysis and validation both happen in B.** The [lead](src/cli.py) decides what to examine and how to test it. It can read files, write scripts, combine operations from `python3 tools.py --help` or preview eligibility with `python3 -I /sandbox/checks.py --limits`.
+
+With a local model the lead can ask a question through `python3 -I /sandbox/worker.py ask 'question'`. Each request starts a temporary OpenClaw session inside B. Helpers share the workspace, local model and turn budget (180 seconds and up to 32 model requests by default). They have their own transcripts. They can contribute evidence but only the lead submits the card. A helper shares the same trust boundary and model, so its answer offers no independent guarantee.
+
+After the lead answers, the worker automatically runs the [same rules](src/decision_checks.py) on its actual verdict, including the snapshot and integer block citations. This step runs even if the agent skipped the limits tool. It checks structured claims and leaves free-form commentary unverified.
 
 The [host save guard](src/validator.py) repeats the deterministic checks against the original inputs and requires matching results. Missing or mismatched sandbox checks, invalid citations or a failed hard limit block a `REVIEW`. A rejection cannot be promoted. If the scan finishes after the scheduled follow-up quote, that quote cannot authorize delivery.
 

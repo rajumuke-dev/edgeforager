@@ -18,7 +18,7 @@ I'm entering **Workshop Wonders**. The recurring work is gathering quotes and ne
 
 OpenClaw runs inside a dedicated NVIDIA OpenShell sandbox with its session database and tools. Inkling 2 Mini serves inference locally on the Spark. The tools let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
 
-Python calculates costs and ranks candidates. One OpenClaw agent in OpenShell B analyzes the opportunity and uses a local tool to check costs and portfolio limits. The sandbox automatically checks the final verdict and its citations. The host enforces the hard limits against its original inputs before saving the result. Even if the numbers look favorable, an invalid citation disqualifies a proposed `REVIEW`. Scores rank candidates for review. They do not forecast profit.
+Python calculates costs and ranks candidates. Inside OpenShell B, one OpenClaw lead chooses what to investigate, builds tools as needed and tests its conclusions. It can ask local helpers for evidence. The sandbox automatically checks the final verdict and its citations. The host enforces the hard limits against its original inputs before saving the result. Even if the numbers look favorable, an invalid citation disqualifies a proposed `REVIEW`. Scores rank candidates for review. They do not forecast profit.
 
 ## North Pole Security
 
@@ -42,7 +42,7 @@ During setup I can reuse an existing OpenClaw Telegram or WhatsApp account, or l
 
 In an earlier demo with sandboxed tools and a host-side agent, both requests to Base contained 13,414 bytes before encryption. Their hashes matched. Inkling 2 Mini marked the smaller example for review and rejected the larger one. The smaller quote went from +0.0586 USDC to −0.0898 USDC on the very next block. That reversal became a lesson only for later replays. [See the checks and limits](docs/verification-2026-12-20.md).
 
-In the [local replay with one agent per scan inside B](docs/openshell-agent-2026-12-20.json), the smaller order received REVIEW and the larger one received REJECT. For each size the harness observed one OpenClaw process, checked the validation result and confirmed the sandbox disappeared. This replay used archived quotes and sent no messages.
+In the [local replay with one lead per scan inside B](docs/openshell-agent-2026-12-20.json), the smaller order received REVIEW and the larger one received REJECT. For each size the harness observed one OpenClaw process at the first inference request, checked the validation result and confirmed the sandbox disappeared. This replay used archived quotes and sent no messages.
 
 ## Demo video
 
