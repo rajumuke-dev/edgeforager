@@ -117,7 +117,7 @@ def render_dashboard_html() -> str:
     )
 
     col_rows = "".join(
-        f"<tr><td><code>{esc(r.get('snapshot_id'))}</code></td><td><code>{esc(r.get('request_sha256', '')[:16])}</code></td>"
+        f"<tr><td><code>{esc(r.get('snapshot_id'))}</code></td><td><code>{esc(r['request_sha256'][:16] if r.get('request_capture') else 'no capture')}</code></td>"
         f"<td>{esc(r.get('request_descriptor', {}).get('source_mode'))}</td></tr>"
         for r in collector_logs
     )
@@ -175,7 +175,7 @@ def render_dashboard_html() -> str:
       <table><tr><th>ID</th><th>Role</th><th>Model</th><th>Status</th></tr>{models_rows}</table>
     </div>
     <div class="panel">
-      <h2>Independent Collector Audit (OpenShell A)</h2>
+      <h2>Collector HTTP request audit (OpenShell A)</h2>
       <table><tr><th>Snapshot</th><th>Request SHA</th><th>Mode</th></tr>{col_rows}</table>
     </div>
   </div>
@@ -189,7 +189,7 @@ def render_dashboard_html() -> str:
     <div class="panel">
       <h2>OpenClaw Learning Memory (Settled Outcomes)</h2>
       <p class="muted">Settled: <code>{esc(track.get('total_settled'))}</code> · Hits: <code>{esc(track.get('hits'))}</code> · False Positives: <code>{esc(track.get('false_positives'))}</code> · Mean Err: <code>{float(track.get('avg_prediction_error_bps', 0.0)):+.2f} bps</code></p>
-      <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No settled mistake lessons yet. Run <code>alphalock memory settle</code>.</li>'}</ul>
+      <ul style="margin:6px 0 0 18px;padding:0;font-size:13px;">{lessons_html or '<li class="muted">No verified mistakes recorded yet.</li>'}</ul>
     </div>
   </div>
   <h2>Ranked Research Findings ({len(ranked_cards)})</h2>

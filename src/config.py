@@ -89,7 +89,12 @@ class NotificationConfig:
     mode: str = "local"  # "local" | "openclaw-channel"
     channel: str = ""    # e.g. "telegram" | "whatsapp" (configured via OpenClaw on host)
     target: str = ""     # recipient/chat id when mode == "openclaw-channel"
-    scheduled_only: bool = True
+    scheduled_only: bool = True  # reminder only; False opts in to a public-facts opportunity summary
+    account: str = "default"
+    openclaw_profile: str | None = None  # None = channel default, "" = main OpenClaw
+    min_score: float = 70.0
+    cooldown_seconds: int = 3600
+    max_age_seconds: int = 1200
 
 
 @dataclass

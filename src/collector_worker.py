@@ -13,7 +13,9 @@ ZERO private state, ZERO user mandate, ZERO portfolio, ZERO host access.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -64,6 +66,43 @@ HN_QUERIES = {
 }
 
 
+class RequestCapture:
+    """Observe this worker's plaintext http.client writes immediately before TLS.
+
+    The worker uses urllib for every HTTP request. This is application-level
+    evidence, not a packet capture or a claim about any other process.
+    Only hashes and counts cross the sandbox boundary.
+    """
+
+    def __init__(self):
+        self.writes = []
+
+    def __call__(self, event, args):
+        if event == "http.client.send":
+            self.writes.append(bytes(args[1]))
+
+    def report(self, capture_id: str, pinned_block: int | None) -> dict:
+        data = b"".join(self.writes)
+        report = {
+            "source": "http.client.send",
+            "capture_id": capture_id,
+            "captured_bytes": len(data),
+            "request_count": sum(buf.startswith((b"POST ", b"GET ", b"CONNECT ")) for buf in self.writes),
+            "request_sha256": hashlib.sha256(data).hexdigest() if data else "",
+        }
+        if pinned_block is not None:
+            # Exactly one successful RPC is expected. Reject redirects, proxy
+            # tunnels, missing headers/body, extra sends and a wrong block.
+            headers, _, body = data.partition(b"\r\n\r\n")
+            lines = headers.split(b"\r\n")
+            if (report["request_count"] != 1 or lines[0] != b"POST / HTTP/1.1"
+                    or b"host: mainnet.base.org" not in [line.lower() for line in lines]
+                    or body != base_rpc_body(pinned_block)):
+                raise RuntimeError("Did not capture exactly one complete pinned Base HTTP request")
+            report.update(endpoint=RPC_URL, body_sha256=hashlib.sha256(body).hexdigest())
+        return report
+
+
 def _w(n) -> str:
     return format((int(n, 16) if isinstance(n, str) else n) % (2**256), "064x")
 
@@ -94,8 +133,7 @@ def _decode(val: str):
     return out
 
 
-def _rpc(method: str, params: list):
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+def _rpc(body: bytes):
     req = urllib.request.Request(RPC_URL, data=body, headers={"Content-Type": "application/json", "User-Agent": "AlphaLock-Collector/0.2"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         res = json.loads(resp.read().decode("utf-8"))
@@ -104,7 +142,7 @@ def _rpc(method: str, params: list):
     return res["result"]
 
 
-def fetch_base_dex_quotes() -> dict:
+def base_rpc_body(pinned_block: int | None = None) -> bytes:
     calls = [(MC, "42cbb15c"), (MC, "0f28c97d"), (MC, "3e64a696"), (ORACLE, "f1c7a58b", 600)]
     for p, addr in POOLS.items():
         quoter = SITES[p[0]][1]
@@ -115,7 +153,17 @@ def fetch_base_dex_quotes() -> dict:
                 (quoter, "bd21704a", USD, ETH, q, fee, 0),
                 (quoter, "c6a5026a", ETH, USD, q, fee, 0),
             ])
-    vals = _decode(_rpc("eth_call", [{"to": MC, "data": _multicall(calls)}, "latest"]))
+    # Match the archived read-only simulation. A nonzero gas price lets the
+    # simulated BASEFEE opcode report the historical block's actual base fee.
+    tx = {"to": MC, "data": _multicall(calls), "gasPrice": hex(10**10)}
+    tag = hex(pinned_block) if pinned_block is not None else "latest"
+    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_call", "params": [tx, tag]}).encode()
+
+
+def fetch_base_dex_quotes(pinned_block: int | None = None) -> dict:
+    vals = _decode(_rpc(base_rpc_body(pinned_block)))
+    if len(vals) != 24 or (pinned_block is not None and vals[0] != [pinned_block]):
+        raise RuntimeError("Incomplete Base multicall or unexpected block")
     item = {"b": vals[0][0], "t": vals[1][0], "base": vals[2][0], "l1": vals[3][0]}
     for i, p in enumerate(POOLS):
         s = vals[4 + i * 5 : 9 + i * 5]
@@ -165,11 +213,20 @@ def fetch_yahoo_quotes(asset_class: str) -> tuple[list[dict], list[str]]:
                 "range_5d_low": round(float(low_5d), 4),
                 "range_5d_high": round(float(high_5d), 4),
                 "currency": meta.get("currency", "USD"),
-                "observed_ts": int(meta.get("regularMarketTime") or time.time()),
+                "observed_ts": int(meta.get("regularMarketTime") or 0),
             })
         except Exception as exc:
             errors.append(f"{sym}: {exc}")
     return items, errors
+
+
+def _first_item(raw):
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return raw[0] if isinstance(raw, list) and raw else None
 
 
 def fetch_polymarket_events(limit: int = 6) -> tuple[list[dict], list[dict], list[str]]:
@@ -181,15 +238,12 @@ def fetch_polymarket_events(limit: int = 6) -> tuple[list[dict], list[dict], lis
             events = json.loads(resp.read().decode("utf-8"))
         for ev in (events if isinstance(events, list) else [])[:limit]:
             markets = ev.get("markets") or []
-            yes_prob = None
-            if markets:
-                raw_prices = markets[0].get("outcomePrices")
-                if isinstance(raw_prices, str):
-                    try:
-                        parsed = json.loads(raw_prices)
-                        yes_prob = float(parsed[0]) if parsed else None
-                    except Exception:
-                        pass
+            market = markets[0] if markets else {}
+            raw_price = _first_item(market.get("outcomePrices"))
+            try:
+                outcome_price = float(raw_price) if raw_price is not None else None
+            except (TypeError, ValueError):
+                outcome_price = None
             vol = float(ev.get("volume") or 0.0)
             liq = float(ev.get("liquidity") or 0.0)
             instruments.append({
@@ -197,13 +251,16 @@ def fetch_polymarket_events(limit: int = 6) -> tuple[list[dict], list[dict], lis
                 "venue": "polymarket",
                 "symbol": f"POLY-{ev.get('id', '')}",
                 "name": str(ev.get("title") or "")[:140],
-                "price": round(yes_prob, 4) if yes_prob is not None else None,
+                "market_id": market.get("id"),
+                "outcome_id": _first_item(market.get("clobTokenIds")),
+                "outcome_name": _first_item(market.get("outcomes")),
+                "price": round(outcome_price, 4) if outcome_price is not None else None,
                 "prev_close": None,
                 "change_pct": 0.0,
                 "volume_usd": round(vol, 2),
                 "liquidity_usd": round(liq, 2),
                 "currency": "PROB",
-                "observed_ts": int(time.time()),
+                "observed_ts": None,  # no quote-specific event time in this feed
             })
             posts.append({
                 "id": f"poly-{ev.get('id', '')}",
@@ -248,9 +305,15 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("out_path", nargs="?", default="/sandbox/workspace/public_snapshot.json")
     parser.add_argument("--asset-class", default="crypto", choices=["stocks", "commodities", "prediction-markets", "crypto", "all"])
+    parser.add_argument("--pinned-block", type=int)
+    parser.add_argument("--capture-id", required=True)
     args = parser.parse_args()
 
     ac = args.asset_class
+    if args.pinned_block is not None and (ac != "crypto" or args.pinned_block <= 0):
+        parser.error("A pinned Base block requires crypto and a positive block number")
+    capture = RequestCapture()
+    sys.addaudithook(capture)
     instruments: list[dict] = []
     social_posts: list[dict] = []
     errors: list[str] = []
@@ -271,14 +334,20 @@ def main() -> None:
         social_posts.extend(p_posts)
         errors.extend(errs)
     if ac in ("crypto", "all"):
-        quotes = fetch_base_dex_quotes()
-        status = fetch_status_feed()
+        quotes = fetch_base_dex_quotes(args.pinned_block)
+        if args.pinned_block is None:
+            status = fetch_status_feed()
+        else:
+            status = {"available": False, "source": "none", "text": "No contemporaneous status feed in this historical check."}
 
-    hn_posts, hn_errs = fetch_hn_discussions(ac)
-    social_posts.extend(hn_posts)
-    errors.extend(hn_errs)
+    # Never mix today's news with a historical block.
+    if args.pinned_block is None:
+        hn_posts, hn_errs = fetch_hn_discussions(ac)
+        social_posts.extend(hn_posts)
+        errors.extend(hn_errs)
 
     payload = {
+        "request_capture": capture.report(args.capture_id, args.pinned_block),
         "asset_class": ac,
         "collected_ts": int(time.time()),
         "quotes": quotes,

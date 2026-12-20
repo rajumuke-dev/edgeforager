@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1000" width="1480" height="1000" role="img" aria-labelledby="title desc">
+  <title id="title">Alpha Lock | From a public quote to a private decision</title>
+  <desc id="desc">Approved feeds enter OpenShell A. The host adds the portfolio and scores the opportunity. OpenClaw and the models run locally. Analyst tools in OpenShell B cannot reach the public web. The host validates and saves a card, then optionally sends a limited explanation using OpenClaw. The live crypto scan does not yet grade later quotes.</desc>
+  <defs>
+    <style>
+      text {font-family: "Liberation Sans", Arial, sans-serif; fill: #132f3f}
+      .brand {font-weight:700;font-size:24px}
+      .title {font-size:41px;font-weight:700;letter-spacing:-0.8px}
+      .cap {font-size:16px;font-weight:700;letter-spacing:1.8px}
+      .num {font-size:16px;font-weight:700;fill:#fff;text-anchor:middle}
+      .heading {font-size:26px;font-weight:700;letter-spacing:-0.25px}
+      .body {font-size:21px;fill:#344f5f}
+      .small {font-size:19px;fill:#415d6b}
+      .teal {fill:#006c60}
+      .blue {fill:#275a99}
+      .grey {fill:#516777}
+      .red {fill:#ac3e2e}
+      .line {stroke:#275a70;stroke-width:3.5;stroke-linecap:round;fill:none}
+      .outline {fill:white;stroke:#c3d4dc;stroke-width:1.6}
+      .box {fill:#e4f7f0;stroke:#56a998;stroke-width:1.8}
+      .icon {stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+    </style>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="6.7" refY="4" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 8 8">
+      <path d="M0 0 8 4 0 8Z" fill="#275a70"/>
+    </marker>
+    <g id="shield" class="icon" color="#087967"><path d="M0 -15 13 -10 V0 Q12 10 0 16 Q-12 10 -13 0 V-10 Z"/><path d="m-6 0 4 4 8 -9"/></g>
+  </defs>
+  <rect width="1480" height="1000" fill="#fafcfd"/>
+  <!-- Header and deployment boundary -->
+  <g transform="translate(62 53)">
+    <rect x="-22" y="-22" width="44" height="44" rx="12" fill="#0b675c"/>
+    <path d="M-8 -3 V-8 A8 8 0 0 1 8 -8 V-3" stroke="white" stroke-width="3" fill="none"/>
+    <rect x="-12" y="-4" width="24" height="17" rx="4" fill="white"/>
+    <path d="M0 2V7" stroke="#0b675c" stroke-width="3.3" stroke-linecap="round"/>
+  </g>
+  <text x="99" y="62" class="brand teal">Alpha Lock</text>
+  <text x="1440" y="59" text-anchor="end" class="cap grey">SYSTEM ARCHITECTURE  /  DEC 2026</text>
+  <text x="40" y="121" class="title">From a public quote to a private decision</text>
+  <text x="1438" y="118" text-anchor="end" class="body">Research only · No wallet or trade execution</text>
+  <rect x="398" y="154" width="1042" height="705" rx="24" fill="#edf3f7" stroke="#b7cbd6" stroke-width="2"/>
+  <text x="40" y="193" class="cap grey">EXTERNAL SERVICES</text>
+  <text x="429" y="193" class="cap">LOCAL  /  NVIDIA DGX SPARK</text>
+  <text x="1410" y="193" class="small" text-anchor="end">Scheduled Base scan every 5 minutes</text>
+  <!-- External data and delivery endpoints -->
+  <rect x="40" y="218" width="292" height="170" rx="16" class="outline"/>
+  <g class="icon" color="#546e7f" transform="translate(74 253)">
+    <circle r="14"/><ellipse rx="6" ry="14"/><path d="M-14 0H14"/>
+  </g>
+  <text x="102" y="259" class="cap grey">PUBLIC INPUTS</text>
+  <text x="62" y="303" class="heading">Approved feeds</text>
+  <text x="62" y="337" class="body">Market quotes, news</text>
+  <text x="62" y="364" class="body">and service status</text>
+  <rect x="40" y="660" width="292" height="170" rx="16" class="outline"/>
+  <g class="icon" color="#546e7f" transform="translate(74 695)">
+    <path d="M-14 -11H14V8H-1L-9 15V8H-14Z"/><path d="M-7 -4 H7 M-7 2 H3"/>
+  </g>
+  <text x="102" y="701" class="cap grey">OPT-IN OUTPUT</text>
+  <text x="62" y="745" class="heading">Selected chat</text>
+  <text x="62" y="779" class="body">Telegram or WhatsApp</text>
+  <text x="62" y="806" class="body">via existing OpenClaw</text>
+  <!-- Local research stages -->
+  <rect x="428" y="218" width="438" height="170" rx="16" class="box"/>
+  <circle cx="463" cy="252" r="17" fill="#087967"/>
+  <text x="463" y="258" class="num">1</text>
+  <text x="494" y="258" class="cap teal">OPENSHELL A</text>
+  <use href="#shield" x="829" y="251"/>
+  <text x="452" y="303" class="heading">Collect public data</text>
+  <text x="452" y="337" class="body">Fetch fixed queries from approved sites.</text>
+  <text x="452" y="364" class="body">The collector never receives the portfolio.</text>
+  <rect x="964" y="218" width="446" height="170" rx="16" class="outline"/>
+  <circle cx="999" cy="252" r="17" fill="#275a99"/>
+  <text x="999" y="258" class="num">2</text>
+  <text x="1030" y="258" class="cap blue">TRUSTED HOST</text>
+  <text x="988" y="303" class="heading">Apply private rules</text>
+  <text x="988" y="337" class="body">Compute costs, portfolio fit and score.</text>
+  <text x="988" y="364" class="body">Add eligible lessons from earlier runs.</text>
+  <rect x="964" y="429" width="446" height="190" rx="16" class="outline"/>
+  <circle cx="999" cy="463" r="17" fill="#275a99"/>
+  <text x="999" y="469" class="num">3</text>
+  <text x="1030" y="469" class="cap blue">TRUSTED HOST</text>
+  <text x="988" y="514" class="heading">Investigate with OpenClaw</text>
+  <text x="988" y="549" class="body">Inkling reviews the local evidence.</text>
+  <text x="988" y="576" class="body">Nemotron screens untrusted text.</text>
+  <text x="988" y="603" class="body">The model broker has no cloud fallback.</text>
+  <rect x="428" y="429" width="438" height="190" rx="16" class="box"/>
+  <text x="452" y="469" class="cap teal">OPENSHELL B</text>
+  <use href="#shield" x="829" y="462"/>
+  <text x="452" y="514" class="heading">Run analyst tools</text>
+  <text x="452" y="549" class="body">Read the staged research inputs.</text>
+  <text x="452" y="576" class="body">Network access is limited to the local</text>
+  <text x="452" y="603" class="body">broker’s health and triage routes.</text>
+  <rect x="964" y="660" width="446" height="170" rx="16" class="outline"/>
+  <circle cx="999" cy="694" r="17" fill="#275a99"/>
+  <text x="999" y="700" class="num">4</text>
+  <text x="1030" y="700" class="cap blue">TRUSTED HOST</text>
+  <text x="988" y="745" class="heading">Validate and save</text>
+  <text x="988" y="779" class="body">Verify citations, costs and portfolio fit.</text>
+  <text x="988" y="806" class="body">Save the card to the local dashboard.</text>
+  <rect x="428" y="660" width="438" height="170" rx="16" class="outline"/>
+  <circle cx="463" cy="694" r="17" fill="#275a99"/>
+  <text x="463" y="700" class="num">5</text>
+  <text x="494" y="700" class="cap blue">HOST  /  OPTIONAL ALERT</text>
+  <text x="452" y="745" class="heading">Send a limited summary</text>
+  <text x="452" y="779" class="body">Check freshness, score and duplicates.</text>
+  <text x="452" y="806" class="body">Use public facts only in the explanation.</text>
+  <!-- Flows and the specific blocked path -->
+  <g class="line" marker-end="url(#arrow)">
+    <path d="M333 303H419"/><path d="M868 303H955"/><path d="M1187 389V421"/>
+    <path d="M962 506H875"/><path d="M868 542H955"/><path d="M1187 620V652"/>
+    <path d="M962 745H875"/><path d="M426 745H341"/>
+  </g>
+  <path d="M428 524H336" stroke="#ba5943" stroke-width="3" stroke-dasharray="6 7" fill="none"/>
+  <circle cx="318" cy="524" r="15" fill="#fff1eb" stroke="#ba5943" stroke-width="2.4"/>
+  <path d="M312 518 324 530M324 518 312 530" stroke="#ba5943" stroke-width="3" stroke-linecap="round"/>
+  <text x="62" y="483" class="cap red">BLOCKED FROM B</text>
+  <text x="62" y="531" class="heading">Public internet</text>
+  <text x="62" y="567" class="body">Tools cannot contact</text>
+  <text x="62" y="594" class="body">websites or chats.</text>
+  <!-- Settlement is conditional, not part of every scan. -->
+  <rect x="40" y="889" width="1400" height="81" rx="15" fill="#132f3f"/>
+  <text x="66" y="936" class="cap" style="fill:#8ce3cd">OUTCOME MEMORY</text>
+  <path d="M292 907V952" stroke="#67838f"/>
+  <text x="320" y="922" class="body" style="fill:#fff">Live grading uses later stock and futures quotes. Base quotes are graded only in historical replays.</text>
+  <text x="320" y="950" class="small" style="fill:#c5d8e0">Only outcomes known before a decision can inform it. Replay lessons stay separate from live research.</text>
+</svg>

@@ -2,9 +2,8 @@
 
 CRITICAL PRIVACY INVARIANT:
   The collector NEVER receives the user's private mandate, order size, or portfolio.
-  It always collects the exact same fixed public universe (both 0.07 and 0.70 WETH)
-  and logs every request independently so two different private mandates can be
-  proven to trigger identical public collection traffic.
+  The paired Base check captures each worker's serialized HTTP request,
+  including both public sizes, before TLS. Archive replay has no such evidence.
 """
 from __future__ import annotations
 
@@ -13,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import tempfile
 import time
@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .calculator import evaluate_snapshot
+from .collector_worker import RPC_URL, base_rpc_body
 from .config import ALPHALOCK_ROOT, AUDIT_DIR, POLICIES_DIR, REPO_ROOT, STAGED_DIR, ensure_dirs, load_sources_catalog
 
 COLLECTOR_SANDBOX = "av-collector"
@@ -41,6 +42,9 @@ def load_archived_block(block: int, use_follow: bool = False) -> dict[str, Any]:
     sources = load_sources_catalog()["venues"]["base-dex"]
     rel = sources["archive_follow"] if use_follow else sources["archive_quotes"]
     path = REPO_ROOT / rel
+    if not path.is_file():
+        # The repository ships the exact public Base rows used in the demo.
+        path = ALPHALOCK_ROOT / "config" / "replay" / path.name
     for line in path.read_text().splitlines():
         if not line:
             continue
@@ -56,8 +60,10 @@ def collect_public_bundle(
     source_mode: str = "archive",
     use_follow: bool = False,
 ) -> dict[str, Any]:
-    """Run public collection for the fixed universe and perform the trusted one-way handoff."""
+    """Load a local archive. Its descriptor is not evidence of HTTP traffic."""
     ensure_dirs()
+    if source_mode != "archive":
+        raise ValueError("Archive replay cannot represent a live collection")
     sources = load_sources_catalog()["venues"]["base-dex"]
 
     # Fixed public request descriptor (independent of any private user mandate)
@@ -77,7 +83,7 @@ def collect_public_bundle(
     observed_utc = dt.datetime.fromtimestamp(int(raw["t"]), dt.timezone.utc).isoformat()
     first_seen_utc = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
-    default_status = "Base mainnet operational. All systems normal (no active incidents)."
+    default_status = "No contemporaneous status feed in this historical check."
     raw_status = status_note if status_note is not None else default_status
     sanitized_status = sanitize_untrusted_text(raw_status)
 
@@ -90,12 +96,13 @@ def collect_public_bundle(
         "observed_utc": observed_utc,
         "first_seen_utc": first_seen_utc,
         "request_descriptor": request_descriptor,
-        "request_sha256": request_hash,
+        "descriptor_sha256": request_hash,
         "raw_quotes": raw,
         "deterministic_calc": calc,
         "status_feed": {
             "event_id": f"status-{block}",
-            "source": "status.base.org",
+            "source": "test-override" if status_note is not None else "none",
+            "available": status_note is not None,
             "text": sanitized_status,
             "untrusted": True,
         },
@@ -108,12 +115,12 @@ def collect_public_bundle(
     out_path = STAGED_DIR / f"{snapshot_id}.json"
     out_path.write_text(json.dumps(bundle, indent=2) + "\n")
 
-    # Independent collector audit log (proves identical requests across private mandates)
+    # Label the local replay explicitly. No network request took place.
     audit_entry = {
         "ts": int(time.time()),
         "snapshot_id": snapshot_id,
         "request_descriptor": request_descriptor,
-        "request_sha256": request_hash,
+        "descriptor_sha256": request_hash,
     }
     with (AUDIT_DIR / "collector_requests.jsonl").open("a") as f:
         f.write(json.dumps(audit_entry) + "\n")
@@ -202,15 +209,59 @@ def sanitize_social_posts(raw_social: dict[str, Any] | None, use_nemotron_triage
     }
 
 
+def _validate_pinned_capture(capture: dict, block: int) -> None:
+    payload = base_rpc_body(block)
+    if (capture.get("source") != "http.client.send" or capture.get("endpoint") != RPC_URL
+            or not re.fullmatch("[0-9a-f]{32}", str(capture.get("capture_id", "")))
+            or not re.fullmatch("[0-9a-f]{64}", str(capture.get("request_sha256", "")))
+            or capture.get("body_sha256") != hashlib.sha256(payload).hexdigest()
+            or capture.get("request_count") != 1
+            or not isinstance(capture.get("captured_bytes"), int)
+            or capture["captured_bytes"] <= len(payload)):
+        raise ValueError("Missing or incomplete pinned Base HTTP capture")
+
+
+def verify_paired_requests(first: dict, second: dict, block: int) -> dict:
+    """Require two distinct OpenShell A runs and equal HTTP bytes and quotes."""
+    for bundle in (first, second):
+        cap = bundle.get("request_capture") or {}
+        _validate_pinned_capture(cap, block)
+        if (bundle.get("source_mode") != "pinned-openshell-a"
+                or bundle.get("collector_sandbox") != COLLECTOR_SANDBOX
+                or bundle.get("block") != block or (bundle.get("raw_quotes") or {}).get("b") != block
+                or cap["request_sha256"] != bundle.get("request_sha256")
+                or not bundle.get("deterministic_calc")
+                or bundle["deterministic_calc"] != evaluate_snapshot(bundle["raw_quotes"])):
+            raise ValueError("Expected freshly collected quotes for the pinned block")
+    a, b = first["request_capture"], second["request_capture"]
+    if a["capture_id"] == b["capture_id"]:
+        raise ValueError("Expected two independent collector invocations")
+    if (a["request_sha256"] != b["request_sha256"] or a["captured_bytes"] != b["captured_bytes"]
+            or first["raw_quotes"] != second["raw_quotes"]):
+        raise ValueError("Public HTTP requests or returned quotes differed")
+    return {
+        "source": a["source"], "endpoint": a["endpoint"], "block": block,
+        "request_count": a["request_count"], "captured_bytes": a["captured_bytes"],
+        "request_sha256": a["request_sha256"], "body_sha256": a["body_sha256"],
+        "capture_ids": [a["capture_id"], b["capture_id"]],
+    }
+
+
 def collect_live_in_openshell_a(
     status_override: str | None = None,
     use_nemotron_triage: bool = False,
     asset_class: str = "crypto",
+    pinned_block: int | None = None,
 ) -> dict[str, Any]:
     """Run public multi-asset collection INSIDE OpenShell A and stage via one-way handoff."""
+    if pinned_block is not None and (asset_class != "crypto" or type(pinned_block) is not int or pinned_block <= 0):
+        raise ValueError("Pinned collection requires crypto and a positive Base block")
     ensure_dirs()
     env = _openshell_env()
     sb = ensure_collector_sandbox()
+    # A new nonce per invocation prevents accepting a stale or concurrent download.
+    # It is passed to the sandbox process only and never included in an HTTP request.
+    capture_id = secrets.token_hex(16)
 
     subprocess.check_call(
         ["openshell", "sandbox", "upload", "--no-git-ignore", sb, str(COLLECTOR_WORKER), "/sandbox/workspace/collector_worker.py"],
@@ -229,6 +280,9 @@ def collect_live_in_openshell_a(
             "/sandbox/workspace/public_snapshot.json",
             "--asset-class",
             asset_class,
+            "--capture-id",
+            capture_id,
+            *(["--pinned-block", str(pinned_block)] if pinned_block is not None else []),
         ],
         text=True,
         timeout=90,
@@ -245,22 +299,30 @@ def collect_live_in_openshell_a(
         pulled = json.loads(local_dst.read_text())
 
     raw = pulled.get("quotes")
+    capture = pulled.get("request_capture") or {}
+    if capture.get("capture_id") != capture_id or pulled.get("asset_class") != asset_class:
+        raise RuntimeError("OpenShell A returned a stale or unrelated snapshot")
+    if pinned_block is not None:
+        _validate_pinned_capture(capture, pinned_block)
+        if (raw or {}).get("b") != pinned_block:
+            raise RuntimeError("OpenShell A returned a different block")
     instruments = pulled.get("instruments") or []
     status_obj = pulled.get("status") or {"available": True, "source": "none", "text": "No incidents."}
     social_obj = sanitize_social_posts(pulled.get("social"), use_nemotron_triage=use_nemotron_triage)
     calc = evaluate_snapshot(raw) if raw else None
 
     block_or_ts = int(raw["b"]) if raw else int(pulled.get("collected_ts") or time.time())
+    mode = "live-openshell-a" if pinned_block is None else "pinned-openshell-a"
     request_descriptor = {
         "asset_class": asset_class,
-        "source_mode": "live-openshell-a",
+        "source_mode": mode,
         "sandbox": sb,
         "block_or_ts": block_or_ts,
         "symbols": [i.get("symbol") for i in instruments],
         "has_base_dex": raw is not None,
     }
-    request_hash = hashlib.sha256(json.dumps(request_descriptor, sort_keys=True).encode()).hexdigest()
-    snapshot_id = f"{asset_class}-live-{block_or_ts}-{request_hash[:8]}"
+    request_hash = capture["request_sha256"]
+    snapshot_id = f"{asset_class}-{'live' if pinned_block is None else 'pinned'}-{block_or_ts}-{capture_id[:12]}"
 
     ts_val = int(raw["t"]) if raw else int(pulled.get("collected_ts") or time.time())
     observed_utc = dt.datetime.fromtimestamp(ts_val, dt.timezone.utc).isoformat()
@@ -271,12 +333,13 @@ def collect_live_in_openshell_a(
         "snapshot_id": snapshot_id,
         "asset_class": asset_class,
         "venue": "base-dex" if asset_class == "crypto" else asset_class,
-        "source_mode": "live-openshell-a",
+        "source_mode": mode,
         "collector_sandbox": sb,
         "block": block_or_ts,
         "observed_utc": observed_utc,
         "first_seen_utc": first_seen_utc,
         "request_descriptor": request_descriptor,
+        "request_capture": capture,
         "request_sha256": request_hash,
         "raw_quotes": raw,
         "deterministic_calc": calc,
@@ -296,5 +359,6 @@ def collect_live_in_openshell_a(
 
     (STAGED_DIR / f"{snapshot_id}.json").write_text(json.dumps(bundle, indent=2) + "\n")
     with (AUDIT_DIR / "collector_requests.jsonl").open("a") as f:
-        f.write(json.dumps({"ts": int(time.time()), "snapshot_id": snapshot_id, "request_descriptor": request_descriptor, "request_sha256": request_hash}) + "\n")
+        f.write(json.dumps({"ts": int(time.time()), "snapshot_id": snapshot_id, "request_descriptor": request_descriptor,
+                            "request_capture": capture, "request_sha256": request_hash}) + "\n")
     return bundle

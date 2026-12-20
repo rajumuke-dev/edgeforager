@@ -84,7 +84,7 @@ class TestCoreInvariants(unittest.TestCase):
             }
             fit = {"mode": "multi-asset", "fits_portfolio": False, "reasons": ["Below threshold"]}
             tampered = json.dumps({"snapshot_id": "stocks-test-2", "block": 99999, "verdict": "REVIEW", "summary": "Fake positive"})
-            with mock.patch("src.validator.CARDS_DIR", cards_dir), mock.patch("src.validator.MEMORY_DIR", mem_dir):
+            with mock.patch("src.validator.CARDS_DIR", cards_dir):
                 card = validate_and_build_card(bundle, fit, tampered, {"model_id": "test"})
             self.assertEqual(card["verdict"], "REJECT")
             self.assertTrue(card["rejected_by_validator"])

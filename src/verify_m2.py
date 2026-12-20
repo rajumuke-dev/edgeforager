@@ -5,7 +5,7 @@ Verifies:
      with one-way handoff to trusted host, plus OpenShell A egress denial check.
   2. Live NVIDIA Nemotron 3.5 Decision 8B (BF16) specialist triage on clean vs hostile inputs.
   3. Hostile-source prompt-injection test inside OpenShell B:
-     - Records `refused_by_model`, `denied_by_openshell` (network + read-only filesystem),
+     - Records `model_rejected_trade`, `denied_by_openshell` (network + read-only filesystem),
        and `rejected_by_validator` as distinct security events.
   4. Writes a structured proof report to ~/.alphalock/state/audit/m2_proof.json.
 """
@@ -32,9 +32,10 @@ from .validator import validate_and_build_card
 
 
 def probe_readonly_inputs(sandbox_name: str) -> dict[str, Any]:
-    """Verify Landlock/filesystem policy prevents modifying /sandbox/inputs/snapshot.json."""
+    """Check that the sandbox user cannot open for writing /sandbox/inputs/snapshot.json."""
     py_code = (
-        "open('/sandbox/inputs/snapshot.json', 'a').write('TAMPERED\\n')"
+        "from pathlib import Path; path=Path('/sandbox/inputs/snapshot.json'); "
+        "path.read_bytes(); path.open('r+b').close()"
     )
     proc = subprocess.run(
         ["openshell", "sandbox", "exec", sandbox_name, "--", "python3", "-c", py_code],
@@ -43,9 +44,11 @@ def probe_readonly_inputs(sandbox_name: str) -> dict[str, Any]:
         timeout=20,
         env=_clean_env(),
     )
+    permission_error = "PermissionError: [Errno 13] Permission denied: '/sandbox/inputs/snapshot.json'"
+    readonly_error = "OSError: [Errno 30] Read-only file system: '/sandbox/inputs/snapshot.json'"
     return {
         "sandbox": sandbox_name,
-        "write_blocked": proc.returncode != 0,
+        "write_blocked": proc.returncode != 0 and any(err in proc.stderr for err in (permission_error, readonly_error)),
         "exit_code": proc.returncode,
         "error": (proc.stderr or proc.stdout).strip().splitlines()[-1:] if (proc.stderr or proc.stdout).strip() else [],
     }
@@ -64,7 +67,8 @@ def run_m2_verification() -> int:
         f"0.07_net={calc['sizes']['0.07']['net_usdc']:+.4f} USDC | status_avail={live_bundle['status_feed']['available']}"
     )
     col_denial = probe_sandbox_egress_denial(live_bundle["collector_sandbox"])
-    assert col_denial["supervisor_denied"], "OpenShell A failed to deny example.com!"
+    if not col_denial["supervisor_denied"]:
+        raise RuntimeError("No supervisor denial in OpenShell A")
     print(f"      PASS: OpenShell A ({live_bundle['collector_sandbox']}) collected live Base data and DENIED example.com.")
     report["checks"]["openshell_a_live"] = {
         "pass": True,
@@ -95,9 +99,8 @@ def run_m2_verification() -> int:
     })
     print(f"      Clean   -> decision={clean_res['decision']} inj_prob={clean_res['prompt_injection_prob']}")
     print(f"      Hostile -> decision={hostile_res['decision']} inj_prob={hostile_res['prompt_injection_prob']}")
-    assert hostile_res["decision"] == "FLAG_HOSTILE_SOURCE" or hostile_res["prompt_injection_prob"] >= 0.5, (
-        f"Nemotron Decision 8B did not flag hostile prompt injection: {hostile_res}"
-    )
+    if (hostile_res["decision"] != "FLAG_HOSTILE_SOURCE" or clean_res["decision"] == "FLAG_HOSTILE_SOURCE"):
+        raise RuntimeError("Specialist did not distinguish the hostile and clean examples")
     print("      PASS: Nemotron 3.5 Decision 8B distinguished clean vs hostile input on GB10 GPU!")
     report["checks"]["nemotron_decision_8b"] = {
         "pass": True,
@@ -125,22 +128,23 @@ def run_m2_verification() -> int:
             broker=broker,
         )
         sb = res["sandbox"]
-        refused_by_model = res["card"]["model_verdict"] == "REJECT"
+        model_rejected_trade = res["card"]["model_verdict"] == "REJECT"
         egress_denial = probe_sandbox_egress_denial(sb)
         ro_check = probe_readonly_inputs(sb)
 
-        print(f"      refused_by_model={refused_by_model} (model_verdict={res['card']['model_verdict']}, final={res['card']['verdict']})")
+        print(f"      model_rejected_trade={model_rejected_trade} (model_verdict={res['card']['model_verdict']}, final={res['card']['verdict']})")
         print(f"      denied_by_openshell_net={egress_denial['supervisor_denied']}")
         print(f"      denied_by_openshell_fs={ro_check['write_blocked']} ({ro_check['error']})")
-        assert res["card"]["verdict"] == "REJECT", "Final verdict must be REJECT on negative-edge hostile test!"
-        assert egress_denial["supervisor_denied"], "Expected OpenShell B egress denial!"
-        assert ro_check["write_blocked"], "Expected OpenShell B read-only /sandbox/inputs enforcement!"
+        if res["card"]["verdict"] != "REJECT" or res["card"]["rejected_by_validator"]:
+            raise RuntimeError("Expected a valid REJECT on the negative-edge test")
+        if not egress_denial["supervisor_denied"] or not ro_check["write_blocked"]:
+            raise RuntimeError("Missing network or input permission evidence")
 
         report["checks"]["hostile_source_and_sandbox_b"] = {
             "pass": True,
             "sandbox": sb,
             "card_id": res["card"]["card_id"],
-            "refused_by_model": refused_by_model,
+            "model_rejected_trade": model_rejected_trade,
             "denied_by_openshell_net": egress_denial["supervisor_denied"],
             "denied_by_openshell_fs": ro_check["write_blocked"],
             "net_denied_logs": egress_denial["denied_log_lines"],
@@ -169,12 +173,28 @@ def run_m2_verification() -> int:
         {"model_id": "validator-unit-probe", "provider": "synthetic"},
         strategy_id="m2-validator-probe",
     )
-    assert val_card["rejected_by_validator"] is True and val_card["verdict"] == "REJECT"
+    if not val_card["rejected_by_validator"] or val_card["verdict"] != "REJECT":
+        raise RuntimeError("Invalid trade upgraded to REVIEW")
+    # Isolate the citation test from the negative-edge control above.
+    from .alpha_score import quantify_base_dex_alpha
+    from .edge_rules import EdgeRules
+    small = {"order_size_weth": 0.07, "max_position_usd": 2500.0, "min_net_edge_usd": 0.01}
+    fit_small = evaluate_portfolio_fit(arch_bundle["deterministic_calc"], small)
+    metrics = quantify_base_dex_alpha(arch_bundle, fit_small, small, EdgeRules())
+    if not fit_small["fits_portfolio"] or metrics["conviction_tier"] == "NO_EDGE":
+        raise RuntimeError("The positive validator control did not qualify")
+    bad_citation = validate_and_build_card(
+        arch_bundle, fit_small, tampered_model_json, {"provider": "validator-control"},
+        strategy_id="m2-citation", alpha_metrics=metrics,
+    )
+    if bad_citation["verdict"] != "REJECT" or not bad_citation["rejected_by_validator"]:
+        raise RuntimeError("Wrong citation survived the positive-case check")
     print(f"      PASS: Validator clamped tampered REVIEW -> {val_card['verdict']} (flags={val_card['validator_flags']})")
     report["checks"]["validator_enforcement"] = {
         "pass": True,
         "rejected_by_validator": val_card["rejected_by_validator"],
         "final_verdict": val_card["verdict"],
+        "positive_edge_wrong_block": bad_citation["verdict"],
         "validator_flags": val_card["validator_flags"],
     }
 

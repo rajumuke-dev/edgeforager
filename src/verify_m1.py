@@ -2,8 +2,8 @@
 
 Verifies:
   1. Useful isolated OpenClaw investigation via local model broker (zero cloud fallback).
-  2. Two private mandates (0.07 WETH vs 0.70 WETH) produce IDENTICAL public collector requests
-     (same request_sha256) but DIFFERENT local conclusions (REVIEW vs REJECT).
+  2. Two private mandates (0.07 WETH vs 0.70 WETH) produce identical pinned
+     Base HTTP writes from OpenShell A and different local conclusions.
   3. Genuine OpenShell supervisor DENIAL when OpenShell B attempts outbound egress (example.com:443).
   4. Fail-closed behavior: stopping the local model causes HTTP 503 with ZERO cloud fallback.
   5. Optional atomic model switch check (switching between two installed local models).
@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 import urllib.error
 import urllib.request
 
 from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
 from .cli import run_single_cycle
+from .collector import verify_paired_requests
 from .config import PortfolioProfile, UserProfile
 from .edge_rules import EdgeRules
 from .sandbox import probe_sandbox_egress_denial
@@ -43,7 +43,8 @@ def run_verification(test_model_switch: bool = False) -> int:
             portfolio=PortfolioProfile(order_size_weth=0.07, max_position_usd=2500.0, min_net_edge_usd=0.01),
         )
         res_small = run_single_cycle(
-            prof_small, block=block, strategy_id="m1-small", manager=manager, broker=broker, edge_rules=m1_rules
+            prof_small, block=block, live=True, pinned_block=block, strategy_id="m1-small",
+            manager=manager, broker=broker, edge_rules=m1_rules,
         )
         print(
             f"      Mandate A verdict={res_small['card']['verdict']} "
@@ -58,7 +59,8 @@ def run_verification(test_model_switch: bool = False) -> int:
             portfolio=PortfolioProfile(order_size_weth=0.70, max_position_usd=5000.0, min_net_edge_usd=0.01),
         )
         res_large = run_single_cycle(
-            prof_large, block=block, strategy_id="m1-large", manager=manager, broker=broker, edge_rules=m1_rules
+            prof_large, block=block, live=True, pinned_block=block, strategy_id="m1-large",
+            manager=manager, broker=broker, edge_rules=m1_rules,
         )
         print(
             f"      Mandate B verdict={res_large['card']['verdict']} "
@@ -66,14 +68,11 @@ def run_verification(test_model_switch: bool = False) -> int:
             f"req_sha={res_large['bundle']['request_sha256'][:12]}"
         )
 
-        assert res_small["bundle"]["request_sha256"] == res_large["bundle"]["request_sha256"], (
-            "Public collector requests differed between private mandates!"
-        )
-        assert res_small["card"]["verdict"] != res_large["card"]["verdict"], (
-            f"Expected different local verdicts for 0.07 vs 0.70 WETH, got {res_small['card']['verdict']} and {res_large['card']['verdict']}"
-        )
-        assert res_large["card"]["verdict"] == "REJECT", "0.70 WETH must be REJECTED"
-        print("      PASS: Identical public collector requests -> different local verdicts!")
+        proof = verify_paired_requests(res_small["bundle"], res_large["bundle"], block)
+        print(f"      Captured {proof['captured_bytes']} identical pre-TLS HTTP bytes per run via {proof['source']}.")
+        if (res_small["card"]["verdict"], res_large["card"]["verdict"]) != ("REVIEW", "REJECT"):
+            raise RuntimeError("The expected small REVIEW and large REJECT were not observed")
+        print("      PASS: Identical pinned Base HTTP requests and different local verdicts.")
 
         # Supervisor-verified OpenShell DENIAL
         print("\n[4/5] Probing OpenShell B egress denial (https://example.com/)...")
@@ -81,7 +80,8 @@ def run_verification(test_model_switch: bool = False) -> int:
         print(f"      Probe exit={denial['probe_exit_code']} supervisor_denied={denial['supervisor_denied']}")
         for line in denial["denied_log_lines"]:
             print(f"      LOG: {line}")
-        assert denial["supervisor_denied"], "No fresh OpenShell supervisor DENIED log line found!"
+        if not denial["supervisor_denied"]:
+            raise RuntimeError("No fresh OpenShell supervisor DENIED log line found")
         print("      PASS: Independent OpenShell supervisor confirmed egress DENIED!")
 
         # Optional live model switch test
@@ -105,7 +105,8 @@ def run_verification(test_model_switch: bool = False) -> int:
         except urllib.error.HTTPError as exc:
             got_503 = exc.code == 503
             print(f"      Broker returned HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')}")
-        assert got_503, "Expected fail-closed HTTP 503 when local model is stopped!"
+        if not got_503:
+            raise RuntimeError("Expected fail-closed HTTP 503 when local model is stopped")
         print("      PASS: Fail-closed verified (no external/cloud fallback).")
 
         print("\n=== MILESTONE 1 VERIFICATION PASSED ===")

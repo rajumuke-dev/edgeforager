@@ -16,6 +16,10 @@ from typing import Any
 
 from .edge_rules import EdgeRules, load_edge_rules
 
+# Tolerate delayed market feeds, but never grade a prior session's closing quote.
+MAX_QUOTE_AGE_SECONDS = 20 * 60
+SETTLEMENT_HORIZON_SECONDS = 60
+
 
 def compute_catalyst_score(social_feed: dict[str, Any] | None) -> dict[str, Any]:
     """Deterministically aggregate Nemotron Decision 8B triage scores across unstructured posts."""
@@ -236,6 +240,12 @@ def quantify_general_alpha(
             "symbol": sym,
             "name": ins.get("name", sym),
             "asset_class": ins_ac,
+            "venue": ins.get("venue"),
+            "currency": ins.get("currency"),
+            "market_id": ins.get("market_id"),
+            "outcome_id": ins.get("outcome_id"),
+            "observed_ts": ins.get("observed_ts"),
+            "settlement_horizon_seconds": SETTLEMENT_HORIZON_SECONDS,
             "price": price,
             "change_pct": chg_pct,
             "range_5d_pos": round(range_pos, 3),

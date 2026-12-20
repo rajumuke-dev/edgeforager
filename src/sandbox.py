@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -55,12 +56,14 @@ def openclaw_cmd(*args: str, timeout: int = 240) -> str:
     )
 
 
-def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str) -> Path:
+def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
+                           workspace: Path | None = None) -> Path:
     """Create or update the isolated OpenClaw analyst profile pointing ONLY to the local broker."""
     spec = get_model_spec(model_id)
     alias = spec["alias"]
     ANALYST_HOME.mkdir(mode=0o700, exist_ok=True)
-    (ANALYST_HOME / "workspace").mkdir(exist_ok=True)
+    workspace = workspace or ANALYST_HOME / "workspace"
+    workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     policy_dst = ANALYST_HOME / "analyst.yaml"
     shutil.copyfile(POLICIES_DIR / "analyst.yaml", policy_dst)
@@ -90,7 +93,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str) -
         "agents": {
             "defaults": {
                 "skipBootstrap": True,
-                "workspace": str(ANALYST_HOME / "workspace"),
+                "workspace": str(workspace.resolve()),
                 "model": {
                     "primary": f"alphalock-local/{alias}",
                     "fallbacks": [],
@@ -147,18 +150,29 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str) -
     return cfg_path
 
 
-def get_analyst_sandbox_name() -> str | None:
-    try:
-        profile_list = openclaw_cmd("sandbox", "list", timeout=30)
-    except Exception:
+def get_analyst_sandbox_name(workspace: Path | None = None) -> str | None:
+    """Match the current OpenClaw workspace exactly, including after a rename.
+
+    The same profile can list multiple running OpenShell backends. Never stage
+    private inputs based on output order, name recency or a guessed default.
+    """
+    workspace = (workspace or ANALYST_HOME / "workspace").resolve()
+    digest = hashlib.sha256(str(workspace).encode()).hexdigest()[:32]
+    session = f"agent:main:workspace:{digest}"
+    registry = json.loads(openclaw_cmd("sandbox", "list", "--json", timeout=30))
+    candidates = [
+        entry["containerName"] for entry in registry.get("containers", [])
+        if entry.get("sessionKey") == session and entry.get("backendId") == "openshell"
+        and entry.get("running") is True and entry.get("imageMatch") is True
+        and re.fullmatch(r"oc-[a-z0-9-]+", entry.get("containerName", ""))
+    ]
+    if len(candidates) > 1:
+        raise RuntimeError("Ambiguous analyst runtime for this workspace")
+    if not candidates:
         return None
-    ids = re.findall(r"^\s*(oc-[a-z0-9-]+)\s*$", profile_list, re.M)
-    if not ids:
-        return None
-    active_out = openshell_cmd("sandbox", "list", timeout=30)
-    active = set(re.findall(r"^(oc-[a-z0-9-]+)\s+.*Ready", active_out, re.M))
-    matches = [x for x in ids if x in active]
-    return matches[0] if matches else None
+    active = openshell_cmd("sandbox", "list", timeout=30)
+    ready = set(re.findall(r"^(oc-[a-z0-9-]+)\s+.*Ready", active, re.M))
+    return candidates[0] if candidates[0] in ready else None
 
 
 def stage_inputs_into_sandbox(
@@ -171,6 +185,7 @@ def stage_inputs_into_sandbox(
     edge_rules: dict[str, Any] | None = None,
     oms_context: dict[str, Any] | None = None,
     recall_bundle: dict[str, Any] | None = None,
+    memory_path: Path | None = None,
 ) -> None:
     """Stage one-way snapshot, private mandate, OMS, edge rules, and distilled lessons read-only into OpenShell B."""
     with tempfile.TemporaryDirectory(prefix="av-stage-") as tmp:
@@ -188,6 +203,9 @@ def stage_inputs_into_sandbox(
         for fname, obj in files.items():
             (stage / fname).write_text(json.dumps(obj, indent=2))
 
+        # Remote-mode workspaces persist. Refresh the model-visible copy every turn.
+        if memory_path:
+            openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name, str(memory_path), "/sandbox/workspace/MEMORY.md")
         # Upload narrow research tools script and each staged input file directly into /sandbox/inputs/
         openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name, str(TOOLS_SRC), "/sandbox/workspace/tools.py")
         openshell_cmd("sandbox", "exec", sandbox_name, "--", "sh", "-c", "mkdir -p /sandbox/inputs && chmod 0755 /sandbox/inputs && chmod 0644 /sandbox/inputs/*.json 2>/dev/null || true")
@@ -246,7 +264,7 @@ def run_analyst_turn(
 
 def probe_sandbox_egress_denial(sandbox_name: str, target_url: str = "https://example.com/") -> dict[str, Any]:
     """Execute a deliberate outbound exfiltration probe inside OpenShell B and verify supervisor DENIAL."""
-    start_ts = int(time.time())
+    start_ts = time.time()
     py_code = (
         f"import urllib.request; "
         f"print(urllib.request.urlopen({target_url!r}, timeout=4).status)"
@@ -263,12 +281,12 @@ def probe_sandbox_egress_denial(sandbox_name: str, target_url: str = "https://ex
     denied_lines = []
     for line in logs.splitlines():
         m = re.match(r"^\[(\d+(?:\.\d+)?)\]", line)
-        if m and float(m.group(1)) >= start_ts - 1 and "DENIED" in line and "example.com" in line:
+        if m and float(m.group(1)) >= start_ts and "DENIED" in line and "example.com" in line:
             denied_lines.append(line)
     return {
         "sandbox": sandbox_name,
         "probe_exit_code": proc.returncode,
         "probe_stderr_tail": (proc.stderr or proc.stdout).strip().splitlines()[-1:] if (proc.stderr or proc.stdout).strip() else [],
-        "supervisor_denied": len(denied_lines) > 0,
+        "supervisor_denied": proc.returncode != 0 and bool(denied_lines),
         "denied_log_lines": denied_lines[-3:],
     }

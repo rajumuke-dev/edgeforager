@@ -1,26 +1,40 @@
-# AlphaLock Architecture & Long-Term Design
+# AlphaLock architecture
 
-AlphaLock is designed to be a **long-term, extensible open-source framework** for private, local-first market research—not just a single-venue script.
+![Alpha Lock architecture diagram](docs/architecture.svg)
 
-## Non-Negotiable Security Invariants
+[Full-size PNG](docs/architecture.png) · [Editable SVG](docs/architecture.svg) · [Engineering priorities](docs/improvements.md)
 
-1. **Two-Box Isolation (OpenShell A ≠ OpenShell B):**
-   - **OpenShell A (`policies/collector.yaml`)** fetches a *fixed public universe* on a schedule. It NEVER receives private mandates, order sizes, holdings, OMS state, or analyst outputs.
-   - **OpenShell B (`policies/analyst.yaml`)** runs the OpenClaw research analyst with **zero public internet egress**, **zero DNS to external hosts**, and **read-only staged inputs** (`/sandbox/inputs/`).
-2. **Fail-Closed Local-Only Inference (`src/broker.py`):**
-   - All model calls route through the loopback broker (`127.0.0.1:18890`).
-   - Supports both managed `llama-server` (GGUF) and any operator-run local OpenAI-compatible server (`backend: "external-openai"` — Ollama, vLLM, MLX-LM, SGLang) strictly on `127.0.0.1`.
-   - Non-loopback endpoints are rejected; if the local model stops, the broker returns `HTTP 503` with zero cloud fallback.
-3. **Deterministic Math Outside the LLM (`src/calculator.py`, `src/alpha_score.py`, `src/validator.py`):**
-   - Prices, gas/spread costs, basis-point net edge, and `alpha_score` (`0–100`) are computed deterministically in Python.
-   - The independent host validator verifies citations and enforces a hard floor: the LLM can downgrade, object, or abstain, but can **never** upgrade a failed cost, OMS-restriction, or edge check.
-4. **Validated-Only Memory (`src/memory_engine.py`):**
-   - Original decision cards are immutable (append-only).
-   - Outcomes are settled against real subsequent market evolution; only validated facts and distilled lessons are synced into OpenClaw's `MEMORY.md`—never raw untrusted web/social prose.
+The supplied timer runs one crypto scan on Base every five minutes. Approved public quotes enter through OpenShell A. OpenClaw on the host directs research tools in OpenShell B. The host decides whether a validated result qualifies for an optional message. The arrows between OpenClaw and B represent tool requests and responses.
 
-## Long-Term Open-Source Roadmap
+## What runs where
 
-- **Pluggable Adapter Ecosystem (`src/interfaces.py`):** Community `MarketAdapter`, `FeedAdapter`, `EdgeScorer`, `OMSConnector`, and `Notifier` plugins loaded from `~/.alphalock/plugins/`.
-- **Storage Backend Abstraction:** Keep transparent append-only JSON/JSONL as the default; add optional SQLite/DuckDB backend for multi-year backtesting and cross-strategy analytics.
-- **Hardware Portability:** First-class support for NVIDIA DGX Spark (GB10), consumer CUDA GPUs (llama.cpp / vLLM), and Apple Silicon Macs (Ollama / MLX-LM) with OpenShell or Docker fallback sandboxing.
-- **Live OMS Connectors:** Read-only local connectors for Interactive Brokers TWS/Gateway, FIX drop-copy logs, CCXT read-only portfolio snapshots, and custom CSV/Parquet exports.
+| Component | Data and responsibilities | Boundary |
+|---|---|---|
+| OpenShell A | Fetches the selected public market universe, status and discussion feeds | [Collector policy](policies/collector.yaml) restricts endpoints. The collector receives the asset class and, for a historical check, a block number. Private portfolio inputs stay out of its command. |
+| Trusted host | Runs OpenClaw, the local model broker, scoring, optional Nemotron triage, validation, storage and the dashboard | These processes can handle sensitive information. OpenShell B's policy does not cover the host, its plugins or local model servers. |
+| OpenShell B | Executes the analyst's `exec` tool on staged quotes, rules, portfolio data and filtered history | [Analyst policy](policies/analyst.yaml) permits Python to call the local broker's health and triage routes. Public web and messaging destinations are outside that policy. |
+| Optional host sender | Sends a template-based notification through a separately configured channel | The sender reuses the selected OpenClaw Telegram or WhatsApp account. A new WhatsApp connection defaults to the separate `alphalock-alerts` profile. Channel credentials and the destination are excluded from the staged analyst profile. |
+
+[OpenClaw orchestration](src/sandbox.py) runs on the host. The analyst profile selects one local provider with no configured fallback. Its tools run inside B. The host stages the inputs with read-only permissions. The tool workspace is writable. The file permission probe tests one staged input, so its result applies to that file and operation.
+
+The [broker](src/broker.py) supports managed `llama-server` and operator-run loopback endpoints. A local endpoint is a trust decision. Review any server or plugin before letting it process private data.
+
+## What the checks establish
+
+- **Paired HTTP requests.** For two private sizes, [the worker](src/collector_worker.py) independently queries the same historical Base block. Each public request asks for both sizes. A Python audit hook hashes the serialized HTTP headers and body immediately before TLS. [The importer](src/collector.py) checks distinct capture IDs, one complete request per run, the expected body and block, matching request hashes and identical returned quotes. This comparison covers those worker calls. It cannot rule out timing signals, other processes or traffic outside Python's HTTP client. An archive descriptor records no network activity.
+- **Sandbox enforcement.** After the analyst turn, the verification harness independently attempts an outbound connection and a write to a staged input. Inspect the supervisor denial and file permission error separately. A model's `REJECT` verdict concerns the research idea and does not establish how it handled a hostile instruction.
+- **Application checks.** The [validator](src/validator.py) requires a matching snapshot ID, integer block and valid verdict. A `REVIEW` must also pass the deterministic cost, score and portfolio checks. Model commentary is separate from computed figures. The stopped-model check tests whether the broker returns HTTP 503.
+
+## Research memory
+
+[Automatic live grading](src/watch.py) covers stocks and futures. It requires a fresh later exchange quote for the same instrument, venue and currency, at least 60 seconds after the decision. Repeated, missing or stale observations cannot settle a card. Watch-only prediction events have no assumed position. Repeated views of a single entry quote are graded once per strategy and direction. The scheduled crypto scan can issue alerts. Its quotes are only graded in the separate historical replay today.
+
+[Recall](src/memory_engine.py) filters examples and totals by source, strategy and applicable asset class. Live outcomes must be settled before the next snapshot's import time. In a historical replay, the outcome block must precede the replay decision block. Repricing uses the original route and size. Manual outcomes remain audit-only. Replay memory is written separately from the live OpenClaw workspace.
+
+## Optional external delivery
+
+[The host sender](src/notifier.py) checks freshness, validation, portfolio fit and score. Live defaults are 70/100 and a one-hour cooldown per topic and destination. Local receipts suppress duplicate sends. The selected Telegram or WhatsApp chat can receive a reminder or an explanation composed from approved public fields. The sender omits model prose, account holdings and position sizes. Even a reminder reveals timing. A historical demo uses separate eligibility and duplicate tracking.
+
+## Extension points
+
+[Interfaces](src/interfaces.py) define market, feed, scoring, portfolio and notification integrations. Local plugins run with host privileges. Future work includes longer-term storage and additional read-only portfolio adapters.

@@ -1,0 +1,15 @@
+[Unit]
+Description=Alpha Lock local research and validated alerts
+After=openshell-gateway.service openclaw-gateway.service
+ConditionPathExists=%h/.alphalock/profile.json
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:%h/.local/node/current/bin:/usr/local/cuda/bin:/usr/local/bin:/usr/bin:/bin
+UMask=0077
+ExecStart=%h/.local/bin/alphalock watch --cycles 1 --asset-class crypto --strategy watch
+TimeoutStartSec=10min
+TimeoutStopSec=60
+# Full research output stays in ~/.alphalock/, not in the system journal.
+StandardOutput=null
+StandardError=null
