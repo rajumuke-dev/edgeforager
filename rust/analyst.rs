@@ -253,7 +253,7 @@ fn analyze_with(manager: &Model, input: &V, live_decision: bool, verify: bool) -
     {
         let view = crate::research::history::build(bundle, &input["prior_outcomes"])?;
         fs::write(dir.join("history.json"), serde_json::to_vec(&view)?)?;
-        history = "Search prior local evidence with /sandbox/agent agent-worker tools history KIND [literal] [--source NAME] [--since UNIX_SECONDS] [--before UNIX_SECONDS] [--limit 1..10]. KIND is quotes (Base best net bps per size), prices (symbols), news (latest known revisions) or outcomes (settled cases). Times are UTC. Use history quotes --scheduled-only --size 0.07 --min-net-bps 0 for nonnegative scheduled gaps. Follow-only quotes are selectively sampled. Missing history is unknown. Never treat history as a fresh price.";
+        history = "Search prior local evidence with /sandbox/agent agent-worker tools history KIND [literal] [--source NAME] [--since UNIX_SECONDS] [--before UNIX_SECONDS] [--limit 1..10]. KIND is quotes (Base best net bps per size), prices (symbols), news (latest known revisions) or outcomes (settled cases). Times are UTC. Use history quotes --scheduled-only --size 0.07 --min-net-bps 0 for nonnegative scheduled gaps. When you use history, state the total matches and number of examples returned in your summary. Rows are only the newest examples. For route claims use best_route_counts_all_matches for the selected size. Never generalize from displayed rows to omitted matches. Follow-only quotes are selectively sampled. Missing history is unknown. Never treat history as a fresh price.";
     }
     let memory = temp.path().join("MEMORY.md");
     fs::write(&memory, crate::decisions::memory_md(&input["recall"]))?;

@@ -193,7 +193,11 @@ pub(crate) fn search(view: &V, args: &[String]) -> Result<V> {
     let rows = view[&q.kind]
         .as_array()
         .context("History unavailable for this market")?;
-    let mut matches = 0;
+    let mut matches = 0usize;
+    // The response is paged by recency. Preserve the distribution over the
+    // entire filtered set so the newest two rows cannot stand in for all hits.
+    let mut routes =
+        std::collections::BTreeMap::<&str, std::collections::BTreeMap<String, usize>>::new();
     let mut hits = vec![];
     for row in rows {
         if row["ts"]
@@ -208,16 +212,35 @@ pub(crate) fn search(view: &V, args: &[String]) -> Result<V> {
             && (term.is_empty() || row.to_string().to_lowercase().contains(&term))
         {
             matches += 1;
+            if q.kind == "quotes" {
+                for size in ["0.07", "0.70"] {
+                    if q.size.as_deref().is_some_and(|s| s != size) {
+                        continue;
+                    }
+                    if let (Some(buy), Some(sell)) =
+                        (row[size]["buy"].as_str(), row[size]["sell"].as_str())
+                    {
+                        *routes
+                            .entry(size)
+                            .or_default()
+                            .entry(format!("{buy}->{sell}"))
+                            .or_default() += 1;
+                    }
+                }
+            }
             if hits.len() < q.limit as usize {
                 hits.push(row);
             }
         }
     }
-    Ok(
-        json!({"kind":q.kind,"untrusted":true,"before":end,"coverage_rows":rows.len(),
+    let mut result = json!({"kind":q.kind,"untrusted":true,"before":end,"coverage_rows":rows.len(),
         "latest_ts":rows.first().map(|r|&r["ts"]),"earliest_ts":rows.last().map(|r|&r["ts"]),
-        "matches":matches,"rows":hits,"coverage":"Bounded local sample. Missing records are unknown."}),
-    )
+        "matches":matches,"returned":hits.len(),"omitted":matches-hits.len(),"rows":hits,
+        "coverage":"Newest matches only. Missing records are unknown."});
+    if q.kind == "quotes" {
+        result["best_route_counts_all_matches"] = json!(routes);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -233,6 +256,35 @@ mod tests {
                 .collect::<Vec<_>>(),
         )
     }
+    #[test]
+    fn route_counts_cover_matching_quotes_beyond_the_display_limit() -> Result<()> {
+        let view = json!({"before":100,"quotes":[
+            {"ts":90,"0.07":{"buy":"P1","sell":"U1","net_bps":1.5},"follow_only":false},
+            {"ts":80,"0.07":{"buy":"P1","sell":"U1","net_bps":0.4},"follow_only":false},
+            {"ts":70,"0.07":{"buy":"U5","sell":"P1","net_bps":1.0},"follow_only":false},
+            {"ts":60,"0.07":{"buy":"P5","sell":"U1","net_bps":-1.0},"follow_only":false}]});
+        let v = query(
+            &view,
+            &[
+                "quotes",
+                "--size",
+                "0.07",
+                "--min-net-bps",
+                "0",
+                "--limit",
+                "2",
+            ],
+        )?;
+        assert_eq!(v["matches"], 3);
+        assert_eq!(v["returned"], 2);
+        assert_eq!(v["omitted"], 1);
+        assert_eq!(
+            v["best_route_counts_all_matches"],
+            json!({"0.07":{"P1->U1":2,"U5->P1":1}})
+        );
+        Ok(())
+    }
+
     #[test]
     fn scheduled_gaps_exclude_selective_followups() -> Result<()> {
         let view = json!({"before":100,"quotes":[

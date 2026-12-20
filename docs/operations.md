@@ -83,7 +83,7 @@ On a live local scan, the analyst inside OpenShell B can use these commands. The
 /sandbox/agent agent-worker tools history outcomes FALSE_POSITIVE
 ```
 
-Searches support a literal term, an exact source, inclusive `--since` and exclusive `--before` in Unix seconds. Each returns up to 10 rows, newest first, with coverage dates and match count. The data is a bounded sample. Empty results do not establish absence. Quote time refers to the block. Price and news times refer to local receipt. Outcome time refers to settlement.
+Searches support a literal term, an exact source, inclusive `--since` and exclusive `--before` in Unix seconds. Each returns up to 10 rows, newest first, with coverage dates, match count and the number of omitted rows. Quote results count the best routes across all matching rows for the requested size, even when only a few examples are displayed. The data is a bounded sample. Empty results do not establish absence. Quote time refers to the block. Price and news times refer to local receipt. Outcome time refers to settlement.
 
 * Base history includes up to 16,384 earlier quotes, with the best route and modeled net basis points independently for both sizes. Use `--scheduled-only` for signal counts. A later best route can differ from the original route.
 * Other markets include up to 4,096 prices from the latest 512 saved snapshots for that market selection.
