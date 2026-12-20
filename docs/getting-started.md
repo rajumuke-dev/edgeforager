@@ -146,7 +146,7 @@ The Rust engine shares the same historical data across worker threads. Repeat `-
   --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
 ```
 
-Two ideas produce a JSON array in command-line order. One idea produces one object. Omit `--engine parallel` to run serially. For historical compatibility, `--engine python` and `--engine pyspark` select native serial and parallel execution. Both work without Python, Spark or Java.
+Two ideas produce a JSON array in command-line order. One idea produces one object. Omit `--engine parallel` to run serially.
 
 ## View results over SSH
 
@@ -169,4 +169,4 @@ Open [the dashboard](http://127.0.0.1:18895/) on your laptop. The dashboard has 
 | AWS credential or HTTP 403 error | Verify the active identity, region and model permissions before retrying a billable probe. |
 | Different markets than expected | Run `./edgeforager collection` and `./edgeforager collect --dry-run` in the same data directory as the watcher. Check for an explicit market override. |
 
-The [Rust install guide](rust-install.md) describes offline tests, upgrades and the optional performance comparison. Historical Python benchmark reports apply to earlier versions. Verify your own gateway, model and permissions before relying on a live deployment.
+The [Rust install guide](rust-install.md) describes offline tests, upgrades and the native replay benchmark. Historical Python benchmark reports apply to earlier versions. Verify your own gateway, model and permissions before relying on a live deployment.

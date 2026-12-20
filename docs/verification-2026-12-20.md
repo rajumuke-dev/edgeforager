@@ -19,7 +19,7 @@ e04c94f89ff6e93d693f88bc43cf1eaca4af95c8e59604989491d5c52c56f3f4
 | 0.07 WETH | +0.058577 USDC | REVIEW |
 | 0.70 WETH | −0.265504 USDC | REJECT |
 
-The [collector](../src/collector_worker.py) observes its Python HTTP writes before encryption. Those measurements cover the worker's requests for that historical block. They do not cover other applications, every network packet or timing information.
+The collector observes its Python HTTP writes before encryption. Those measurements cover the worker's requests for that historical block. They do not cover other applications, every network packet or timing information.
 
 ## What changed one block later
 

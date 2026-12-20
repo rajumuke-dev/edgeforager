@@ -1,12 +1,12 @@
 # Rust migration checks on DGX Spark
 
-These checks used disposable profiles on 20 December 2026. Delivery was disabled. The [setup guide](rust-install.md) and [operations guide](operations.md) describe how to reproduce the checks. The Python code and earlier standalone calibration and audit scripts remain in Git history at `a982689`. The Rust application uses its own backtest, verification commands and tests.
+These checks used disposable profiles on 20 December 2026. Delivery was disabled. The [setup guide](rust-install.md) and [operations guide](operations.md) describe how to reproduce the checks. The Python code and earlier standalone calibration and audit scripts remain in Git history at `fd30713`. The Rust application uses its own backtest, verification commands and tests.
 
 ## Native replay
 
-The [benchmark](../examples/replay_benchmark.rs) ran one warm-up pair and seven measured pairs with the same archive, small-gap rule and cutoff. The JSON reports agreed across all 12,097 scheduled observations. Median wall time was 345.97 ms for the Python CLI and 51.65 ms for the Rust CLI, a factor of 6.70 including startup. The comparison used the local historical archive, which is larger than the bundled examples. A separate comparison checked the two size calculations at 12,541 historical blocks.
+The original migration comparison ran one warm-up pair and seven measured pairs with the same archive, small-gap rule and cutoff. The JSON reports agreed across all 12,097 scheduled observations. Median wall time was 345.97 ms for the Python CLI and 51.65 ms for the Rust CLI, a factor of 6.70 including startup. The comparison used the local historical archive, which is larger than the bundled examples. A separate comparison checked the two size calculations at 12,541 historical blocks.
 
-Network access, sandbox startup and inference are outside this benchmark. End-to-end scan speed depends on those steps. Parallel backtests run locally with Rayon. Existing `--engine pyspark` invocations use this backend and need no Spark cluster.
+Network access, sandbox startup and inference are outside this benchmark. End-to-end scan speed depends on those steps. Parallel backtests run locally with Rayon. The [current benchmark](../examples/replay_benchmark.rs) compares serial and parallel Rust execution.
 
 ## Collection and analysis
 

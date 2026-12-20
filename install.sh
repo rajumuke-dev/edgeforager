@@ -11,7 +11,6 @@ for option in "$@"; do
     --check) check=1 ;;
     --replay) replay=1 ;;
     --bedrock) bedrock=1 ;;
-    --pyspark) echo 'Parallel replay is built in. Use backtest --engine parallel.' ;;
     --help|-h)
       echo 'Usage: ./install.sh [--check] [--replay] [--bedrock]'
       echo '  --check    Check build and runtime tools without building or installing.'

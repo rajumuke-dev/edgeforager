@@ -49,7 +49,7 @@ pub struct BacktestArgs {
     #[arg(long, required = true)]
     idea: Vec<PathBuf>,
     /// Run natively, in sequence (rust) or in parallel (parallel).
-    #[arg(long,value_parser=["rust","parallel","python","pyspark"],default_value="rust")]
+    #[arg(long,value_parser=["rust","parallel"],default_value="rust")]
     engine: String,
     #[command(flatten)]
     window: Window,
@@ -496,7 +496,7 @@ pub fn backtest(args: BacktestArgs) -> Result<()> {
         .map(|path| Idea::parse(&fs::read_to_string(path)?))
         .collect::<Result<Vec<_>>>()?;
     let history = History::load(start, end)?;
-    let mut out: Vec<_> = if matches!(args.engine.as_str(), "pyspark" | "parallel") {
+    let mut out: Vec<_> = if args.engine == "parallel" {
         ideas
             .par_iter()
             .map(|idea| history.test(idea))

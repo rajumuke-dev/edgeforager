@@ -1,10 +1,5 @@
-__pycache__/
-*.py[cod]
-*$py.class
 .env
 *.log
 *.bak
 .DS_Store
-.venv/
-venv/
 /target/

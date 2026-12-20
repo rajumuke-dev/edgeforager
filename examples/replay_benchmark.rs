@@ -1,8 +1,5 @@
-//! Compare the native and legacy CLIs using the same public Base archive.
-//!
-//! Build first with `cargo build --release`. Then run
-//! `cargo run --release --example replay_benchmark -- ../legacy-checkout`.
-//! The supplied checkout must be trusted. The benchmark executes its Python CLI.
+//! Compare serial and parallel Rust replay on the same batch of ideas.
+//! First run cargo build --release, then cargo run --release --example replay_benchmark.
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use serde_json::Value;
@@ -15,12 +12,10 @@ use std::{
 
 #[derive(Parser)]
 struct Args {
-    /// Trusted historical EdgeForager checkout containing the Python entrypoint.
-    legacy: PathBuf,
     /// Number of measured pairs after one warm-up pair.
     #[arg(long, default_value_t=7, value_parser=clap::value_parser!(u32).range(1..=100))]
     runs: u32,
-    /// Exclusive UTC cutoff, held fixed for both implementations.
+    /// Exclusive UTC cutoff for both engines.
     #[arg(long, default_value = "2026-12-20T00:00:00Z")]
     as_of: String,
     /// Override the binary built by cargo build --release.
@@ -37,8 +32,7 @@ fn run(cmd: &mut Command) -> Result<(Value, f64)> {
         "Replay failed. {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let report =
-        serde_json::from_slice(&output.stdout).context("Expected one JSON replay report")?;
+    let report = serde_json::from_slice(&output.stdout).context("Expected JSON replay reports")?;
     Ok((report, ms))
 }
 
@@ -50,80 +44,58 @@ fn median_ms(mut samples: Vec<f64>) -> f64 {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-    let legacy = args
-        .legacy
-        .canonicalize()
-        .context("Expected the legacy checkout path")?;
-    ensure!(
-        legacy.join("src/idea_replay.py").is_file() && legacy.join("edgeforager").is_file(),
-        "Expected the Python checkout with src/idea_replay.py"
-    );
-    let native = match args.binary {
+    let binary = match args.binary {
         Some(p) => p,
         None => env::current_exe()?
             .parent()
             .and_then(Path::parent)
             .context("Cannot locate release directory")?
             .join("edgeforager"),
-    };
-    let idea = Path::new(env!("CARGO_MANIFEST_DIR")).join("config/ideas/small-gap.json");
+    }
+    .canonicalize()
+    .context("Build the Rust binary first with cargo build --release")?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let temp = tempfile::tempdir()?;
-    let mut python = Command::new("python3");
-    python.args(["-I", "-B"]).arg(legacy.join("edgeforager"));
-    let mut rust = Command::new(
-        native
-            .canonicalize()
-            .context("Build the Rust binary first with cargo build --release")?,
-    );
-    for cmd in [&mut python, &mut rust] {
-        cmd.current_dir(temp.path())
-            .env("EDGEFORAGER_HOME", temp.path().join("profile"))
-            .env("EDGEFORAGER_ROOT", &legacy)
-            .args(["backtest", "--idea"])
-            .arg(&idea)
-            .arg("--as-of")
-            .arg(&args.as_of);
-    }
-    let (reference, _) = run(&mut python)?;
+    let command = |engine: &str| {
+        let mut cmd = Command::new(&binary);
+        cmd.current_dir(root)
+            .env("EDGEFORAGER_HOME", temp.path())
+            .env("EDGEFORAGER_ROOT", root)
+            .args([
+                "backtest",
+                "--engine",
+                engine,
+                "--idea",
+                "config/ideas/small-gap.json",
+                "--idea",
+                "config/ideas/news.json",
+                "--as-of",
+                &args.as_of,
+            ]);
+        cmd
+    };
+    let mut engines = [command("rust"), command("parallel")];
+    let (reference, _) = run(&mut engines[0])?;
+    let count = reference[0]["observations"].as_u64().unwrap_or(0);
+    ensure!(count > 0, "No observations in the chosen window");
     ensure!(
-        reference["observations"].as_u64().unwrap_or(0) > 0,
-        "No observations in the chosen window"
+        run(&mut engines[1])?.0 == reference,
+        "Warm-up reports differ"
     );
-    ensure!(
-        run(&mut rust)?.0 == reference,
-        "Warm-up reports differ. Refusing to compare speed."
-    );
-    let mut py_times = vec![];
-    let mut rs_times = vec![];
-    // Alternate which process starts first. Measure startup, I/O and replay,
-    // excluding compilation and report comparison.
-    for i in 0..args.runs {
-        let ((p, py), (r, rs)) = if i % 2 == 0 {
-            (run(&mut python)?, run(&mut rust)?)
-        } else {
-            let native = run(&mut rust)?;
-            (run(&mut python)?, native)
-        };
-        ensure!(
-            p == reference && r == reference,
-            "Replay reports changed. Refusing to compare speed."
-        );
-        py_times.push(py);
-        rs_times.push(rs);
+    let mut times = [Vec::new(), Vec::new()];
+    for pair in 0..args.runs as usize {
+        // Alternate which process starts first.
+        for idx in [pair % 2, (pair + 1) % 2] {
+            let (report, ms) = run(&mut engines[idx])?;
+            ensure!(report == reference, "Reports changed during measurement");
+            times[idx].push(ms);
+        }
     }
-    let py = median_ms(py_times);
-    let rs = median_ms(rs_times);
+    let [serial, parallel] = times.map(median_ms);
     println!(
-        "Offline small-gap replay through {} (exclusive)",
-        args.as_of
+        "{count} observations per idea, {} matching report pairs",
+        args.runs
     );
-    println!(
-        "{} scheduled observations and {} matching report pairs",
-        reference["observations"], args.runs
-    );
-    println!(
-        "Median wall time including CLI startup\nPython {py:.2} ms\nRust   {rs:.2} ms\nPython/Rust {:.2}x",
-        py / rs
-    );
+    println!("Median including startup · serial {serial:.2} ms · parallel {parallel:.2} ms");
     Ok(())
 }

@@ -276,7 +276,7 @@ fn cards(include: impl Fn(&str) -> bool) -> Result<Vec<Value>> {
     Ok(out)
 }
 
-// Keep separators compatible with historical Python entry keys and alert receipts.
+// Keep separators compatible with historical entry keys and alert receipts.
 pub(super) fn identity(values: &[Value]) -> String {
     format!(
         "[{}]",

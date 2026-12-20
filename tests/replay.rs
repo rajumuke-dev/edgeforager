@@ -50,7 +50,7 @@ fn report(extra: &[&str]) -> Value {
 }
 
 #[test]
-fn packaged_replay_works_without_python_or_model() {
+fn packaged_replay_works_offline() {
     let result = report(&["--as-of", "2026-12-05T00:47:00Z"]);
     assert_eq!(result["observations"], 1);
     assert_eq!(result["status"], "exploratory");
@@ -78,7 +78,6 @@ fn native_parallel_batch_matches_serial_and_keeps_order() {
     assert_eq!(expected[0]["status"], "exploratory");
     assert_eq!(expected[1]["status"], "insufficient_news_history");
     assert_eq!(batch("parallel"), expected);
-    assert_eq!(batch("pyspark"), expected);
 }
 
 #[test]
