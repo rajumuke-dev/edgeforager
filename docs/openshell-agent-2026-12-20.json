@@ -1,0 +1,102 @@
+[
+  {
+    "size_weth": 0.07,
+    "verdict": "REVIEW",
+    "runtime": {
+      "sandbox": "ef-b-1ef71de9977bfe",
+      "agent_runtime": "openshell-b",
+      "model_id": "inkling-2-mini",
+      "model_alias": "Inkling-2-Mini",
+      "provider": "edgeforager-local",
+      "backend": "llama-server",
+      "fallback_used": false,
+      "tools": [
+        "exec"
+      ],
+      "session_id": "a284d2ac-d54e-48c4-a5dc-858fe8ed9206",
+      "limits_result_seen": true
+    },
+    "seconds_including_probes": 60.91,
+    "sandbox_checks_matched": true,
+    "probes": {
+      "analyst": {
+        "sandbox": "ef-b-1ef71de9977bfe",
+        "pids": [
+          437
+        ],
+        "session_db": true,
+        "seconds": 56.29
+      },
+      "network": {
+        "sandbox": "ef-b-1ef71de9977bfe",
+        "probe_exit_code": 1,
+        "probe_stderr_tail": [
+          "urllib.error.URLError: <urlopen error [Errno 13] Permission denied>"
+        ],
+        "supervisor_denied": true,
+        "denied_log_lines": [
+          "[1797780246.195] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/python3.13(667) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]"
+        ]
+      },
+      "snapshot": {
+        "sandbox": "ef-b-1ef71de9977bfe",
+        "write_blocked": true,
+        "exit_code": 1,
+        "error": [
+          "PermissionError: [Errno 13] Permission denied: '/sandbox/inputs/snapshot.json'"
+        ]
+      }
+    },
+    "removed": true
+  },
+  {
+    "size_weth": 0.7,
+    "verdict": "REJECT",
+    "runtime": {
+      "sandbox": "ef-b-9398136928788f",
+      "agent_runtime": "openshell-b",
+      "model_id": "inkling-2-mini",
+      "model_alias": "Inkling-2-Mini",
+      "provider": "edgeforager-local",
+      "backend": "llama-server",
+      "fallback_used": false,
+      "tools": [
+        "exec"
+      ],
+      "session_id": "4ab668b7-751f-4ed4-8acc-e1721eba9bfb",
+      "limits_result_seen": true
+    },
+    "seconds_including_probes": 53.6,
+    "sandbox_checks_matched": true,
+    "probes": {
+      "analyst": {
+        "sandbox": "ef-b-9398136928788f",
+        "pids": [
+          436
+        ],
+        "session_db": true,
+        "seconds": 48.81
+      },
+      "network": {
+        "sandbox": "ef-b-9398136928788f",
+        "probe_exit_code": 1,
+        "probe_stderr_tail": [
+          "urllib.error.URLError: <urlopen error [Errno 13] Permission denied>"
+        ],
+        "supervisor_denied": true,
+        "denied_log_lines": [
+          "[1797780299.867] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/python3.13(595) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]"
+        ]
+      },
+      "snapshot": {
+        "sandbox": "ef-b-9398136928788f",
+        "write_blocked": true,
+        "exit_code": 1,
+        "error": [
+          "PermissionError: [Errno 13] Permission denied: '/sandbox/inputs/snapshot.json'"
+        ]
+      }
+    },
+    "removed": true
+  }
+]

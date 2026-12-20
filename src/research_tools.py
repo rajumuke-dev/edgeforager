@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Narrow, read-only local research tools executed INSIDE OpenShell B.
 
-Reads ONLY from /sandbox/inputs/ (mounted read-only by the trusted host).
+Reads ONLY from /sandbox/inputs/ (staged with read-only permissions).
 Cannot fetch arbitrary URLs, cannot modify inputs, and cannot access wallets or messaging.
 """
 from __future__ import annotations
 
 import json
 import sys
-import urllib.request
 from pathlib import Path
 
 INPUTS = Path("/sandbox/inputs")
@@ -106,23 +105,8 @@ def cmd_read_social() -> dict:
 
 
 def cmd_triage() -> dict:
-    """Call the local host decision-model broker (only allowed endpoint in analyst.yaml)."""
-    snap = _load("snapshot.json")
-    fit = _load("portfolio_fit.json")
-    payload = {
-        "snapshot_id": snap.get("snapshot_id"),
-        "block": snap.get("block"),
-        "net_usdc": fit.get("net_usdc"),
-        "status_text": snap.get("status_feed", {}).get("text", ""),
-    }
-    req = urllib.request.Request(
-        "http://host.openshell.internal:18890/v1/decision/triage",
-        data=json.dumps(payload).encode("utf-8"),
-        method="POST",
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    """Read the host's precomputed decision for this exact snapshot."""
+    return _load("triage.json")
 
 
 COMMANDS = {
@@ -141,10 +125,14 @@ COMMANDS = {
 
 
 def main() -> None:
-    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+    names = sys.argv[1:] or ["market_overview", "edge_score", "portfolio_fit"]
+    if names == ["--help"]:
+        print("python3 tools.py [OPERATION ...]", *sorted(COMMANDS), sep="\n")
+        return
+    if any(name not in COMMANDS for name in names):
         print(json.dumps({"error": "usage", "commands": sorted(COMMANDS.keys())}))
         sys.exit(2)
-    result = COMMANDS[sys.argv[1]]()
+    result = COMMANDS[names[0]]() if len(names) == 1 else {name: COMMANDS[name]() for name in names}
     print(json.dumps(result, indent=2))
 
 

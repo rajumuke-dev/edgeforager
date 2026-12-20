@@ -7,34 +7,19 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import math
 import re
 import uuid
 from typing import Any
 
 from .config import CARDS_DIR, ensure_dirs
+from .decision_checks import check_decision, extract_json_object
 
-VALID_VERDICTS = {"REVIEW", "REJECT", "EXPIRED", "INSUFFICIENT_EVIDENCE"}
 
-
-def extract_json_object(text: str) -> dict[str, Any] | None:
-    """Best-effort extraction of a JSON object from model prose."""
-    text = (text or "").strip()
-    try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            return obj
-    except Exception:
-        pass
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if match:
-        try:
-            obj = json.loads(match.group(0))
-            if isinstance(obj, dict):
-                return obj
-        except Exception:
-            pass
-    return None
+def verified_agent_verdict(card: dict, expected: str) -> bool:
+    """A replay needs an actual agent decision, even when the expected outcome is REJECT."""
+    return (card.get("model_verdict") == expected == card.get("verdict")
+            and card.get("rejected_by_validator") is False
+            and card.get("sandbox_checks_matched") is True)
 
 
 def validate_and_build_card(
@@ -44,43 +29,23 @@ def validate_and_build_card(
     runtime_meta: dict[str, Any],
     strategy_id: str = "default",
     alpha_metrics: dict[str, Any] | None = None,
+    *, sandbox_checks: dict | None = None,
 ) -> dict[str, Any]:
     """Validate analyst output against deterministic ground truth and persist a local card."""
     ensure_dirs()
     if not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}", strategy_id):
         raise ValueError("Invalid strategy identifier")
     parsed = extract_json_object(raw_model_text) or {}
-    model_verdict = str(parsed.get("verdict", "")).upper().strip()
-    if model_verdict not in VALID_VERDICTS:
-        model_verdict = "INSUFFICIENT_EVIDENCE"
-
-    validator_flags: list[str] = []
-
-    # The model must explicitly cite both identifiers. Do not coerce a boolean,
-    # float, or numeric-looking substring into a valid block.
-    cited_id = parsed.get("snapshot_id")
-    if not isinstance(cited_id, str) or not cited_id or cited_id != bundle["snapshot_id"]:
-        validator_flags.append("Missing or mismatched snapshot citation.")
-    cited_block = parsed.get("block")
-    if type(cited_block) is not int or cited_block != bundle["block"]:
-        validator_flags.append("Missing, malformed or mismatched block citation.")
-    if not parsed or str(parsed.get("verdict", "")).upper().strip() not in VALID_VERDICTS:
-        validator_flags.append("Missing or invalid verdict.")
-
-    metrics = alpha_metrics or {}
-    edge = metrics.get("expected_edge_bps")
-    no_edge = (type(edge) not in (float, int) or not math.isfinite(edge) or edge <= 0
-               or metrics.get("conviction_tier") in (None, "NO_EDGE"))
-    failed_fit = portfolio_fit.get("fits_portfolio") is not True
-    final_verdict = model_verdict
-    if model_verdict == "REVIEW" and (failed_fit or no_edge):
-        validator_flags.append("REVIEW failed the deterministic edge or portfolio check.")
-    elif model_verdict == "INSUFFICIENT_EVIDENCE" and (failed_fit or no_edge):
-        final_verdict = "REJECT"
+    decision = check_decision(bundle, portfolio_fit, parsed, alpha_metrics or {})
+    model_verdict = decision["model_verdict"]
+    final_verdict = decision["verdict"]
+    validator_flags = list(decision["flags"])
+    sandboxed = runtime_meta.get("agent_runtime") == "openshell-b"
+    if sandboxed and sandbox_checks != decision:
+        validator_flags.append("Sandbox checks do not match the original evidence.")
+        if final_verdict == "REVIEW":
+            final_verdict = "REJECT"
     rejected_by_validator = bool(validator_flags)
-    if rejected_by_validator:
-        # Even favorable economics cannot override an invalid citation.
-        final_verdict = "REJECT" if model_verdict == "REVIEW" or failed_fit or no_edge else "INSUFFICIENT_EVIDENCE"
 
     # Build authoritative numbers block (supports both Base DEX and general multi-asset snapshots)
     if bundle.get("deterministic_calc") and portfolio_fit.get("mode") != "multi-asset":
@@ -120,6 +85,7 @@ def validate_and_build_card(
         "model_verdict": model_verdict,
         "rejected_by_validator": rejected_by_validator,
         "validator_flags": validator_flags,
+        **({"sandbox_checks_matched": sandbox_checks == decision} if sandboxed else {}),
         "alpha_metrics": alpha_metrics or {},
         "authoritative_numbers": auth_numbers,
         "analyst_summary": str(parsed.get("summary") or raw_model_text[:500]),

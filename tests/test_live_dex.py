@@ -86,6 +86,72 @@ class TestLiveDex(unittest.TestCase):
             send.assert_not_called()
         return result
 
+    def test_full_grid_refresh_uses_the_next_checkpoint_after_research(self):
+        start = ENTRY["t"]
+        for decision, refresh in ((20, 61), (86.30, 121), (103.24, 121), (155, 181),
+                                  (210, 241), (265, 286), (290, 291)):
+            with self.subTest(decision=decision), patch.object(cli.time, "sleep") as wait, \
+                    patch.object(cli, "collect_live_in_openshell_a") as collect:
+                self.clock.return_value = start + decision
+                cli._collect_recheck(start)
+                self.assertAlmostEqual(wait.call_args.args[0], refresh - decision, places=5)
+                collect.assert_called_once_with(asset_class="crypto", quotes_only=True)
+
+    def test_no_refresh_after_expiry_or_delayed_wakeup(self):
+        start = ENTRY["t"]
+        with patch.object(cli, "collect_live_in_openshell_a") as collect, patch.object(cli.time, "sleep"):
+            self.clock.side_effect = [start + 301, start + 250, start + 301]
+            for _ in range(2):
+                with self.assertRaises(TimeoutError):
+                    cli._collect_recheck(start)
+            collect.assert_not_called()
+
+    def test_four_minute_analysis_can_confirm_on_a_fresh_quote(self):
+        # Simulate a gap that still clears costs at the last planned checkpoint.
+        start = ENTRY["t"]
+        initial = {**self.follow, "snapshot_id": "entry", "block": ENTRY["b"], "raw_quotes": ENTRY,
+                   "observed_utc": iso(start), "first_seen_utc": iso(start + 1)}
+        raw = {**ENTRY, "t": start + 286, "b": ENTRY["b"] + 1430}
+        follow = {**self.follow, "raw_quotes": raw, "block": raw["b"],
+                  "observed_utc": iso(raw["t"]), "first_seen_utc": iso(raw["t"] + 1)}
+        self.clock.return_value = start + 1
+        def analyze(*args):
+            self.clock.return_value = start + 250
+            return self.save(created_utc=iso(start + 250)), "B"
+        def advance(delay):
+            self.clock.return_value += delay + 1
+        config = NotificationConfig(mode="openclaw-channel", channel="telegram", target="123456789")
+        with patch.object(cli, "collect_live_in_openshell_a", side_effect=[initial, follow]) as collect, \
+                patch.object(cli, "_analyze_bundle", side_effect=analyze), \
+                patch.object(cli.time, "sleep", side_effect=advance) as wait, \
+                patch.object(notifier, "STATE_DIR", self.cards.parent), \
+                patch.object(notifier, "_send", return_value="sent") as send:
+            result = cli.run_single_cycle(UserProfile(notifications=config), live=True,
+                                          strategy_id="watch", edge_rules=EdgeRules())
+            self.assertEqual(collect.call_count, 2)
+            wait.assert_called_once_with(36)
+            self.assertTrue(result["dex_screen"]["confirmed"])
+            self.assertEqual(result["delivery"]["reason"], "sent")
+            send.assert_called_once()
+
+    def test_fresh_confirmation_cannot_extend_five_minute_deadline(self):
+        start = ENTRY["t"]
+        card = self.save(created_utc=iso(start + 250))
+        check = dex_alerts.DexRecheck(card["card_id"], ENTRY["b"] + 1450, start + 290,
+                                      "P1", "U5", 0.07, 0.01, True, 70)
+        config = NotificationConfig(mode="openclaw-channel", channel="telegram", target="123456789")
+        with patch.object(notifier, "STATE_DIR", self.cards.parent), \
+                patch.object(notifier, "_send", return_value="sent") as send:
+            self.clock.return_value = start + 300.01
+            self.assertEqual(notifier.deliver_card(card, config, dex_check=check)["reason"], "stale-quote")
+            self.clock.side_effect = [start + 299, start + 301]
+            self.assertEqual(notifier.deliver_card(card, config, dex_check=check)["reason"], "stale-quote")
+            send.assert_not_called()
+            self.clock.side_effect = None
+            self.clock.return_value = start + 300
+            self.assertEqual(notifier.deliver_card(card, config, dex_check=check)["reason"], "sent")
+            send.assert_called_once()
+
     def test_integrated_replay_loses_edge_after_positive_first_quote(self):
         result = self.run_cycle(self.follow)
         row = result["dex_screen"]

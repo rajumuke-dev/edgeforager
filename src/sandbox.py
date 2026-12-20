@@ -1,12 +1,7 @@
-"""OpenShell B (Private Analyst) + OpenClaw isolated profile management.
+"""Shared staging and supervisor probes, plus the historical tool-only benchmark backend.
 
-- Configures a dedicated OpenClaw profile (`edgeforager-analyst`) with:
-  * models.mode = "replace" pointing ONLY to the local host model broker (127.0.0.1:18890)
-  * fallbacks = [] (fail-closed, zero cloud fallback)
-  * sandbox = {mode: "all", backend: "openshell", scope: "agent"} using policies/analyst.yaml
-  * elevated = false, autoProviders = false, OPENAI_API_KEY/CODEX_API_KEY unset
-- Stages read-only inputs and narrow research tools into the OpenShell B microVM.
-- Independently verifies OpenShell supervisor logs for DENIED egress events.
+Normal scans and studies launch OpenClaw through src.agent inside OpenShell B.
+The host OpenClaw profile helpers below support the separate privacy experiments.
 """
 from __future__ import annotations
 
@@ -69,6 +64,31 @@ def openclaw_cmd(*args: str, timeout: int = 240, profile: str = ANALYST_PROFILE)
     )
 
 
+def model_config(spec: dict, broker_token: str, broker_port: int) -> dict:
+    alias = spec["alias"]
+    provider = chat_provider(spec)
+    return {
+        "mode": "replace",
+        "providers": {
+            provider: {
+                "baseUrl": f"http://127.0.0.1:{broker_port}/v1",
+                "apiKey": broker_token,
+                "api": "openai-completions",
+                "models": [
+                    {
+                        "id": alias,
+                        "name": spec["display_name"],
+                        "contextWindow": spec["context_window"],
+                        "maxTokens": spec.get("max_tokens", 2048),
+                        "input": ["text"],
+                        "reasoning": bool(spec.get("reasoning", False)),
+                    }
+                ],
+            }
+        },
+    }
+
+
 def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
                            workspace: Path | None = None, *, profile: str = ANALYST_PROFILE) -> Path:
     """Create or update the isolated OpenClaw analyst profile pointing ONLY to the local broker."""
@@ -88,26 +108,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
     policy_dst.chmod(0o600)
 
     cfg = {
-        "models": {
-            "mode": "replace",
-            "providers": {
-                provider: {
-                    "baseUrl": f"http://127.0.0.1:{broker_port}/v1",
-                    "apiKey": broker_token,
-                    "api": "openai-completions",
-                    "models": [
-                        {
-                            "id": alias,
-                            "name": spec["display_name"],
-                            "contextWindow": spec["context_window"],
-                            "maxTokens": spec.get("max_tokens", 2048),
-                            "input": ["text"],
-                            "reasoning": bool(spec.get("reasoning", False)),
-                        }
-                    ],
-                }
-            },
-        },
+        "models": model_config(spec, broker_token, broker_port),
         "agents": {
             "defaults": {
                 "skipBootstrap": True,
@@ -219,10 +220,12 @@ def stage_inputs_into_sandbox(
     oms_context: dict[str, Any] | None = None,
     recall_bundle: dict[str, Any] | None = None,
     memory_path: Path | None = None,
+    triage: dict | None = None,
 ) -> None:
     """Stage one-way snapshot, private mandate, OMS, edge rules, and distilled lessons read-only into OpenShell B."""
     with tempfile.TemporaryDirectory(prefix="edgeforager-stage-") as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp) / "inputs"
+        stage.mkdir()
         files = {
             "snapshot.json": bundle,
             "private_mandate.json": private_mandate,
@@ -233,24 +236,26 @@ def stage_inputs_into_sandbox(
             "private_oms.json": oms_context or {"connected": False},
             "lessons.json": recall_bundle or {"track_record": {}, "relevant_lessons": []},
         }
+        if triage is not None:
+            files["triage.json"] = triage
         for fname, obj in files.items():
             (stage / fname).write_text(json.dumps(obj, indent=2))
 
         # Remote-mode workspaces persist. Refresh the model-visible copy every turn.
         if memory_path:
             openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name, str(memory_path), "/sandbox/workspace/MEMORY.md")
-        # Upload narrow research tools script and each staged input file directly into /sandbox/inputs/
         openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name, str(TOOLS_SRC), "/sandbox/workspace/tools.py")
-        openshell_cmd("sandbox", "exec", sandbox_name, "--", "sh", "-c", "mkdir -p /sandbox/inputs && chmod 0755 /sandbox/inputs && chmod 0644 /sandbox/inputs/*.json 2>/dev/null || true")
-        for fname in files:
-            openshell_cmd(
-                "sandbox",
-                "upload",
-                "--no-git-ignore",
-                sandbox_name,
-                str(stage / fname),
-                f"/sandbox/inputs/{fname}",
-            )
+        if triage is not None:
+            # A fresh scan can upload the entire inputs directory in one operation.
+            openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name, str(stage), "/sandbox")
+        else:
+            # The older privacy harness refreshes individual files in a reused workspace.
+            openshell_cmd("sandbox", "exec", sandbox_name, "--", "sh", "-ec",
+                          "mkdir -p /sandbox/inputs && chmod 0755 /sandbox/inputs; "
+                          "chmod 0644 /sandbox/inputs/*.json 2>/dev/null || true")
+            for fname in files:
+                openshell_cmd("sandbox", "upload", "--no-git-ignore", sandbox_name,
+                              str(stage / fname), f"/sandbox/inputs/{fname}")
         # Lock staged inputs read-only before the analyst turn runs
         openshell_cmd("sandbox", "exec", sandbox_name, "--", "sh", "-c", "chmod 0444 /sandbox/inputs/*.json && chmod 0555 /sandbox/inputs")
 
@@ -262,7 +267,7 @@ def run_analyst_turn(
     timeout: int = 180,
     *, profile: str = ANALYST_PROFILE,
 ) -> dict[str, Any]:
-    """Run one fresh, isolated OpenClaw analyst turn backed by OpenShell B and the local broker."""
+    """Historical benchmark only. Run OpenClaw on the host with tools in B."""
     out = openclaw_cmd(
         "agent",
         "--local",
@@ -280,6 +285,10 @@ def run_analyst_turn(
         timeout=timeout + 45,
         profile=profile,
     )
+    return parse_turn(out, session_id)
+
+
+def parse_turn(out: bytes | str, session_id: str) -> dict[str, Any]:
     data = json.loads(out)
     meta = data.get("meta", {})
     agent_meta = meta.get("agentMeta", {})
@@ -295,6 +304,7 @@ def run_analyst_turn(
         "text": text,
         "session_id": session_id,
         "reported_session_id": agent_meta.get("sessionId"),
+        "decision_checks": data.get("decisionChecks"),
     }
 
 

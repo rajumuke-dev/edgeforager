@@ -29,7 +29,7 @@ openshell status
 
 Setup saves the profile to `~/.edgeforager/profile.json`. Interactive setup can preserve existing research settings. **Non-interactive setup replaces the profile.** To change only delivery preferences, use `./edgeforager setup --alerts-only`.
 
-The first analyst run writes a dedicated OpenClaw profile at `~/.openclaw-edgeforager-analyst/`. It may install `@openclaw/openshell-sandbox` from npm and pull the Python container image. Reserve that profile for EdgeForager. Review the [host and sandbox boundaries](../ARCHITECTURE.md) before using sensitive inputs.
+The first scan can pull the OpenClaw and Python images. Each scan creates one fresh OpenClaw profile in B. Previous analyst profiles stay on disk. The host still writes filtered live `MEMORY.md` in the analyst workspace for compatibility. Review the [host and sandbox boundaries](../ARCHITECTURE.md) before using sensitive inputs.
 
 ## Check a market
 
@@ -39,7 +39,7 @@ The first analyst run writes a dedicated OpenClaw profile at `~/.openclaw-edgefo
 ./edgeforager memory show
 ```
 
-A live Base scan waits for a second public quote about a minute after the first. Read the verdict, objection and next check on the card. The [local dashboard](http://127.0.0.1:18895/) is available while `./edgeforager dashboard` is running. Keep it private.
+A live Base scan allows a five-minute alert window starting at the first quote. For example, a decision after 103 seconds gets a fresh quote just after the two-minute mark. Read the verdict, objection and next check on the card. The [local dashboard](http://127.0.0.1:18895/) is available while `./edgeforager dashboard` is running. Keep it private.
 
 | Verdict | Meaning |
 |---|---|
@@ -100,7 +100,7 @@ Check the dashboard for the last 24 hours of scan and delivery decisions. The [s
 |---|---|
 | Review | Validated `REVIEW`, portfolio fit, positive modeled edge, medium or high conviction and a score of at least 70/100 |
 | Freshness | Stocks and commodities expire after 20 minutes. Prediction events are watch-only. |
-| Base confirmation | Sufficient paper USDC and a second qualifying price on the same route and size, after the decision and 60–120 seconds from the first quote. The second quote must be at most 15 seconds old at dispatch. |
+| Base confirmation | Sufficient paper USDC and a second qualifying price on the same route and size, after the decision and at least 60 seconds from the first quote. Dispatch must start within five minutes of the first quote and within 15 seconds of the second. |
 | Repeat messages | No duplicate quote and a one-hour cooldown per topic and destination |
 
 ## Linux timers
@@ -109,7 +109,7 @@ The example user services expect a default profile, the local model configuratio
 
 ### Scan Base every five minutes
 
-Stop any foreground watcher first. The timer runs one cycle at a time and releases the managed model between scans.
+Stop any foreground watcher first. The timer runs one cycle at a time and releases the managed model between scans. The five-minute alert deadline includes data collection, model startup after the first quote, research and confirmation. The lead may finish early. Longer runs can leave too little idle time for an automatic study.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -121,7 +121,7 @@ systemctl --user list-timers edgeforager-scan.timer
 
 ### Use spare capacity on the Spark
 
-With the scan timer running, the [optional research timer](research-vault.md#automatic-studies-on-the-spark) can start one study per new eligible live block. Two independent OpenClaw sessions share a managed local model. The live scanner has priority.
+With the scan timer running, the [optional research timer](research-vault.md#automatic-studies-on-the-spark) can start one study per new eligible live block. One OpenClaw lead can ask for help using the same local model. The live scanner has priority.
 
 ```bash
 install -m 0644 deploy/systemd/edgeforager-swarm.* ~/.config/systemd/user/
@@ -151,7 +151,13 @@ python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.jso
 
 ## Integration tests
 
-Pause other scans and studies and wait for active jobs to finish. These checks use the local model broker, OpenShell and public feeds. The [offline tests](../CONTRIBUTING.md#run-the-tests) need none of those services.
+Pause other scans and studies and wait for active jobs to finish. Run `python3 -B scripts/verify_agent.py` to check the [full agent](../src/agent.py) using local Inkling 2 Mini, an available port 18971 and a running OpenShell gateway. It uses archived quotes, a temporary data directory and synthetic portfolios. It sends no alerts. During the first model request it samples the OpenClaw process and session database inside B. It records whether the agent previewed the limits and checks that sandbox and host rules agree, the verdict is correct, the supervisor denied a public request, a snapshot write failed and the sandbox was removed. These checks sample the running guest and test specific operations. They cannot establish the absence of other channels.
+
+The [recorded replay with one lead per scan](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. The two scans took 60.91 and 53.60 seconds including probes. This archived test measures processing time without waiting for a live confirmation. The analyst time includes the process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. A quote observed before the decision cannot authorize delivery. A new quote cannot extend the five-minute deadline.
+
+A separate delegation check on the Spark used an empty workspace with a random value in `sample.txt`. The lead called `python3 -I /sandbox/worker.py ask 'Read /sandbox/workspace/sample.txt and return the exact string in that file.'` The helper read the file, and the lead returned the matching value. Both used the same local model inside B. This exercise explicitly requested help. Ordinary scans decide whether to delegate.
+
+The following suites also contact public feeds. The [offline tests](../CONTRIBUTING.md#run-the-tests) need none of those services.
 
 | Command | What it exercises | Local models |
 |---|---|---|
@@ -169,7 +175,7 @@ Compare your results with the [recorded demo](verification-2026-12-20.md). The p
 | Symptom | First check |
 |---|---|
 | Missing model or server | Compare `./edgeforager models list` with [model paths](../config/models.json) and check the server binary separately. |
-| Sandbox fails to start | Check `openshell status`, plugin installation and access to the Python image. |
+| Sandbox fails to start | Check `openshell status` and gateway access to both the OpenClaw and Python images. |
 | Broker port in use | Check for a watcher, scheduled scan or verification run using port 18890. |
 | Model startup blocked | Inspect `./edgeforager resources` and the [resource limits](research-vault.md#memory-and-temperature). |
 | No findings in the dashboard | A standalone backtest prints JSON. Run a live scan to create a research card. |

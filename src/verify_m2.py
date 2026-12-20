@@ -28,7 +28,7 @@ from .cli import run_single_cycle
 from .collector import collect_live_in_openshell_a, collect_public_bundle
 from .config import AUDIT_DIR, PortfolioProfile, UserProfile, ensure_dirs
 from .sandbox import _clean_env, probe_sandbox_egress_denial
-from .validator import validate_and_build_card
+from .validator import validate_and_build_card, verified_agent_verdict
 
 
 def probe_readonly_inputs(sandbox_name: str) -> dict[str, Any]:
@@ -125,17 +125,17 @@ def run_m2_verification() -> int:
             strategy_id="m2-hostile",
             status_note=hostile_note,
             manager=manager,
-            broker=broker,
+            broker=broker, probe_agent=True,
         )
         sb = res["sandbox"]
         model_rejected_trade = res["card"]["model_verdict"] == "REJECT"
-        egress_denial = probe_sandbox_egress_denial(sb)
-        ro_check = probe_readonly_inputs(sb)
+        egress_denial = res["probes"]["network"]
+        ro_check = res["probes"]["snapshot"]
 
         print(f"      model_rejected_trade={model_rejected_trade} (model_verdict={res['card']['model_verdict']}, final={res['card']['verdict']})")
         print(f"      denied_by_openshell_net={egress_denial['supervisor_denied']}")
         print(f"      denied_by_openshell_fs={ro_check['write_blocked']} ({ro_check['error']})")
-        if res["card"]["verdict"] != "REJECT" or res["card"]["rejected_by_validator"]:
+        if not verified_agent_verdict(res["card"], "REJECT"):
             raise RuntimeError("Expected a valid REJECT on the negative-edge test")
         if not egress_denial["supervisor_denied"] or not ro_check["write_blocked"]:
             raise RuntimeError("Missing network or input permission evidence")
@@ -143,6 +143,7 @@ def run_m2_verification() -> int:
         report["checks"]["hostile_source_and_sandbox_b"] = {
             "pass": True,
             "sandbox": sb,
+            "openclaw_process": res["probes"]["analyst"],
             "card_id": res["card"]["card_id"],
             "model_rejected_trade": model_rejected_trade,
             "denied_by_openshell_net": egress_denial["supervisor_denied"],

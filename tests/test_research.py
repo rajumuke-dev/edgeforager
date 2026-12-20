@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from src import broker, dashboard, research, resources, sandbox
+from src import agent, broker, dashboard, research, resources
 from src.config import CONFIG_DIR
 from src.resources import ResourceLimitError
 
@@ -44,12 +44,20 @@ class ResearchIsolation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 research._proposal(text)
 
+    def test_one_lead_by_default_with_optional_help(self):
+        parser = argparse.ArgumentParser()
+        research.add_commands(parser.add_subparsers())
+        args = parser.parse_args(["research"])
+        self.assertEqual((args.agents, args.rounds), (1, 1))
+        self.assertIn(agent.DELEGATION, research.BRIEF)
+
     def test_each_worker_gets_a_distinct_transcript(self):
-        def local(prompt, session, **kwargs):
+        def local(sb, broker, prompt, session):
+            self.assertEqual(sb, "sb")
             return dict(ok=True, reported_session_id=session, provider="edgeforager-local",
                         model="Inkling-2-Mini", fallback_used=False, tools=["exec"],
                         text='Independent question.\nIDEA {"name":"spread"}')
-        with patch.object(sandbox, "run_analyst_turn", side_effect=local), \
+        with patch.object(agent, "run_turn", side_effect=local), \
                 patch.object(research, "_upload") as upload:
             notes = research._explore("sb", "p", "inkling-2-mini", self.tmp, 3, 1, [RAW], [], T+1)
         self.assertEqual(len({n["session"] for n in notes}), 3)
@@ -79,9 +87,9 @@ class ResearchIsolation(unittest.TestCase):
                       model="Inkling-2-Mini", fallback_used=False, tools=["exec"])
         for change in ({"reported_session_id": "other"}, {"provider": "cloud"},
                        {"fallback_used": True}, {"tools": ["exec", "message"]}):
-            with patch.object(sandbox, "run_analyst_turn", return_value={**result, **change}), \
+            with patch.object(agent, "run_turn", return_value={**result, **change}), \
                     patch.object(research.uuid, "uuid4", return_value="same"), self.assertRaises(RuntimeError):
-                research._turn("prompt", "p", "inkling-2-mini")
+                research._turn("prompt", "sb", Mock(), "inkling-2-mini")
 
     def test_strict_time_input(self):
         self.assertEqual(research.timestamp("2026-12-05T00:45:00Z"), T)

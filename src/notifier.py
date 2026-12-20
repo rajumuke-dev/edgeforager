@@ -16,7 +16,7 @@ from .alpha_score import MAX_QUOTE_AGE_SECONDS
 from .config import (
     BEDROCK_PROFILE, CARDS_DIR, STATE_DIR, NotificationConfig, child_env, load_sources_catalog, openclaw_profile,
 )
-from .dex_alerts import DexRecheck, MAX_DEX_CAPTURE_AGE_SECONDS
+from .dex_alerts import DexRecheck, MAX_DEX_AGE_SECONDS, MAX_DEX_CAPTURE_AGE_SECONDS
 from .memory_engine import BLOCK_SOURCES, LIVE_SOURCE, is_production_strategy
 
 
@@ -190,7 +190,8 @@ def _send(notif: NotificationConfig, message: str) -> str:
     return _receipt(proc, notif.channel)
 
 
-def _dispatch(notif: NotificationConfig, topic: str, observed: int, message: str, demo: bool) -> str:
+def _dispatch(notif: NotificationConfig, topic: str, observed: int, message: str, demo: bool,
+              *, expires_at: float | None = None) -> str:
     """Reserve before sending. Separate demo receipts from continuous monitoring.
 
     A confirmed failure may retry on a later fresh cycle. Never replay a queued
@@ -198,7 +199,6 @@ def _dispatch(notif: NotificationConfig, topic: str, observed: int, message: str
     """
     identity = [selected_profile(notif), notif.channel, notif.account, notif.target, topic, demo]
     key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    now = int(time.time())
     STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     with closing(sqlite3.connect(STATE_DIR / "alerts.sqlite3")) as db:
         with db:
@@ -206,6 +206,11 @@ def _dispatch(notif: NotificationConfig, topic: str, observed: int, message: str
             db.execute("CREATE TABLE IF NOT EXISTS alerts (topic TEXT PRIMARY KEY, observed INTEGER, "
                        "next_at INTEGER, status TEXT)")
             prev = db.execute("SELECT observed,next_at,status FROM alerts WHERE topic=?", (key,)).fetchone()
+            # Acquiring the delivery lock may have consumed the remaining window.
+            now = time.time()
+            if expires_at is not None and not observed <= now <= expires_at:
+                return "stale-quote"
+            now = int(now)
             if prev and (observed < prev[0] or (observed == prev[0] and prev[2] != "failed")):
                 return "duplicate"
             if prev and now < prev[1]:
@@ -252,7 +257,7 @@ def deliver_card(card: dict[str, Any], notif: NotificationConfig, *, demo: bool 
                 or not (45 if demo else notif.min_score) <= am["alpha_score"] <= 100):
             return result("below-threshold")
         topic, observed, text = _public_facts(card)
-        max_age = notif.max_age_seconds
+        expires_at = None if demo else observed + notif.max_age_seconds
         if not demo and topic == "WETH/USDC":
             if card["authoritative_numbers"].get("usdc_balance_status") != "sufficient":
                 return result("unverified-funding")
@@ -261,17 +266,18 @@ def deliver_card(card: dict[str, Any], notif: NotificationConfig, *, demo: bool 
             if (not dex_check.eligible or not 0 < dex_check.net_usdc < math.inf
                     or not notif.min_score <= dex_check.score <= 100):
                 return result("recheck-failed")
-            max_age = min(max_age, MAX_DEX_CAPTURE_AGE_SECONDS)
+            expires_at = min(observed + MAX_DEX_AGE_SECONDS,
+                             dex_check.observed + min(notif.max_age_seconds, MAX_DEX_CAPTURE_AGE_SECONDS))
             elapsed = dex_check.observed - observed
             observed = dex_check.observed
             text += (f"\nBoth quotes cleared costs {elapsed}s apart on the same route. "
                      f"The second check was at block {dex_check.block:,}. "
                      "Prices between the checks are unknown.")
-        if not demo and not 0 <= time.time() - observed <= max_age:
+        if expires_at is not None and not observed <= time.time() <= expires_at:
             return result("stale-quote")
         message = ("EdgeForager · Check your local research dashboard." if notif.scheduled_only
                    else _render(observed, text, demo))
-        return result(_dispatch(notif, topic, observed, message, demo))
+        return result(_dispatch(notif, topic, observed, message, demo, expires_at=expires_at))
     except (KeyError, IndexError, TypeError, ValueError, AttributeError, OverflowError):
         return result("invalid-card")
     except (OSError, sqlite3.Error):
