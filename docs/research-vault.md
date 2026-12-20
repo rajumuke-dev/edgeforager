@@ -2,6 +2,14 @@
 
 Use the research vault to test a market hypothesis against past data. One OpenClaw lead chooses its methods, builds tools and checks its conclusions in a temporary sandbox. It can consult other local OpenClaw sessions when useful. The host tests proposed rules separately. Results stay local and cannot trigger alerts or change the live scanner.
 
+## Read a completed study
+
+Open [Reports](http://127.0.0.1:18895/#/reports) on the local dashboard. Filter by automatic or manual runs. The archive checks for new reports every 15 seconds while visible. Select a report to keep it open and bookmark its local link.
+
+**Replay results** count how many quotes met the rule, how many had a later quote on the same route and how many stayed positive after modeled costs. Missing follow-ups are excluded from the measured count. Discovery uses the data available to the analyst. A holdout, when present, tests the proposal on a separate period.
+
+**Analyst notes** contain model-written observations. Compare them with the recorded replay before drawing conclusions. Expand **Full report JSON** for the saved evidence. Reports can include private research questions and stay on the local dashboard.
+
 ## Start a study
 
 Run these from the EdgeForager project. The standalone backtest reads local data without loading a model. The research command needs the configured local model and a gateway that can start the OpenClaw image.

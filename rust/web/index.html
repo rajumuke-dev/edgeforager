@@ -10,6 +10,7 @@
     <link rel="apple-touch-icon" href="/favicon-180.png" />
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/mo.js"></script>
+    <script defer src="/reports.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -21,7 +22,7 @@
         /></a>
         <nav>
           <button data-view="findings" class="on">Findings <span id="count"></span></button
-          ><button data-view="collection">Collection</button
+          ><button data-view="reports">Reports</button><button data-view="collection">Collection</button
           ><button data-view="private">Private instructions</button
           ><button data-view="system">Activity</button>
         </nav>
@@ -216,8 +217,33 @@
             </fieldset>
           </form>
         </section>
+        <section id="reports" hidden>
+          <div class="line">
+            <h2>Research reports</h2>
+            <span class="tag">Local archive</span>
+          </div>
+          <p id="report-status" role="status">Loading completed studies…</p>
+          <div class="report-layout">
+            <aside>
+              <div class="line">
+                <label for="report-type">Studies <span id="report-count"></span></label>
+                <select id="report-type">
+                  <option value="all">All</option>
+                  <option value="automatic">Automatic</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </div>
+              <select id="report-picker" aria-label="Select a study"></select>
+              <div id="report-list" aria-label="Completed studies"></div>
+            </aside>
+            <article id="report-detail" aria-live="polite"></article>
+          </div>
+        </section>
         <section id="system" hidden>
-          <h2>Activity</h2>
+          <div class="line">
+            <h2>Activity</h2>
+            <a class="report-link" href="#/reports">Research reports →</a>
+          </div>
           <div class="grid" id="metrics"></div>
           <h2>Model catalog</h2>
           <div id="models"></div>

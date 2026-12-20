@@ -1,3 +1,4 @@
+mod reports;
 use crate::{read_json, state};
 use anyhow::{Result, ensure};
 use serde_json::Value as V;
@@ -276,6 +277,10 @@ fn handler(
         ),
         "/style.css" => ("text/css", include_bytes!("web/style.css").to_vec()),
         "/app.js" => ("text/javascript", include_bytes!("web/app.js").to_vec()),
+        "/reports.js" => ("text/javascript", include_bytes!("web/reports.js").to_vec()),
+        p if p == "/api/reports" || p.starts_with("/api/reports/") => {
+            (json_type, reports::response(p)?)
+        }
         "/logo.svg" => (
             "image/svg+xml",
             include_bytes!("../src/assets/logo-dark.svg").to_vec(),

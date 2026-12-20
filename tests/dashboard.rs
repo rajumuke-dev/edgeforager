@@ -91,6 +91,7 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         "Source.woff2",
         "style.css",
         "app.js",
+        "reports.js",
     ] {
         assert!(
             !client
@@ -101,6 +102,37 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
                 .is_empty()
         );
     }
+    let base = format!("{url}/api/reports");
+    assert_eq!(client.get(&base).send()?.json::<Value>()?, json!([]));
+    let study = home.join("state/research/study-demo");
+    fs::create_dir_all(&study)?;
+    fs::write(
+        study.join("study.json"),
+        r#"{"question":"private question"}"#,
+    )?;
+    fs::write(
+        study.join("report.json"),
+        r#"{"automated":true,"discovery":{"scheduled_quotes":25},"contributions":[{"text":"<script>test</script>"}]}"#,
+    )?;
+    let index = client.get(&base).send()?.json::<Value>()?;
+    assert_eq!(index[0]["id"], "study-demo");
+    assert!(!index.to_string().contains("private question"));
+    let detail = client
+        .get(format!("{base}/study-demo"))
+        .send()?
+        .json::<Value>()?;
+    assert_eq!(detail["question"], "private question");
+    assert_eq!(
+        detail["report"]["contributions"][0]["text"],
+        "<script>test</script>"
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}/study-demo/study.json"))
+            .send()?
+            .status(),
+        400
+    );
     let post = |action: &str, origin: &str, secret: &str| {
         client
             .post(format!("{url}/api/{action}"))

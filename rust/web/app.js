@@ -34,9 +34,12 @@ function message(text, error = false) {
   if (text) el.scrollIntoView({ block: "nearest" });
 }
 function showTab(name) {
+  const [page, reportId] = name.split("/");
+  name = page;
   const sections = [...document.querySelectorAll("main section")];
   if (!sections.some((s) => s.id === name)) name = "findings";
   document.body.dataset.page = name;
+  reports.show(name === "reports", reportId);
   window.scrollTo(0, 0);
   for (const s of sections) s.hidden = s.id !== name;
   for (const b of document.querySelectorAll("nav button")) {
