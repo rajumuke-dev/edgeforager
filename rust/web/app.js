@@ -223,7 +223,18 @@ async function update() {
     .map((m) => (m === "prediction-markets" ? "prediction markets" : m))
     .join(" · ");
   // Only the Rust renderer supplies HTML. It escapes every variable.
-  $("cards").innerHTML = data.html;
+  const cards = $("cards");
+  const expanded = new Map();
+  for (const card of cards.querySelectorAll(".finding")) {
+    if (card.querySelector(".evidence").open)
+      expanded.set(card.dataset.key, card.querySelector(".raw").open);
+  }
+  cards.innerHTML = data.html;
+  for (const card of cards.querySelectorAll(".finding")) {
+    if (!expanded.has(card.dataset.key)) continue;
+    card.querySelector(".evidence").open = true;
+    card.querySelector(".raw").open = expanded.get(card.dataset.key);
+  }
   const copy = $("copy");
   if (copy)
     copy.onclick = async () => {

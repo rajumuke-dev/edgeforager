@@ -102,6 +102,51 @@ const reports = (() => {
     }
     if (entry.proposal_error) add(parent, "small", entry.proposal_error);
   }
+  function quoteHistory(total, news, overview) {
+    const range = [overview?.earliest, overview?.latest].map(
+      (t) => new Date(Number.isFinite(t) ? t * 1000 : NaN),
+    );
+    const period = range.every((d) => Number.isFinite(d.getTime()))
+      ? " · " +
+        range.map((d) => d.toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" })).join(" – ")
+      : "";
+    add(detail, "small", "Base · Uniswap and PancakeSwap · Saved WETH/USDC quotes" + period);
+    const counts = [overview?.positive_counts?.small_bps, overview?.positive_counts?.large_bps];
+    const source = number(total) + " scheduled quotes · " + number(news) + " news versions";
+    if (
+      !Number.isInteger(total) ||
+      total <= 0 ||
+      !counts.every((n) => Number.isInteger(n) && n >= 0 && n <= total)
+    ) {
+      add(detail, "p", source);
+      return;
+    }
+    const figure = add(detail, "figure", null, "quote-history");
+    add(figure, "figcaption", "How often did the price gap cover gas?");
+    add(figure, "small", source);
+    const peak = Math.max(1, ...counts);
+    const step = Math.max(1, 10 ** (Math.floor(Math.log10(peak)) - 1));
+    const limit = Math.ceil(peak / (2 * step)) * 2 * step;
+    const axis = add(figure, "div", null, "frequency-axis");
+    add(axis, "span", "0");
+    add(axis, "span", number(limit / 2));
+    add(axis, "span", number(limit) + " quotes");
+    counts.forEach((count, i) => {
+      const row = add(figure, "div", null, "frequency");
+      add(row, "span", i === 0 ? "0.07 WETH" : "0.70 WETH");
+      const track = add(row, "span");
+      track.setAttribute("aria-hidden", "true");
+      add(track, "i").style.width = (100 * count) / limit + "%";
+      const rate = (100 * count) / total;
+      const percent = rate > 0 && rate < 0.01 ? "<0.01%" : rate.toFixed(2) + "%";
+      add(row, "strong", number(count) + " (" + percent + ")");
+    });
+    add(
+      figure,
+      "small",
+      "Each bar counts quotes with a positive gap after gas. A later quote can show whether the gap lasted.",
+    );
+  }
   function render(data) {
     const { report: r, overview: o } = data;
     detail.replaceChildren();
@@ -111,13 +156,7 @@ const reports = (() => {
     add(meta, "span", "Exploratory", "tag");
     add(detail, "h3", data.automatic ? "WETH/USDC price gaps" : data.question || title(data));
     if (data.automatic && data.question) add(detail, "p", data.question);
-    const stats = add(detail, "div", null, "report-metrics overview");
-    metric(stats, number(data.quotes), "Scheduled quotes");
-    if (o?.positive_counts) {
-      metric(stats, number(o.positive_counts.small_bps), "Positive · 0.07 WETH");
-      metric(stats, number(o.positive_counts.large_bps), "Positive · 0.70 WETH");
-    }
-    metric(stats, number(r.discovery.news_versions), "News versions");
+    quoteHistory(data.quotes, r.discovery.news_versions, o);
     const tests = r.contributions.filter((n) => n.discovery);
     if (tests.length) {
       add(detail, "h4", "Replay results", "report-heading");

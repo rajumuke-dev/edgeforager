@@ -1,0 +1,233 @@
+.finding {
+  --loss: #ffb998;
+}
+.finding .origin {
+  margin-top: 4px;
+}
+.finding-body {
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  align-items: center;
+  gap: 28px;
+  margin: 18px 0;
+}
+.finding-body h3,
+.edge-chart figcaption {
+  font-size: 15px;
+  font-weight: 620;
+  margin: 0;
+}
+.finding-body p {
+  margin: 5px 0 0;
+  max-width: 52ch;
+}
+.edge-chart {
+  margin: 0;
+  border-radius: 10px;
+  padding: 13px 16px;
+  background: #0c0e23;
+}
+.edge-chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+.edge-chart figcaption span {
+  color: var(--muted);
+  font-weight: 450;
+  font-size: 12px;
+}
+.edge-bar {
+  display: grid;
+  grid-template-columns: 82px 1fr 84px;
+  align-items: center;
+  gap: 10px;
+  color: #dcdded;
+  font-size: 13px;
+  line-height: 26px;
+}
+.edge-bar > :last-child {
+  text-align: right;
+  font:
+    13px Mono,
+    monospace;
+}
+.edge-bar:last-child {
+  font-weight: 650;
+  color: var(--text);
+}
+.edge-bar:last-child > :last-child,
+.edge-bar:last-child i {
+  color: var(--accent);
+}
+.edge-bar.loss:last-child > :last-child,
+.edge-bar.loss:last-child i {
+  color: var(--loss);
+}
+.edge-bar .track {
+  position: relative;
+  background: #252742;
+  height: 8px;
+  border-radius: 3px;
+}
+.edge-bar .track::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  height: 26px;
+  width: 1px;
+  background: #c3c5de88;
+}
+.edge-bar i {
+  position: absolute;
+  height: 100%;
+  left: 50%;
+  background: currentColor;
+  color: var(--lilac);
+  border-radius: 0 3px 3px 0;
+}
+.edge-bar.loss i {
+  right: 50%;
+  left: auto;
+  border-radius: 3px 0 0 3px;
+}
+.edge-bar:nth-of-type(2) i {
+  color: #a2a6c4;
+}
+.evidence {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.evidence summary {
+  width: fit-content;
+  font-weight: 550;
+}
+.evidence dl {
+  display: grid;
+  grid-template-columns: 155px 1fr;
+  gap: 10px 16px;
+  font-size: 14px;
+  margin: 20px 0;
+}
+.evidence dt {
+  font-weight: 600;
+}
+.evidence dd {
+  color: #cdcde1;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.raw summary {
+  color: var(--muted);
+}
+.raw pre {
+  max-height: 22rem;
+  overflow: auto;
+  background: var(--bg);
+  padding: 14px;
+  border-radius: 8px;
+}
+@media (max-width: 880px) {
+  .finding-body {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin: 14px 0;
+  }
+  .finding-body p {
+    max-width: none;
+  }
+}
+@media (max-width: 660px) {
+  .finding .line {
+    gap: 6px;
+  }
+  .finding .line > b {
+    width: 100%;
+    font-size: 18px;
+  }
+  .finding .origin {
+    margin-top: 10px;
+  }
+  .edge-chart {
+    padding: 12px;
+  }
+  .edge-bar {
+    grid-template-columns: 76px 1fr 75px;
+    gap: 5px;
+  }
+  .edge-bar,
+  .edge-bar > :last-child {
+    font-size: 12px;
+  }
+  .evidence dl {
+    display: block;
+  }
+  .evidence dd {
+    margin: 3px 0 12px;
+  }
+}
+
+.quote-history {
+  margin: 20px 0;
+  padding: 17px 0;
+  border-block: 1px solid var(--line);
+}
+.quote-history figcaption {
+  font-weight: 620;
+  font-size: 17px;
+}
+.frequency-axis {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin: 15px calc(9em + 12px) 0 calc(6em + 12px);
+  font-size: 14px;
+  color: var(--muted);
+}
+.frequency-axis span {
+  font-size: 12px;
+}
+.frequency-axis span:nth-child(2) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.frequency {
+  display: grid;
+  grid-template-columns: 6em 1fr 9em;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.frequency strong {
+  text-align: right;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.frequency span:nth-child(2),
+.frequency i {
+  height: 10px;
+  border-radius: 3px;
+  background: #2a2c4a;
+}
+.frequency i {
+  display: block;
+  background: var(--lilac);
+}
+@media (max-width: 660px) {
+  .frequency-axis {
+    margin-inline: 0;
+  }
+  .frequency {
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+  }
+  .frequency span:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

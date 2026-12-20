@@ -1,3 +1,4 @@
+mod findings;
 mod reports;
 use crate::{read_json, state};
 use anyhow::{Result, ensure};
@@ -100,42 +101,11 @@ fn activity() -> V {
 }
 fn summary(limit: usize) -> Result<V> {
     let cards = cards(limit)?;
-    let esc = |v: &V| html_escape::encode_text(txt(v)).to_string();
-    let mut html = String::new();
-    for c in &cards {
-        let a = &c["alpha_metrics"];
-        let valid = c["verdict"] == "REVIEW" && c["rejected_by_validator"] == false;
-        let cls = if valid { "good" } else { "neutral" };
-        let details = json!({
-            "snapshot_id": c["snapshot_id"], "alpha_metrics": a,
-            "numbers": c["authoritative_numbers"], "validator_flags": c["validator_flags"],
-            "runtime": c["runtime"]
-        });
-        let details = html_escape::encode_text(&format!("{details:#}")).to_string();
-        let top = &a["ranked_universe"][0];
-        let instrument = if top["symbol"].is_string() && top["name"] == top["symbol"] {
-            &top["symbol"]
-        } else {
-            &a["instrument"]
-        };
-        let quote = top["observed_ts"]
-            .as_i64()
-            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
-            .map(|d| format!("Quote from {}", d.format("%e %b %Y, %H:%M UTC")))
-            .unwrap_or_else(|| esc(&c["observed_utc"]));
-        let asset = if a["asset_class"].is_string() {
-            &a["asset_class"]
-        } else {
-            &c["asset_class"]
-        };
-        html.push_str(&format!(r#"<article>
-            <div class="line"><b>{}</b><span class="tag {cls}">{}</span><span class="score">{:.1} / 100</span></div>
-            <small>{} · {} · {quote}</small>
-            <p>{}</p><p><b>Objection</b> {}</p><p><b>Next check</b> {}</p>
-            <details><summary>Evidence and checks</summary><pre>{details}</pre></details>
-        </article>"#,esc(instrument),esc(&c["verdict"]),score(c),esc(asset),esc(&c["source_mode"]),
-            esc(&c["analyst_summary"]),esc(&c["strongest_objection"]),esc(&c["next_check"])));
-    }
+    let staged = state().join("staged");
+    let mut html = cards
+        .iter()
+        .map(|card| findings::render(card, &staged))
+        .collect::<String>();
     let p = if home().join("profile.json").exists() {
         profile()?
     } else {
@@ -275,7 +245,16 @@ fn handler(
             "image/png",
             include_bytes!("../src/assets/mo-solo.png").to_vec(),
         ),
-        "/style.css" => ("text/css", include_bytes!("web/style.css").to_vec()),
+        "/style.css" => (
+            "text/css",
+            concat!(
+                include_str!("web/style.css"),
+                "\n",
+                include_str!("web/findings.css")
+            )
+            .as_bytes()
+            .to_vec(),
+        ),
         "/app.js" => ("text/javascript", include_bytes!("web/app.js").to_vec()),
         "/reports.js" => ("text/javascript", include_bytes!("web/reports.js").to_vec()),
         p if p == "/api/reports" || p.starts_with("/api/reports/") => {
