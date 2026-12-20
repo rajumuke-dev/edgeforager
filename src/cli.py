@@ -8,7 +8,6 @@ import subprocess
 import sys
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -23,7 +22,7 @@ from .calculator import (
     evaluate_portfolio_fit, validate_order_size_weth,
 )
 from .collector import collect_live_in_openshell_a, collect_public_bundle
-from .dex_alerts import DEX_RECHECK_SECONDS, record_screen, score_recheck
+from .dex_alerts import MAX_DEX_AGE_SECONDS, recheck_delay, record_screen, score_recheck
 from .edge_rules import EdgeRules, load_edge_rules, save_edge_rules
 from .memory_engine import (
     is_production_strategy,
@@ -308,35 +307,32 @@ def run_single_cycle(
         settlements = []
         check = None
         collection_error = None
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            if live_dex:
-                from .watch import auto_settle_live_dex
+        if live_dex:
+            from .watch import auto_settle_live_dex
 
-                # Schedule before private analysis. Same public request for every result,
-                # including a rejection, an abstention or a slow model.
-                future = pool.submit(_collect_recheck, bundle["raw_quotes"]["t"])
-                settlements.extend(auto_settle_live_dex(bundle, strategy_id))
-                calc = evaluate_live_snapshot(bundle["raw_quotes"], profile.portfolio.order_size_weth)
-                # The staged public snapshot and its hash stay identical across portfolios.
-                bundle = dict(bundle, deterministic_calc=calc)
-                if "content_sha256" in bundle:
-                    bundle["public_content_sha256"] = bundle.pop("content_sha256")
+            settlements.extend(auto_settle_live_dex(bundle, strategy_id))
+            calc = evaluate_live_snapshot(bundle["raw_quotes"], profile.portfolio.order_size_weth)
+            # The staged public snapshot and its hash stay identical across portfolios.
+            bundle = dict(bundle, deterministic_calc=calc)
+            if "content_sha256" in bundle:
+                bundle["public_content_sha256"] = bundle.pop("content_sha256")
 
-            probes = {} if probe_agent else None
-            card, sb = _analyze_bundle(
-                bundle, profile, strategy_id, asset_class, live_decision, broker_port,
-                manager, broker, rules, verification, probes,
-            )
-            if live_dex:
-                try:
-                    later = future.result()
-                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, IndexError) as exc:
-                    # Fail closed without dropping the first card or inventing an outcome.
-                    collection_error = type(exc).__name__
-                else:
-                    settled = auto_settle_live_dex(later, strategy_id)
-                    settlements.extend(settled)
-                    check = score_recheck(card, later, settled, profile.to_dict()["portfolio"], rules)
+        probes = {} if probe_agent else None
+        card, sb = _analyze_bundle(
+            bundle, profile, strategy_id, asset_class, live_decision, broker_port,
+            manager, broker, rules, verification, probes,
+        )
+        if live_dex:
+            try:
+                # Every verdict gets the same public grid, including a rejection.
+                later = _collect_recheck(bundle["raw_quotes"]["t"])
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, IndexError) as exc:
+                # Fail closed without dropping the first card or inventing an outcome.
+                collection_error = type(exc).__name__
+            else:
+                settled = auto_settle_live_dex(later, strategy_id)
+                settlements.extend(settled)
+                check = score_recheck(card, later, settled, profile.to_dict()["portfolio"], rules)
 
         delivery = deliver_card(card, profile.notifications, dex_check=check)
         screen = (record_screen(card, check, profile.notifications.min_score, delivery, collection_error)
@@ -346,15 +342,20 @@ def run_single_cycle(
 
 
 def _collect_recheck(observed_ts: int) -> dict[str, Any]:
-    """One fixed whole-grid request per primary live scan, independent of the verdict."""
-    # Allow one second for the RPC head to advance past the full horizon.
-    delay = DEX_RECHECK_SECONDS + 1
-    time.sleep(max(0.0, min(delay, observed_ts + delay - time.time())))
+    """Request both sizes after the decision, before the original alert expires."""
+    now = time.time()
+    delay = recheck_delay(observed_ts, now)
+    deadline = observed_ts + MAX_DEX_AGE_SECONDS
+    if now + delay >= deadline:
+        raise TimeoutError("The Base alert window has elapsed")
+    time.sleep(delay)
+    if time.time() >= deadline:
+        raise TimeoutError("The Base alert window has elapsed")
     return collect_live_in_openshell_a(asset_class="crypto", quotes_only=True)
 
 
 def _scan_turn(sb: str, broker: LocalModelBroker, spec: dict, prompt: str,
-               probes: dict | None) -> dict:
+               probes: dict | None, *, timeout: int = 180) -> dict:
     session = str(uuid.uuid4())
 
     def observe():
@@ -364,7 +365,7 @@ def _scan_turn(sb: str, broker: LocalModelBroker, spec: dict, prompt: str,
     started = time.monotonic()
     broker.manager.check_resources()
     try:
-        turn = agent.run_turn(sb, broker, prompt, session, role="analyst",
+        turn = agent.run_turn(sb, broker, prompt, session, timeout=timeout, role="analyst",
                               observe=observe if probes is not None else None)
     finally:
         # A resource stop unloads the model and can surface as a secondary HTTP 503.
@@ -428,7 +429,10 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
             )
 
             prompt = build_analyst_prompt(bundle.get("asset_class", asset_class), paper=verification, local=not cloud)
-            turn = _scan_turn(sb, broker, spec, prompt, probes)
+            live_base = (not cloud and not verification and asset_class == "crypto"
+                         and bundle["source_mode"] == "live-openshell-a")
+            turn = _scan_turn(sb, broker, spec, prompt, probes,
+                              timeout=MAX_DEX_AGE_SECONDS if live_base else 180)
             if probes is not None:
                 from .verify_m2 import probe_readonly_inputs
                 probes["network"] = probe_sandbox_egress_denial(sb)

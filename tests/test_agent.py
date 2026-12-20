@@ -162,11 +162,17 @@ class AgentTests(unittest.TestCase):
                 patch.object(agent, "triage_snapshot"), patch.object(cli, "stage_inputs_into_sandbox"), \
                 patch.object(cli, "build_recall_bundle", return_value={"settled_records": []}), \
                 patch.object(cli, "sync_openclaw_memory_md"), patch.object(cli, "quantify_bundle_alpha"), \
-                patch.object(cli, "evaluate_general_portfolio_fit"), \
+                patch.object(cli, "evaluate_general_portfolio_fit"), patch.object(cli, "load_oms_context"), \
                 patch.object(cli, "validate_and_build_card") as save:
-            cli._analyze_bundle(bundle, profile, "test", "stocks", False, 0, manager, gateway, cli.EdgeRules(), True)
-        run.assert_called_once()
-        self.assertEqual(save.call_args.kwargs["sandbox_checks"], {"flags": ["Invalid verdict"]})
+            for market, source, paper, timeout in (("stocks", "archive", True, 180),
+                                                   ("crypto", "live-openshell-a", False, 300),
+                                                   ("crypto", "pinned-openshell-a", True, 180)):
+                run.reset_mock()
+                bundle["source_mode"] = source
+                cli._analyze_bundle(bundle, profile, "watch", market, False, 0, manager, gateway, cli.EdgeRules(), paper)
+                run.assert_called_once()
+                self.assertEqual(run.call_args.kwargs["timeout"], timeout)
+                self.assertEqual(save.call_args.kwargs["sandbox_checks"], {"flags": ["Invalid verdict"]})
 
     def test_research_can_use_files_or_build_tools(self):
         for tools in (["read"], ["write", "exec", "process"], ["read", "edit"]):

@@ -39,7 +39,7 @@ The first scan can pull the OpenClaw and Python images. Each scan creates one fr
 ./edgeforager memory show
 ```
 
-A live Base scan waits for a second public quote about a minute after the first. Read the verdict, objection and next check on the card. The [local dashboard](http://127.0.0.1:18895/) is available while `./edgeforager dashboard` is running. Keep it private.
+A live Base scan allows a five-minute alert window starting at the first quote. For example, a decision after 103 seconds gets a fresh quote just after the two-minute mark. Read the verdict, objection and next check on the card. The [local dashboard](http://127.0.0.1:18895/) is available while `./edgeforager dashboard` is running. Keep it private.
 
 | Verdict | Meaning |
 |---|---|
@@ -100,7 +100,7 @@ Check the dashboard for the last 24 hours of scan and delivery decisions. The [s
 |---|---|
 | Review | Validated `REVIEW`, portfolio fit, positive modeled edge, medium or high conviction and a score of at least 70/100 |
 | Freshness | Stocks and commodities expire after 20 minutes. Prediction events are watch-only. |
-| Base confirmation | Sufficient paper USDC and a second qualifying price on the same route and size, after the decision and 60–120 seconds from the first quote. The second quote must be at most 15 seconds old at dispatch. |
+| Base confirmation | Sufficient paper USDC and a second qualifying price on the same route and size, after the decision and at least 60 seconds from the first quote. Dispatch must start within five minutes of the first quote and within 15 seconds of the second. |
 | Repeat messages | No duplicate quote and a one-hour cooldown per topic and destination |
 
 ## Linux timers
@@ -109,7 +109,7 @@ The example user services expect a default profile, the local model configuratio
 
 ### Scan Base every five minutes
 
-Stop any foreground watcher first. The timer runs one cycle at a time and releases the managed model between scans.
+Stop any foreground watcher first. The timer runs one cycle at a time and releases the managed model between scans. The five-minute alert deadline includes data collection, model startup after the first quote, research and confirmation. The lead may finish early. Longer runs can leave too little idle time for an automatic study.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -153,7 +153,7 @@ python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.jso
 
 Pause other scans and studies and wait for active jobs to finish. Run `python3 -B scripts/verify_agent.py` to check the [full agent](../src/agent.py) using local Inkling 2 Mini, an available port 18971 and a running OpenShell gateway. It uses archived quotes, a temporary data directory and synthetic portfolios. It sends no alerts. During the first model request it samples the OpenClaw process and session database inside B. It records whether the agent previewed the limits and checks that sandbox and host rules agree, the verdict is correct, the supervisor denied a public request, a snapshot write failed and the sandbox was removed. These checks sample the running guest and test specific operations. They cannot establish the absence of other channels.
 
-The [recorded replay with one lead per scan](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. The two scans took 60.91 and 53.60 seconds including probes. These times leave little margin for a one-minute live recheck. The analyst time includes the process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. If the scheduled second quote arrives before the session finishes, it cannot authorize delivery.
+The [recorded replay with one lead per scan](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. The two scans took 60.91 and 53.60 seconds including probes. This archived test measures processing time without waiting for a live confirmation. The analyst time includes the process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. A quote observed before the decision cannot authorize delivery. A new quote cannot extend the five-minute deadline.
 
 A separate delegation check on the Spark used an empty workspace with a random value in `sample.txt`. The lead called `python3 -I /sandbox/worker.py ask 'Read /sandbox/workspace/sample.txt and return the exact string in that file.'` The helper read the file, and the lead returned the matching value. Both used the same local model inside B. This exercise explicitly requested help. Ordinary scans decide whether to delegate.
 

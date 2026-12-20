@@ -65,7 +65,7 @@ The scan installer links the checkout under `~/.local/bin` and preserves an exis
 
 1. Run `./edgeforager models list`. For managed models, compare the GGUF locations in [models.json](../config/models.json) with your library. For split models, put every numbered shard in the same directory. A **READY** label checks that the files exist and are nonempty. Install a compatible [llama.cpp server](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) on your path, or set `export EDGEFORAGER_LLAMA_SERVER=/absolute/path/to/llama-server`. For an existing local service, follow [operator endpoint setup](private-model.md) instead.
 2. Run the commands below. In the setup wizard choose **Local only** for alerts and a **READY** chat model or configured **ENDPOINT**. Leave the USDC paper balance blank for the first test. An optional decision specialist is unnecessary for this example.
-3. Look for the selected model, `provider=edgeforager-local`, a saved card and disabled alerts. The first scan uses a historical quote. The second contacts live feeds and waits about a minute for another quote.
+3. Look for the selected model, `provider=edgeforager-local`, a saved card and disabled alerts. The first scan uses a historical quote. The second contacts live feeds and requests another quote after analysis, within the five-minute alert window.
 
 ```bash
 ./install.sh --check

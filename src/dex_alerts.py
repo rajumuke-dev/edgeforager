@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,8 +13,17 @@ from .edge_rules import EdgeRules
 from .memory_engine import LIVE_SOURCE, utc_seconds
 
 DEX_RECHECK_SECONDS = 60
-MAX_DEX_AGE_SECONDS = 120
+MAX_DEX_AGE_SECONDS = 5 * 60
 MAX_DEX_CAPTURE_AGE_SECONDS = 15
+
+
+def recheck_delay(observed: int, now: float) -> float:
+    """Use the next minute checkpoint and reserve time for the final collection."""
+    elapsed = max(0.0, now - observed)
+    checkpoint = max(1, math.ceil(elapsed / DEX_RECHECK_SECONDS)) * DEX_RECHECK_SECONDS
+    target = min(checkpoint, MAX_DEX_AGE_SECONDS - MAX_DEX_CAPTURE_AGE_SECONDS)
+    # Give the RPC head a second to advance. Late decisions get one immediate refresh.
+    return max(1.0, target + 1 - elapsed)
 
 
 @dataclass(frozen=True)
