@@ -1,6 +1,6 @@
 """Fail-closed local model broker with atomic model switching and decision-model hook.
 
-- Runs ONLY on 127.0.0.1 (no external network, no cloud fallback, no prompt logging).
+- Runs ONLY on 127.0.0.1 (local by default, explicit Bedrock only, no fallback or prompt logging).
 - Supports swapping local GGUF chat/reasoning models via config/models.json.
 - Exposes /v1/decision/triage for NVIDIA Nemotron 3.5 Decision 8B (or compatible specialist).
 """
@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -20,10 +21,41 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .config import get_model_spec, AUDIT_DIR, USER_HOME, ensure_dirs
+from .bedrock import BedrockError, BedrockManager
+from .model_http import open_direct
+from .config import AUDIT_DIR, USER_HOME, child_env, ensure_dirs, get_model_spec, llama_server_path
 
 DEFAULT_BROKER_PORT = 18890
 DEFAULT_UPSTREAM_PORT = 18891
+
+
+def local_origin(url: str) -> str:
+    """Only accept a bare HTTP origin. Pin localhost to numeric IPv4 loopback."""
+    match = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})/?", url)
+    if not match or not 1 <= int(match[1]) <= 65535:
+        raise ValueError("Expected a loopback model endpoint http://127.0.0.1:PORT")
+    return f"http://127.0.0.1:{int(match[1])}"
+
+
+def local_open(req: urllib.request.Request, timeout: float):
+    """Keep prompts and bearer tokens on a single local origin, independent of env."""
+    if req.type != "http" or not req.host or local_origin("http://" + req.host) != "http://" + req.host:
+        raise ValueError("Expected numeric loopback URL")
+    return open_direct(req, timeout)
+
+
+def _endpoint_key(spec: dict) -> str:
+    if "api_key_file" not in spec:
+        return str(spec.get("api_key", "local"))
+    path = Path(spec["api_key_file"]).expanduser()
+    with path.open() as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError("Model key must be an owner-only file owned by this user")
+        key = stream.read(4097).strip()
+    if not key or len(key) > 4096 or not key.isprintable():
+        raise ValueError("Invalid model key file")
+    return key
 
 
 def _load_or_create_broker_token() -> str:
@@ -44,7 +76,7 @@ def _load_or_create_broker_token() -> str:
 
 def model_reserve_bytes(spec: dict[str, Any]) -> int:
     """Estimate new weight allocation including GGUF splits, plus runtime headroom."""
-    if spec.get("backend") == "external-openai":
+    if spec.get("backend") in ("external-openai", "bedrock"):
         return 0
     model = Path(spec["resolved_path"])
     parts = [model]
@@ -88,15 +120,22 @@ class LocalLlamaManager:
             headers={"Authorization": f"Bearer {self.api_key}"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with local_open(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 ids = [m.get("id") for m in data.get("data", [])]
                 expected = self.active_spec["alias"] if self.active_spec else ""
                 if expected and expected in ids:
                     return True, expected
-                return False, f"unexpected model list: {ids}"
+                return False, "unexpected model list"
         except Exception as exc:
-            return False, str(exc)
+            return False, type(exc).__name__
+
+    def open_chat(self, body: bytes):
+        request = urllib.request.Request(
+            f"{self.upstream_url}/v1/chat/completions", data=body,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"},
+        )
+        return local_open(request, timeout=240)
 
     def resource_report(self) -> dict:
         return self._guard.report() if self._guard else {"status": "idle"}
@@ -119,6 +158,7 @@ class LocalLlamaManager:
         with self._lock:
             # Disconnect from independent servers without stopping their processes.
             self._external_url = None
+            self.active_model_id = self.active_spec = None
             if self.proc is None:
                 return
             proc = self.proc
@@ -137,6 +177,8 @@ class LocalLlamaManager:
         spec = get_model_spec(model_id)
         if spec["role"] != "chat":
             raise ValueError("Expected a local chat model")
+        if spec["backend"] == "bedrock":
+            raise BedrockError("This operation requires a local model. Bedrock is available for run and watch.")
         reserve = model_reserve_bytes(spec)
         self.stop()
         self._guard = ResourceGuard(on_trip=self._tripped)
@@ -160,22 +202,20 @@ class LocalLlamaManager:
             raise ValueError(f"Model '{model_id}' has role '{spec['role']}', expected 'chat'.")
 
         if spec.get("backend") == "external-openai":
-            base = str(spec.get("base_url", "http://127.0.0.1:11434")).rstrip("/")
-            if not (base.startswith("http://127.0.0.1:") or base.startswith("http://localhost:")):
-                raise ValueError(f"Refusing non-loopback external-openai base_url (local-only invariant): {base}")
+            base = local_origin(str(spec["base_url"]))
+            key = _endpoint_key(spec)
             with self._lock:
                 self.check_resources()
                 self.active_model_id = model_id
                 self.active_spec = spec
-                self.api_key = str(spec.get("api_key", "local"))
+                self.api_key = key
                 self._external_url = base
             return {"model_id": model_id, "alias": spec["alias"], "status": "ready", "backend": "external-openai"}
 
         self._external_url = None
         if not spec["installed"]:
             raise FileNotFoundError(f"Local model weights not found: {spec['resolved_path']}")
-        override = os.environ.get("EDGEFORAGER_LLAMA_SERVER") or os.environ.get("ALPHALOCK_LLAMA_SERVER")
-        llama_bin = Path(override or spec["llama_server_bin"]).expanduser()
+        llama_bin = llama_server_path()
         if not llama_bin.exists():
             raise FileNotFoundError(f"llama-server binary not found: {llama_bin}")
 
@@ -201,7 +241,7 @@ class LocalLlamaManager:
                 "--log-disable",
                 *args,
             ]
-            env = {k: v for k, v in os.environ.items() if k not in {"OPENAI_API_KEY", "CODEX_API_KEY"}}
+            env = {k: v for k, v in child_env().items() if k not in {"OPENAI_API_KEY", "CODEX_API_KEY"}}
             env["OPENBLAS_NUM_THREADS"] = "1"
             self.active_model_id = model_id
             self.active_spec = spec
@@ -287,7 +327,7 @@ def triage_candidate_nemotron_decision(payload: dict[str, Any], timeout: float =
             "Authorization": f"Bearer {api_key}",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with local_open(req, timeout=timeout) as resp:
         res = json.loads(resp.read().decode("utf-8"))
 
     # Parse structured outputs from Nemotron Decision 8B
@@ -366,7 +406,7 @@ def triage_social_post_nemotron(post: dict[str, Any], timeout: float = 45.0) -> 
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("Triage deadline exceeded")
-    with urllib.request.urlopen(req, timeout=remaining) as resp:
+    with local_open(req, timeout=remaining) as resp:
         res = json.loads(resp.read().decode("utf-8"))
     answers = res.get("answers", res.get("results", res))
 
@@ -417,19 +457,30 @@ def triage_candidate_deterministic(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def scan_manager(model_id: str, region: str | None) -> LocalLlamaManager | BedrockManager:
+    spec = get_model_spec(model_id)
+    if spec["role"] != "chat":
+        raise ValueError("Choose a chat model from 'models list'.")
+    if spec["backend"] == "bedrock":
+        return BedrockManager(region)
+    if region is not None:
+        raise BedrockError("--bedrock-region requires a Bedrock model. See 'edgeforager models list'.")
+    return LocalLlamaManager()
+
+
 class LocalModelBroker:
-    """Loopback HTTP broker bridging OpenClaw -> active local model with zero cloud fallback."""
+    """Loopback HTTP broker bridging OpenClaw -> one selected chat backend without fallback."""
 
     def __init__(
         self,
-        manager: LocalLlamaManager,
+        manager: LocalLlamaManager | BedrockManager,
         port: int = DEFAULT_BROKER_PORT,
         decision_model_id: str = "nemotron-3.5-decision-8b",
         use_live_decision: bool = False,
     ):
         self.manager = manager
         self.port = port
-        self.token = _load_or_create_broker_token()
+        self.token = secrets.token_hex(32) if isinstance(manager, BedrockManager) else _load_or_create_broker_token()
         self.decision_model_id = decision_model_id
         self.decision_spec = get_model_spec(decision_model_id)
         self.use_live_decision = use_live_decision
@@ -478,7 +529,7 @@ class LocalModelBroker:
                 if self.path == "/health":
                     ok, detail = broker.manager.health_check(timeout=1.5)
                     self._send_json(200, {
-                        "status": "ready" if ok else "offline",
+                        "status": ("configured" if isinstance(broker.manager, BedrockManager) else "ready") if ok else "offline",
                         "active_model_id": broker.manager.active_model_id,
                         "active_alias": broker.manager.active_spec["alias"] if broker.manager.active_spec else None,
                         "detail": detail,
@@ -488,6 +539,7 @@ class LocalModelBroker:
                             "mode": "specialist-ready" if broker.decision_spec["installed"] else "deterministic-gate",
                         },
                         "cloud_fallback": False,
+                        "backend": broker.manager.active_spec["backend"] if broker.manager.active_spec else None,
                     })
                     return
 
@@ -497,7 +549,7 @@ class LocalModelBroker:
                         return
                     ok, detail = broker.manager.health_check(timeout=1.5)
                     if not ok or not broker.manager.active_spec:
-                        self._send_json(503, {"error": f"local model offline: {detail}"})
+                        self._send_json(503, {"error": f"model offline: {detail}"})
                         return
                     self._send_json(200, {
                         "object": "list",
@@ -527,7 +579,7 @@ class LocalModelBroker:
                             result = triage_candidate_nemotron_decision(payload)
                         except Exception as exc:
                             result = triage_candidate_deterministic(payload)
-                            result["specialist_error"] = str(exc)
+                            result["specialist_error"] = type(exc).__name__
                     else:
                         result = triage_candidate_deterministic(payload)
                     result["decision_model_id"] = broker.decision_model_id
@@ -549,10 +601,10 @@ class LocalModelBroker:
                     ok, detail = broker.manager.health_check(timeout=1.5)
                     if not ok or not broker.manager.active_spec:
                         broker._record_meta(self.path, 503, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
-                        self._send_json(503, {"error": f"local model unavailable (fail-closed, no cloud fallback): {detail}"})
+                        self._send_json(503, {"error": f"model unavailable (no fallback): {detail}"})
                         return
 
-                    # Pin model field to active local alias so OpenClaw cannot silently request another model
+                    # Pin model field to active alias so OpenClaw cannot silently request another model
                     try:
                         req_obj = json.loads(body.decode("utf-8"))
                         req_obj["model"] = broker.manager.active_spec["alias"]
@@ -561,17 +613,8 @@ class LocalModelBroker:
                         self._send_json(400, {"error": "invalid chat completion payload"})
                         return
 
-                    req = urllib.request.Request(
-                        f"{broker.manager.upstream_url}/v1/chat/completions",
-                        data=fwd_body,
-                        method="POST",
-                        headers={
-                            "Content-Type": "application/json",
-                            "Authorization": f"Bearer {broker.manager.api_key}",
-                        },
-                    )
                     try:
-                        with urllib.request.urlopen(req, timeout=240) as resp:
+                        with broker.manager.open_chat(fwd_body) as resp:
                             status = resp.status
                             ctype = resp.headers.get("Content-Type", "application/json")
                             self.send_response(status)
@@ -579,28 +622,25 @@ class LocalModelBroker:
                             self.send_header("Cache-Control", "no-store")
                             self.end_headers()
                             while True:
-                                chunk = resp.read(4096)
+                                chunk = resp.read1(4096)
                                 if not chunk:
                                     break
                                 self.wfile.write(chunk)
                                 self.wfile.flush()
                         broker._record_meta(self.path, status, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
                     except urllib.error.HTTPError as exc:
-                        err_body = exc.read()
-                        self.send_response(exc.code)
-                        self.send_header("Content-Type", "application/json")
-                        self.send_header("Content-Length", str(len(err_body)))
-                        self.end_headers()
-                        self.wfile.write(err_body)
+                        exc.close()
+                        self._send_json(exc.code, {"error": "Model rejected the request"})
                         broker._record_meta(self.path, exc.code, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
-                    except Exception as exc:
+                    except Exception:
                         broker._record_meta(self.path, 503, int((time.monotonic() - t0) * 1000), broker.manager.active_model_id)
-                        self._send_json(503, {"error": f"local inference failed (fail-closed): {exc}"})
+                        self._send_json(503, {"error": "Inference failed (no fallback)"})
                     return
 
                 self._send_json(404, {"error": "not found"})
 
         self._server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
+        self.port = self._server.server_port
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
         self._thread.start()
 

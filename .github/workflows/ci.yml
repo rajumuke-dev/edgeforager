@@ -18,3 +18,19 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Verify CLI entrypoint parses help
         run: python3 ./edgeforager --help
+
+  optional-backends:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install replay and AWS dependencies without a live profile
+        run: ./install.sh --replay --bedrock --pyspark
+      - name: Check local Spark parity and stubbed Bedrock requests
+        run: EDGEFORAGER_TEST_PYSPARK=1 .venv/bin/python -m unittest discover -s tests -p test_deployment.py -v

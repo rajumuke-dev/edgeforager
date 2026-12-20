@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import hashlib
-import os
 import re
 import shutil
 import subprocess
@@ -21,7 +20,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .config import EDGEFORAGER_ROOT, LOCAL_PROVIDER, POLICIES_DIR, get_model_spec, openclaw_profile
+from .config import (
+    BEDROCK_PROFILE, EDGEFORAGER_ROOT, POLICIES_DIR, chat_provider, child_env, get_model_spec, openclaw_profile,
+)
 
 ANALYST_PROFILE = openclaw_profile("analyst")
 ANALYST_HOME = Path.home() / f".openclaw-{ANALYST_PROFILE}"
@@ -31,8 +32,9 @@ TOOLS_SRC = EDGEFORAGER_ROOT / "src" / "research_tools.py"
 def _clean_env() -> dict[str, str]:
     env = {
         k: v
-        for k, v in os.environ.items()
+        for k, v in child_env().items()
         if not k.startswith("OPENCLAW_") and k not in {"OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"}
+        and k.lower() not in {"http_proxy", "https_proxy", "all_proxy", "node_use_env_proxy"}
     }
     env["PATH"] = f"{Path.home() / '.local/bin'}:{env.get('PATH', '')}"
     return env
@@ -50,6 +52,8 @@ def openshell_cmd(*args: str, timeout: int = 90) -> str:
 def _profile_home(profile: str) -> Path:
     if profile == ANALYST_PROFILE:
         return ANALYST_HOME
+    if profile == BEDROCK_PROFILE:
+        return Path.home() / (".openclaw-" + profile)
     if not re.fullmatch(r"edgeforager-research-[a-z0-9_]{8,16}", profile):
         raise ValueError("Unexpected private OpenClaw profile")
     return Path.home() / (".openclaw-" + profile)
@@ -70,8 +74,11 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
     """Create or update the isolated OpenClaw analyst profile pointing ONLY to the local broker."""
     spec = get_model_spec(model_id)
     alias = spec["alias"]
+    provider = chat_provider(spec)
+    if (spec["backend"] == "bedrock") != (profile == BEDROCK_PROFILE):
+        raise ValueError("Bedrock requires its own OpenClaw profile")
     home = _profile_home(profile)
-    research = profile != ANALYST_PROFILE
+    research = profile.startswith("edgeforager-research-")
     home.mkdir(mode=0o700, exist_ok=True)
     workspace = workspace or home / "workspace"
     workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -84,7 +91,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
         "models": {
             "mode": "replace",
             "providers": {
-                LOCAL_PROVIDER: {
+                provider: {
                     "baseUrl": f"http://127.0.0.1:{broker_port}/v1",
                     "apiKey": broker_token,
                     "api": "openai-completions",
@@ -106,7 +113,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
                 "skipBootstrap": True,
                 "workspace": str(workspace.resolve()),
                 "model": {
-                    "primary": f"{LOCAL_PROVIDER}/{alias}",
+                    "primary": f"{provider}/{alias}",
                     "fallbacks": [],
                 },
                 "utilityModel": "",
@@ -147,6 +154,9 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
         },
     }
 
+    if profile == BEDROCK_PROFILE:
+        cfg["plugins"].update(allow=["openshell"], slots={"memory": "none"})
+        cfg["skills"] = {"allowBundled": []}
     if research:
         # Reuse the already installed OpenShell plugin without importing a live
         # profile, agent history, credentials or channel configuration.
@@ -165,7 +175,7 @@ def ensure_analyst_profile(model_id: str, broker_port: int, broker_token: str,
 
     # Ensure the official OpenShell sandbox plugin is installed in this isolated profile
     if not research and not (home / "npm").exists():
-        openclaw_cmd("plugins", "install", "npm:@openclaw/openshell-sandbox", timeout=180)
+        openclaw_cmd("plugins", "install", "npm:@openclaw/openshell-sandbox", timeout=180, profile=profile)
         # Re-write our exact least-privilege config in case plugin install added defaults
         cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
         cfg_path.chmod(0o600)

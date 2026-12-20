@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from .alpha_score import quantify_bundle_alpha
-from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker
+from .bedrock import BedrockChat, BedrockError, BedrockManager
+from .broker import DEFAULT_BROKER_PORT, LocalLlamaManager, LocalModelBroker, scan_manager
 from .calculator import (
     FIXED_SIZES_WETH, evaluate_general_portfolio_fit, evaluate_live_snapshot,
     evaluate_portfolio_fit, validate_order_size_weth,
@@ -23,6 +24,7 @@ from .collector import collect_live_in_openshell_a, collect_public_bundle
 from .dex_alerts import DEX_RECHECK_SECONDS, record_screen, score_recheck
 from .edge_rules import EdgeRules, load_edge_rules, save_edge_rules
 from .memory_engine import (
+    analyst_workspace,
     is_production_strategy,
     build_recall_bundle,
     compute_track_record,
@@ -38,24 +40,28 @@ from .oms_bridge import (
     load_oms_context,
 )
 from .config import (
+    BEDROCK_PROFILE,
     CARDS_DIR,
-    LOCAL_PROVIDER,
     PROFILE_PATH,
     NotificationConfig,
     PortfolioProfile,
     UserProfile,
+    chat_provider,
     get_model_spec,
     list_models,
     load_profile,
     load_sources_catalog,
+    model_status,
     save_profile,
 )
 from .notifier import deliver_card, format_card_summary, valid_account, valid_profile, valid_target
 from .channel_setup import configure_notifications
 from .resources import scan_activity
 from .sandbox import (
+    ANALYST_PROFILE,
     ensure_analyst_profile,
     get_analyst_sandbox_name,
+    openclaw_cmd,
     run_analyst_turn,
     stage_inputs_into_sandbox,
 )
@@ -138,17 +144,22 @@ def cmd_setup(args: argparse.Namespace) -> int:
         raw_ven = input("Venues where you trade [base-dex]: ").strip() or "base-dex"
         venues = [x.strip() for x in raw_ven.split(",") if x.strip()]
 
-        print("\nInstalled local chat models:")
+        print("\nChat models (AWS requires explicit permission on each run or watch):")
         for m in chat_models:
-            status = "INSTALLED" if m["installed"] else "missing"
+            status = model_status(m)
             print(f"  - {m['id']:24s} [{status}] {m['display_name']}")
-        model_id = input("Choose local chat model [inkling-2-mini]: ").strip() or "inkling-2-mini"
+        default = next((m["id"] for m in chat_models if m["installed"] or m["backend"] == "external-openai"), "")
+        model_id = input(f"Choose chat model [{default}]: ").strip() or default
+        if not model_id:
+            raise ValueError("Choose a chat model explicitly. See docs/getting-started.md.")
 
-        print("\nInstalled specialist decision models:")
-        for m in decision_models:
-            status = "INSTALLED" if m["installed"] else "missing"
-            print(f"  - {m['id']:24s} [{status}] {m['display_name']}")
-        dec_id = input("Decision model [nemotron-3.5-decision-8b]: ").strip() or "nemotron-3.5-decision-8b"
+        dec_id = args.decision_model
+        use_specialist = any(m["installed"] for m in decision_models) and get_model_spec(model_id)["backend"] != "bedrock"
+        if use_specialist:
+            print("\nSpecialist decision models:")
+            for m in decision_models:
+                print(f"  - {m['id']:24s} [{model_status(m)}] {m['display_name']}")
+            dec_id = input(f"Decision model [{dec_id}]: ").strip() or dec_id
 
         try:
             size_weth = _parse_order_size(input("\nTarget WETH size (0.07 or 0.70) [0.07]: ").strip() or "0.07")
@@ -169,7 +180,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             research_mandate=mandate,
             active_chat_model=model_id,
             active_decision_model=dec_id,
-            use_decision_model=True,
+            use_decision_model=use_specialist,
             portfolio=PortfolioProfile(
                 order_size_weth=size_weth,
                 max_position_usd=max_pos,
@@ -179,9 +190,14 @@ def cmd_setup(args: argparse.Namespace) -> int:
         )
 
     # Validate model ID exists in catalog
-    get_model_spec(profile.active_chat_model)
+    spec = get_model_spec(profile.active_chat_model)
+    if spec["role"] != "chat" or get_model_spec(profile.active_decision_model)["role"] != "decision":
+        raise ValueError("Choose a chat model and a decision specialist from 'models list'.")
+    if spec["backend"] == "bedrock":
+        profile.use_decision_model = False
+        print("Bedrock requires --bedrock-region REGION on run or watch. Prompts and private tool results go to AWS.")
     path = save_profile(profile)
-    print(f"\nSaved private profile to {path} (permissions 0600, strictly local).")
+    print(f"\nSaved private profile to {path} (permissions 0600).")
     print("Note: Your private mandate & portfolio are NEVER sent to the public collector (OpenShell A).")
     return 0
 
@@ -191,11 +207,20 @@ def cmd_models(args: argparse.Namespace) -> int:
         active_chat = None
         if PROFILE_PATH.exists():
             active_chat = load_profile().active_chat_model
-        print("Registered local models (config/models.json):")
+        print("Models (AWS requires --bedrock-region on run or watch):")
         for m in list_models():
             mark = "*" if m["id"] == active_chat else " "
-            inst = "READY" if m["installed"] else "MISSING"
+            inst = model_status(m)
             print(f" {mark} {m['id']:26s} role={m['role']:8s} [{inst:7s}]  {m['display_name']}")
+        return 0
+
+    if args.models_cmd == "probe":
+        spec = get_model_spec(args.model_id)
+        if spec["backend"] != "bedrock":
+            raise BedrockError("Choose a Bedrock model from 'models list'.")
+        client = BedrockChat(args.bedrock_region, spec["alias"])
+        client.probe()
+        print(f"Bedrock streamed the expected tool call ({client.alias}, {client.region}).")
         return 0
 
     if args.models_cmd == "use":
@@ -203,13 +228,13 @@ def cmd_models(args: argparse.Namespace) -> int:
         if spec["role"] != "chat":
             print(f"Error: '{args.model_id}' is a '{spec['role']}' model, not a chat model.", file=sys.stderr)
             return 1
-        if not spec["installed"]:
+        if spec["backend"] == "llama-server" and not spec["installed"]:
             print(f"Error: weights not found at {spec['resolved_path']}", file=sys.stderr)
             return 1
         profile = load_profile()
         profile.active_chat_model = args.model_id
         save_profile(profile)
-        print(f"Switched active local chat model to '{args.model_id}' ({spec['display_name']}).")
+        print(f"Switched active chat model to '{args.model_id}' ({spec['display_name']}).")
         return 0
     return 1
 
@@ -221,7 +246,7 @@ def build_analyst_prompt(snapshot_id: str, block: int, asset_class: str = "crypt
         "Do not assume any historical opportunity still exists. "
     ) if paper else ""
     return (
-        f"You are EdgeForager's private local quantitative research analyst ({asset_class}) whose tool execution is isolated in OpenShell.\n"
+        f"You are EdgeForager's quantitative research analyst ({asset_class}) whose tool execution is isolated in OpenShell.\n"
         "You have ZERO internet access. Use ONLY the sandboxed exec tool to run the local read-only tools:\n"
         "  1) python3 /sandbox/workspace/tools.py edge_score\n"
         "  2) python3 /sandbox/workspace/tools.py read_edge_rules\n"
@@ -254,9 +279,10 @@ def run_single_cycle(
     live_decision: bool = False,
     asset_class: str = "crypto",
     broker_port: int = DEFAULT_BROKER_PORT,
-    manager: LocalLlamaManager | None = None,
+    manager: LocalLlamaManager | BedrockManager | None = None,
     broker: LocalModelBroker | None = None,
     edge_rules: EdgeRules | None = None,
+    bedrock_region: str | None = None,
 ) -> dict[str, Any]:
     """Execute one full end-to-end cycle: Collector -> Handoff -> OpenShell B Analyst -> Validator -> Card."""
     if status_note is not None and live and is_production_strategy(strategy_id):
@@ -265,6 +291,12 @@ def run_single_cycle(
         raise ValueError("Pinned block must match the requested live collection block")
     if asset_class == "crypto":
         validate_order_size_weth(profile.portfolio.order_size_weth)
+    if (manager is None) != (broker is None):
+        raise ValueError("Supply both a running manager and its broker, or neither.")
+    if manager is None:
+        manager = scan_manager(profile.active_chat_model, bedrock_region)
+    elif broker.manager is not manager or manager.active_model_id != profile.active_chat_model:
+        raise ValueError("The broker must be running the profile's selected model.")
     verification = not is_production_strategy(strategy_id)
     production = live and not verification and pinned_block is None
     with scan_activity() if production else nullcontext():
@@ -329,7 +361,7 @@ def _collect_recheck(observed_ts: int) -> dict[str, Any]:
 
 
 def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_class: str,
-                    live_decision: bool, broker_port: int, manager: LocalLlamaManager | None,
+                    live_decision: bool, broker_port: int, manager: LocalLlamaManager | BedrockManager,
                     broker: LocalModelBroker | None, rules: EdgeRules, verification: bool) -> tuple[dict, str]:
     block = bundle["block"]
     oms_ctx = {"connected": False} if verification else load_oms_context()
@@ -343,11 +375,13 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
         source_mode=bundle["source_mode"], strategy_id=strategy_id, cutoff_utc=bundle["first_seen_utc"],
     )
     memory = recall["settled_records"]
-    memory_path = sync_openclaw_memory_md(recall)
+    spec = get_model_spec(profile.active_chat_model)
+    cloud = isinstance(manager, BedrockManager)
+    analyst = BEDROCK_PROFILE if cloud else ANALYST_PROFILE
+    memory_path = sync_openclaw_memory_md(recall, bedrock=cloud)
 
-    owns_broker = manager is None or broker is None
+    owns_broker = broker is None
     if owns_broker:
-        manager = LocalLlamaManager()
         broker = LocalModelBroker(
             manager,
             port=broker_port,
@@ -359,17 +393,17 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
             broker.start()
             manager.start(profile.active_chat_model)
         manager.check_resources()
-        ensure_analyst_profile(profile.active_chat_model, broker.port, broker.token, memory_path.parent)
+        ensure_analyst_profile(profile.active_chat_model, broker.port, broker.token, memory_path.parent, profile=analyst)
 
         # Ensure OpenShell B sandbox exists before staging inputs
-        sb = get_analyst_sandbox_name(memory_path.parent)
+        sb = get_analyst_sandbox_name(memory_path.parent, profile=analyst)
         if not sb:
             run_analyst_turn(
                 "Use exec once to run: pwd && python3 --version",
                 session_id=f"edgeforager-init-{int(time.time())}",
-                timeout=120,
+                timeout=120, profile=analyst,
             )
-            sb = get_analyst_sandbox_name(memory_path.parent)
+            sb = get_analyst_sandbox_name(memory_path.parent, profile=analyst)
         if not sb:
             raise RuntimeError("Failed to initialize OpenShell B analyst sandbox.")
 
@@ -388,13 +422,14 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
 
         prompt = build_analyst_prompt(bundle["snapshot_id"], bundle["block"],
                                       asset_class=bundle.get("asset_class", asset_class), paper=verification)
-        turn = run_analyst_turn(prompt, session_id=f"edgeforager-{strategy_id}-{block}-{int(time.time())}", timeout=180)
+        turn = run_analyst_turn(prompt, session_id=f"edgeforager-{strategy_id}-{block}-{int(time.time())}",
+                                timeout=180, profile=analyst)
         manager.check_resources()
-        expected_alias = get_model_spec(profile.active_chat_model)["alias"]
-        if (not turn["ok"] or turn["provider"] != LOCAL_PROVIDER or turn["model"] != expected_alias
+        expected_alias = spec["alias"]
+        if (not turn["ok"] or turn["provider"] != chat_provider(spec) or turn["model"] != expected_alias
                 or turn["fallback_used"] or "exec" not in turn["tools"]):
             raise RuntimeError("Analyst runtime check failed "
-                               f"(ok={turn['ok']}, local={turn['provider'] == LOCAL_PROVIDER}, "
+                               f"(ok={turn['ok']}, expected_provider={turn['provider'] == chat_provider(spec)}, "
                                f"expected_model={turn['model'] == expected_alias}, fallback={turn['fallback_used']}, "
                                f"exec={'exec' in turn['tools']})")
 
@@ -403,6 +438,8 @@ def _analyze_bundle(bundle: dict, profile: UserProfile, strategy_id: str, asset_
             "model_id": profile.active_chat_model,
             "model_alias": turn["model"],
             "provider": turn["provider"],
+            "backend": spec["backend"],
+            **({"region": manager.region} if cloud else {}),
             "fallback_used": turn["fallback_used"],
             "tools": turn["tools"],
             "session_id": turn["session_id"],
@@ -431,6 +468,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         status_note=args.status_note,
         live=args.live or (ac != "crypto"),
         live_decision=args.live_decision,
+        bedrock_region=args.bedrock_region,
         asset_class=ac,
     )
     print(format_card_summary(res["card"]))
@@ -441,20 +479,24 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_config(args: argparse.Namespace) -> int:
     if args.config_cmd == "show":
+        cloud = False
         if PROFILE_PATH.exists():
             p = load_profile()
+            cloud = get_model_spec(p.active_chat_model)["backend"] == "bedrock"
             print(f"Profile: {PROFILE_PATH}")
             print(f"  Interests: {', '.join(p.interests)} | Venues: {', '.join(p.venues)}")
             print(f"  Active chat model:     {p.active_chat_model}")
-            print(f"  Active decision model: {p.active_decision_model} (enabled={p.use_decision_model})")
+            print(f"  Watch specialist:      {p.active_decision_model} (enabled={p.use_decision_model and not cloud})")
             print(f"  Private order size:    {p.portfolio.order_size_weth} WETH | Max pos: ${p.portfolio.max_position_usd:.0f}")
             print(f"  Notifications:         {p.notifications.mode}")
         else:
             print("Profile: not configured yet (run 'edgeforager init')")
 
-        sb = get_analyst_sandbox_name()
+        analyst = BEDROCK_PROFILE if cloud else ANALYST_PROFILE
+        workspace = analyst_workspace(production=True, bedrock=cloud)
+        sb = get_analyst_sandbox_name(workspace, profile=analyst)
         cards = sorted(CARDS_DIR.glob("*.json")) if CARDS_DIR.exists() else []
-        print(f"OpenShell B sandbox:     {sb or 'not initialized yet'} | Local findings: {len(cards)}")
+        print(f"Live OpenShell B sandbox:     {sb or 'not initialized yet'} | Local findings: {len(cards)}")
 
         rules = load_edge_rules()
         print(f"Edge rules:              style={rules.style} | min_edge={rules.min_edge_bps} bps | min_ratio={rules.min_edge_to_cost_ratio}x")
@@ -467,12 +509,11 @@ def cmd_config(args: argparse.Namespace) -> int:
         )
 
         if args.plugins:
-            import subprocess
             interesting = {"llama-cpp", "x", "web-readability", "deep-research", "telegram", "whatsapp", "openshell", "ollama", "vllm"}
-            out = subprocess.check_output(["openclaw", "plugins", "list", "--json"], text=True, timeout=30)
+            out = openclaw_cmd("plugins", "list", "--json", timeout=30, profile=analyst)
             data = json.loads(out)
             items = data if isinstance(data, list) else data.get("plugins", [])
-            print("\nOpenClaw plugins:")
+            print(f"\nOpenClaw plugins ({analyst}):")
             for plug in items:
                 pid = plug.get("id", "")
                 if pid in interesting:
@@ -574,6 +615,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
         interval_seconds=args.interval,
         max_cycles=args.cycles,
         live_decision=not args.no_live_decision,
+        bedrock_region=args.bedrock_region,
         strategy_id=args.strategy,
     )
     return 1 if result["cycles_failed"] else 0
@@ -606,7 +648,8 @@ def cmd_memory(args: argparse.Namespace) -> int:
 
     track = compute_track_record()
     lessons = load_lessons()
-    mem_path = sync_openclaw_memory_md()
+    cloud = PROFILE_PATH.exists() and get_model_spec(load_profile().active_chat_model)["backend"] == "bedrock"
+    mem_path = sync_openclaw_memory_md(bedrock=cloud)
     print("EdgeForager Validated Track Record:")
     print(json.dumps(track, indent=2))
     print(f"\nDistilled Lessons ({len(lessons)}):")
@@ -640,12 +683,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("resources", help="Check local memory and thermal headroom").set_defaults(func=cmd_resources)
 
     # 1. init (alias: setup)
-    p_init = sub.add_parser("init", aliases=["setup"], help="Day-1 setup for interests, venues, portfolio, and local models")
+    p_init = sub.add_parser("init", aliases=["setup"], help="Day-1 setup for interests, venues, portfolio, and chat models")
     p_init.add_argument("--non-interactive", action="store_true")
     p_init.add_argument("--owner", default="trader")
     p_init.add_argument("--interests", default="commodities,stocks,prediction-markets,crypto")
     p_init.add_argument("--venues", default="futures-energy,equities-public,polymarket,base-dex")
-    p_init.add_argument("--model", default="inkling-2-mini")
+    p_init.add_argument("--model", default="inkling-2-mini", help="Chat model ID for non-interactive setup")
     p_init.add_argument("--decision-model", default="nemotron-3.5-decision-8b")
     p_init.add_argument("--no-decision-model", action="store_true")
     p_init.add_argument("--size-weth", type=_parse_order_size, choices=FIXED_SIZES_WETH, default=0.07)
@@ -670,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--live", action="store_true", help="Collect live public data inside OpenShell A")
     p_run.add_argument("--live-decision", action="store_true", help="Use live NVIDIA Nemotron 3.5 Decision 8B GPU triage")
     p_run.add_argument("--strategy", default="default")
-    p_run.add_argument("--model", default="")
+    p_run.add_argument("--model", default="", help="Override the saved chat model for this run only")
     p_run.add_argument("--size-weth", type=_parse_order_size, choices=FIXED_SIZES_WETH, default=None)
     p_run.add_argument("--status-note", default=None)
     p_run.set_defaults(func=cmd_run)
@@ -683,6 +726,10 @@ def main(argv: list[str] | None = None) -> int:
     p_watch.add_argument("--strategy", default="watch")
     p_watch.add_argument("--no-live-decision", action="store_true")
     p_watch.set_defaults(func=cmd_watch)
+    for command in (p_run, p_watch):
+        command.add_argument("--bedrock-region", metavar="REGION",
+                             help="Allow the selected Bedrock model to receive prompts and private tool results "
+                                  "(portfolio, history and OMS) in this AWS region. AWS charges may apply.")
 
     # 4. dashboard
     p_dash = sub.add_parser("dashboard", help="Open unified local dashboard & ranked findings (or --terminal)")
@@ -692,11 +739,14 @@ def main(argv: list[str] | None = None) -> int:
     p_dash.set_defaults(func=cmd_dashboard)
 
     # 5. models
-    p_models = sub.add_parser("models", help="List or switch local open models")
+    p_models = sub.add_parser("models", help="List, switch or test models")
     msub = p_models.add_subparsers(dest="models_cmd", required=True)
-    msub.add_parser("list", help="List registered local models")
-    p_use = msub.add_parser("use", help="Switch the active local chat model")
+    msub.add_parser("list", help="List registered models")
+    p_use = msub.add_parser("use", help="Switch the active chat model")
     p_use.add_argument("model_id")
+    probe = msub.add_parser("probe", help="Send one billable synthetic Bedrock tool-call test without profile data")
+    probe.add_argument("model_id")
+    probe.add_argument("--bedrock-region", required=True)
     p_models.set_defaults(func=cmd_models)
 
     # 6. config (unifies status, edge, oms, plugins)
@@ -741,9 +791,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--send-alert is only available for --suite demo")
     try:
         return args.func(args)
+    except BedrockError as exc:
+        parser.exit(1, f"{exc}\n")
     except ResourceLimitError as exc:
         parser.exit(1, f"EdgeForager stopped local inference. {exc}\n")
-    except (OSError, ValueError) as exc:
-        if args.cmd in ("backtest", "research"):
+    except (OSError, ValueError, KeyError) as exc:
+        if args.cmd in ("backtest", "research", "models", "setup", "init", "run", "watch"):
             parser.error(str(exc))
         raise

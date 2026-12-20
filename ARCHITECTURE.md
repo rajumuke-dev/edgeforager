@@ -1,6 +1,6 @@
 # EdgeForager architecture
 
-A live scan separates public collection from private analysis. OpenClaw and the model run on your machine. Two OpenShell sandboxes give the collector and the analyst’s tools different permissions.
+A live scan separates public collection from private analysis. OpenClaw runs on your Linux host, which can be a DGX Spark or an EC2 instance. The diagram shows the default local inference path. Two OpenShell sandboxes give the collector and the analyst’s tools different permissions.
 
 [![The public collector feeds the host. OpenClaw calls isolated analyst tools. The host validates a local card and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
 
@@ -15,11 +15,18 @@ Read the numbered steps down the left. The two arrows at step 2 show tool calls 
 | OpenShell A | Fetches the selected public market universe, status and discussion feeds | [Collector policy](policies/collector.yaml) restricts endpoints. The collector receives the asset class and, for a historical check, a block number. Private portfolio inputs stay out of its command. |
 | Trusted host | Runs OpenClaw, the local model broker, scoring, optional Nemotron triage, validation, storage and the dashboard | These processes can handle sensitive information. OpenShell B's policy does not cover the host, its plugins or local model servers. |
 | OpenShell B | Executes the analyst's `exec` tool on staged quotes, rules, portfolio data and filtered history | [Analyst policy](policies/analyst.yaml) permits Python to call the local broker's health and triage routes. Public web and messaging destinations are outside that policy. |
+| Optional Amazon Bedrock | Receives the analyst conversation, including tool output and potentially sensitive portfolio, history and OMS data | The host signs requests for the explicitly selected model and region. The analyst sandbox retains its network policy. |
 | Optional host sender | Sends a template-based notification through a separately configured channel | The sender reuses the selected OpenClaw Telegram or WhatsApp account. A new WhatsApp connection defaults to the separate `edgeforager-alerts` profile. Channel credentials and the destination are excluded from the staged analyst profile. |
 
-[OpenClaw orchestration](src/sandbox.py) runs on the host. The analyst profile selects one local provider with no configured fallback. Its tools run inside B. The host stages the inputs with read-only permissions. The tool workspace is writable. The file permission probe tests one staged input, so its result applies to that file and operation.
+[OpenClaw orchestration](src/sandbox.py) runs on the host. Each analyst profile selects one loopback broker provider with no configured fallback. Its tools run inside B. The host stages the inputs with read-only permissions. The tool workspace is writable. The file permission probe tests one staged input, so its result applies to that file and operation.
 
 The [broker](src/broker.py) supports managed `llama-server` and operator-run loopback endpoints. A local endpoint is a trust decision. Review any server or plugin before letting it process private data.
+
+### Explicit Bedrock mode
+
+For [Bedrock scans](docs/getting-started.md#amazon-bedrock), the host uses a separate `edgeforager-bedrock` OpenClaw profile, separate tool workspace and a per-process broker token. The [AWS transport](src/bedrock.py) resolves credentials on the host and signs HTTPS requests to the regional Bedrock Runtime endpoint at `https://bedrock-runtime.{region}.amazonaws.com/openai/v1/chat/completions`. The CLI requires a Bedrock model and an explicit region for each run or watcher. A model listing or health check never invokes inference. The profile, positions, history and rules still come from the selected EdgeForager data directory. Use separate operating-system accounts and data directories across confidentiality boundaries.
+
+The local privacy tests cover the local path only. In Bedrock mode, assume anything visible to the analyst can reach AWS. Review data handling, logging and cost controls before opting in. The host removes AWS environment variables from the OpenClaw and OpenShell command environments. Host processes and plugins can still have access to host files and instance permissions.
 
 ## How a live Base scan works
 

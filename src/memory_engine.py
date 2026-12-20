@@ -116,7 +116,14 @@ def compute_track_record(settlements: list[dict[str, Any]] | None = None) -> dic
     }
 
 
-def sync_openclaw_memory_md(recall: dict[str, Any] | None = None) -> Path:
+def analyst_workspace(*, production: bool, bedrock: bool) -> Path:
+    """Never reuse a local tool workspace for cloud inference or a live one for replay."""
+    if bedrock:
+        return MEMORY_DIR / ("bedrock-live" if production else "bedrock-replay")
+    return ANALYST_HOME / "workspace" if production else MEMORY_DIR / "replay"
+
+
+def sync_openclaw_memory_md(recall: dict[str, Any] | None = None, *, bedrock: bool = False) -> Path:
     """Render the same filtered view as the model. Never stage a test run in the live workspace."""
     ensure_dirs()
     if recall is None:
@@ -149,7 +156,7 @@ def sync_openclaw_memory_md(recall: dict[str, Any] | None = None) -> Path:
                 f"{les['lesson']}"
             )
 
-    ws_dir = ANALYST_HOME / "workspace" if recall["production"] else MEMORY_DIR / "replay"
+    ws_dir = analyst_workspace(production=recall["production"], bedrock=bedrock)
     ws_dir.mkdir(parents=True, exist_ok=True)
     mem_path = ws_dir / "MEMORY.md"
     with tempfile.NamedTemporaryFile(mode="w", dir=ws_dir, delete=False) as tmp:
@@ -253,7 +260,7 @@ def settle_card_outcome(
         source_mode=source, strategy_id=strategy,
         cutoff_block=available_block + 1 if verification == "archive-route" else None,
     )
-    path = sync_openclaw_memory_md(view)
+    path = sync_openclaw_memory_md(view, bedrock=(card.get("runtime") or {}).get("backend") == "bedrock")
     return {"settlement": settlement, "lesson": lesson, "memory_md": str(path)}
 
 

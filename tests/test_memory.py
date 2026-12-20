@@ -129,6 +129,16 @@ class TestResearchMemory(unittest.TestCase):
         settled = watch.auto_settle_open_cards(self.later)[0]["settlement"]
         self.assertEqual(settled["realized_edge_bps"], -5.0)
 
+    def test_bedrock_settlement_leaves_local_workspace_untouched(self):
+        local = mem.sync_openclaw_memory_md()
+        local.write_text("local marker")
+        self.save(runtime={"backend": "bedrock"})
+        result, = watch.auto_settle_open_cards(self.later)
+        self.assertEqual(Path(result["memory_md"]), self.ledger / "bedrock-live/MEMORY.md")
+        self.assertEqual(local.read_text(), "local marker")
+        replay = mem.sync_openclaw_memory_md(mem.build_recall_bundle(source_mode="archive"), bedrock=True)
+        self.assertEqual(replay.parent, self.ledger / "bedrock-replay")
+
     def test_future_replay_results_are_absent_from_all_model_inputs(self):
         production = mem.sync_openclaw_memory_md()
         initial = production.read_text()

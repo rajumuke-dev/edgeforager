@@ -15,7 +15,7 @@ Meet [Mo](docs/mascot.md), your market scout. EdgeForager searches public market
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Chat alerts are off by default.
 
-[Try it offline](#try-it-offline) · [Architecture](#architecture) · [Live scans](#run-a-live-scan) · [User guide](docs/operations.md) · [Contributing](CONTRIBUTING.md) · [License](#license)
+[DGX Spark and EC2 setup](docs/getting-started.md) · [Try it offline](#try-it-offline) · [Architecture](#architecture) · [Live scans](#run-a-live-scan) · [User guide](docs/operations.md) · [Contributing](CONTRIBUTING.md) · [License](#license)
 
 ## Try it offline
 
@@ -40,17 +40,30 @@ Look under `strategy` in the JSON output. The rule found **one signal** (`signal
 
 The table shows the [recorded prices](docs/base-calibration.md#a-real-example) behind this example. No trade took place. See the [full replay study](docs/base-calibration.md) for the assumptions, sample size and limits.
 
+## Choose where to run
+
+| Your setup | First steps |
+|---|---|
+| DGX Spark or Linux host with local weights | [Prepare OpenShell and a local model](docs/getting-started.md#local-inference) |
+| An EC2 instance you can SSH into | [Connect to the instance and check prerequisites](docs/getting-started.md#ec2-over-ssh) |
+| No local weights | [Test an open-weight GPT-OSS model on Amazon Bedrock](docs/getting-started.md#amazon-bedrock) |
+| Several ideas to backtest | [Run optional PySpark workers on either host](docs/getting-started.md#parallel-backtests) |
+
+Local inference is the default. **Bedrock sends prompts and tool results, including any private data they contain, to AWS.** Select a Bedrock model and pass `--bedrock-region` on each run or watch to opt in. AWS charges can apply. No automatic cloud fallback is configured.
+
 ## Architecture
+
+The diagram shows the default local path.
 
 [![Live scan flow. OpenShell A collects public data. OpenClaw and the local model use tools in OpenShell B. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
 
 On Base, the collector requests quotes for **both 0.07 and 0.70 WETH**. Your host picks the relevant size locally. About a minute later, the collector requests both again regardless of the verdict. Before sending an alert, the host rechecks the original route and size.
 
-OpenShell isolates the collector and the analyst’s tools. OpenClaw itself, the model server, plugins and the dashboard run on the trusted host. [Read the trust boundaries](ARCHITECTURE.md) or [inspect the recorded checks](docs/verification-2026-12-20.md).
+OpenShell isolates the collector and the analyst’s tools. OpenClaw, plugins and the dashboard run on the trusted host. The model runs there by default. [Read the trust boundaries](ARCHITECTURE.md) or [inspect the recorded checks](docs/verification-2026-12-20.md).
 
 ## Run a live scan
 
-The reference setup uses Linux on an NVIDIA DGX Spark. Before your first scan, check that you have the following.
+These steps use local inference on Linux. For hosted inference, follow the [Bedrock instructions](docs/getting-started.md#amazon-bedrock). Before your first local scan, check that you have the following.
 
 - OpenClaw and OpenShell on your path, with the OpenShell gateway running
 - A local model that can call tools, configured in [config/models.json](config/models.json)
