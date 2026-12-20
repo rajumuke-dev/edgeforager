@@ -1,0 +1,9 @@
+//! Deterministic market calculations and research on public historical evidence.
+//! Agent output can propose a bounded rule. It cannot supply prices or orders.
+mod market;
+mod replay;
+mod study;
+
+pub use market::{alpha, fit, snapshot};
+pub use replay::{BacktestArgs, backtest};
+pub use study::{ResearchArgs, SwarmArgs, research, swarm};

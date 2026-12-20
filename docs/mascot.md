@@ -9,13 +9,13 @@
 - **Working together.** Five scouts share a spark during multi-agent studies or overlapping scans. The group represents collaboration, regardless of worker count.
 - **Found a lead.** Mo jumps once for a new, validated live `REVIEW` card. Base DEX leads also need a confirmed second quote. A spark means the evidence merits a closer look.
 
-The dashboard checks local activity while the tab is visible. It respects reduced motion. Without JavaScript, refresh the page to see the latest saved result.
+The dashboard checks local activity while the tab is visible. It respects reduced motion. Enable JavaScript for dashboard controls and automatic updates. The terminal view is available through `./edgeforager dashboard --terminal`.
 
 ## Artwork
 
 The [solo illustration](../src/assets/mo-solo.png) and [team illustration](../src/assets/mo.png) show the same room through a sealed glass lid. Its 18° tilt takes inspiration from [Paul Rand’s NeXT design](https://www.paulrand.design/work/NeXT-Computers.html).
 
-The [dashboard artwork](../src/assets/mo.svg) is drawn in SVG. As Mo turns, [the animation](../src/assets/mo.js) narrows the eye farther from the viewer and points both pupils at the same target. The five scouts have their own poses and move independently.
+The dashboard uses the landing page illustration while idle and the [animated SVG](../src/assets/mo.svg) during activity. As Mo turns, [the animation](../src/assets/mo.js) narrows the eye farther from the viewer and points both pupils at the same target. The five scouts have their own poses and move independently.
 
 <details>
 <summary>Solo illustration prompt for built-in ImageGen</summary>

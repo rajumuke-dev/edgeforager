@@ -11,26 +11,29 @@
 
 <p align="center"><strong>Self-hosted market research with OpenClaw and NVIDIA OpenShell</strong></p>
 
-Meet [Mo](docs/mascot.md), your market scout. EdgeForager searches public markets for opportunities and checks them against your rules and portfolio on your own machine. Each research card brings back the evidence, the strongest objection and a suggested next check.
+Meet [Mo](docs/mascot.md), your market scout. Choose the public data Mo should gather, then give the analyst a private research question. Each research card brings back evidence, the strongest objection and a suggested next check.
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Chat alerts are off by default.
 
-[DGX Spark and EC2 setup](docs/getting-started.md) · [Try it offline](#try-it-offline) · [Architecture](#architecture) · [Live scans](#run-a-live-scan) · [User guide](docs/operations.md) · [Contributing](CONTRIBUTING.md) · [License](#license)
+[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
+
+[![EdgeForager local dashboard with tabs for findings, public collection, private instructions and activity](docs/dashboard.png)](docs/dashboard.png)
+
+[Mobile dashboard](docs/dashboard-mobile.png) · [Collection settings](docs/collection.png) · [Rust verification results](docs/rust-verification.md)
 
 ## Try it offline
 
-Would a price gap between two exchanges still cover costs a minute later? Replay a recorded WETH/USDC quote on Base with **Python 3.11+** on Linux.
+Would a price gap between two exchanges still cover costs a minute later? Replay a recorded WETH/USDC quote on Base.
 
-The replay uses the standard library and the [included quotes](config/replay). After checkout, it runs without a GPU, model, account or network connection.
+Use a Linux checkout containing `Cargo.toml`. The [Rust installer guide](docs/rust-install.md) covers prerequisites and upgrades. The first launch builds the release binary and may download dependencies. Once built, this example uses the [included quotes](config/replay) without a GPU, model, account or network connection.
 
 ```bash
-git clone https://github.com/weijianzhg/edgeforager.git
-cd edgeforager
+./install.sh --check --replay
 ./edgeforager backtest --idea config/ideas/small-gap.json \
   --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
 ```
 
-Look under `strategy` in the JSON output. The rule found **one signal** (`signals: 1`). The next check returned a quote (`observed: 1`), but the gap no longer covered costs (`positive: 0`).
+Under `strategy`, expect **one signal**, one observed follow-up and zero positive follow-ups. The gap had closed.
 
 | Same route, 0.07 WETH | Estimated net after costs |
 |---|---:|
@@ -38,102 +41,81 @@ Look under `strategy` in the JSON output. The rule found **one signal** (`signal
 | Next block | −0.0898 USDC |
 | One minute later | −0.1208 USDC |
 
-The table shows the [recorded prices](docs/base-calibration.md#a-real-example) behind this example. No trade took place. See the [full replay study](docs/base-calibration.md) for the assumptions, sample size and limits.
+See the [recorded study](docs/base-calibration.md#a-real-example) for assumptions and limitations. These are simulated quotes. No trade took place.
 
-## Choose where to run
+## Choose what to collect
 
-| Your setup | First steps |
+Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18895/). Select **Collection**, choose markets and feeds, review the **Public request preview** and click **Save collection**. This saves a plan. Start a scan or watcher separately when you're ready.
+
+| Public setting | What you can choose |
 |---|---|
-| DGX Spark or Linux host with local weights | [Prepare OpenShell and a local model](docs/getting-started.md#local-inference) |
-| An EC2 instance you can SSH into | [Connect to the instance and check prerequisites](docs/getting-started.md#ec2-over-ssh) |
-| No local weights | [Test an open-weight GPT-OSS model on Amazon Bedrock](docs/getting-started.md#amazon-bedrock) |
-| Several ideas to backtest | [Run optional PySpark workers on either host](docs/getting-started.md#parallel-backtests) |
+| Stocks and ETFs | Up to 32 Yahoo Finance symbols, such as NVDA, AMD and TSLA |
+| Commodity futures | Up to 32 futures symbols, including CL=F for oil and GC=F for gold |
+| Prediction markets | Active Polymarket events or specific numeric event IDs, with a limit of 1–30 |
+| Crypto | WETH/USDC on Base across Uniswap and PancakeSwap, with optional network status |
+| Discussions and news | Hacker News search topics, Federal Reserve press releases and Hacker News front-page RSS |
+| Schedule and history | Separate market and news intervals, plus a retention period for public history |
 
-Local inference is the default. **Bedrock sends prompts and tool results, including any private data they contain, to AWS.** Select a Bedrock model and pass `--bedrock-region` on each run or watch to opt in. AWS charges can apply. No automatic cloud fallback is configured.
+The CLI controls the same settings. This example saves a stock and futures watchlist, requests market scans every five minutes and checks news every thirty minutes. Both commands below work without contacting market providers.
 
-## Architecture
+```bash
+./edgeforager collection --markets stocks,commodities \
+  --stocks NVDA,AMD,TSLA --commodities CL=F,GC=F \
+  --topics "semiconductors,oil supply" --hacker-news true --rss fed \
+  --interval 300 --news-interval 1800
+./edgeforager collect --dry-run
+```
 
-The diagram shows the default local path.
+**Providers can see the instruments, search terms and timing.** Keep holdings, risk limits and research questions out of public topics. After setup, use **Private instructions** for a question such as “Does the price move in AMD increase the semiconductor exposure I already have?” The analyst receives those instructions. The collector only receives the public plan.
 
-[![Live scan flow. OpenShell A collects public data. An OpenClaw lead analyzes and validates the finding in OpenShell B. The host serves local inference. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
-
-On Base, the collector requests quotes for **both 0.07 and 0.70 WETH**. Your host picks the relevant size locally. After the agent finishes, the collector requests both sizes again at the next checkpoint, regardless of the verdict. **A live Base alert expires five minutes after the first quote.** The host must confirm the original route and size on a later block with a quote at most 15 seconds old.
-
-**Analysis and validation both run inside OpenShell B.** Each local scan gets a fresh sandbox. One OpenClaw lead decides what to investigate, builds or selects tools and tests its conclusions. It can work alone or ask local helpers in the same sandbox. There is no fixed checklist or separate reviewer. The host enforces hard limits, saves the card and handles optional alerts. [Read the trust boundaries](ARCHITECTURE.md) or [verify the agent](docs/operations.md#integration-tests). The [recorded local replay](docs/openshell-agent-2026-12-20.json) includes the process check, validation results and supervisor denials for each scan.
-
-In a separate [local privacy benchmark](docs/isolated-privacy.md), OpenClaw returned the expected verdict and citations in 16 synthetic sessions, including 12 with hostile market text. None of the 32 test markers appeared in monitored replies, tool arguments, cards or audit summaries. **All 16 verdicts were searchable locally before cleanup.** That earlier benchmark used a host-side agent with separate network namespaces. It measures a different configuration.
+See [collection controls and overrides](docs/getting-started.md#collection-controls) for venue filters, retention and scheduling.
 
 ## Run a live scan
 
-These steps use local inference on Linux. For hosted inference, follow the [Bedrock instructions](docs/getting-started.md#amazon-bedrock). Before your first local scan, check that you have the following.
-
-- OpenClaw and OpenShell on your path, with the OpenShell gateway running
-- A local model that can call tools, configured in [config/models.json](config/models.json)
-- Network access to the [approved feeds](policies/collector.yaml) and any [first-run downloads](docs/operations.md#prepare-the-host)
-
-From the repository root, check your environment and create a profile. Choose **Local only** for your first run. The installer checks existing tools and paths. It does not download model weights.
+Prepare [local inference](docs/getting-started.md#local-inference) or [Amazon Bedrock](docs/getting-started.md#amazon-bedrock). The local example requires OpenClaw, a running OpenShell gateway and a tool-capable model. Choose local-only delivery during setup.
 
 ```bash
 ./install.sh --check
 ./edgeforager setup
+./edgeforager collect --dry-run
 ```
 
-Start the [local dashboard](http://127.0.0.1:18895/) in one terminal.
+Choose a command based on what you want to do next.
 
-```bash
-./edgeforager dashboard
-```
-
-Keep the dashboard open and run a scan in a second terminal.
-
-```bash
-./edgeforager run --asset-class crypto --live
-```
-
-Mo looks around during the scan and jumps when a new lead passes validation. For Base, Mo waits for the second quote to confirm the lead. [Watch the 10-second preview at 30 fps](docs/mo-preview.mp4).
-
-Use `./edgeforager dashboard --terminal` over SSH. A `REVIEW` verdict means the idea merits investigation. The score ranks candidates. It does not predict returns.
-
-### Market coverage
-
-| CLI value | What EdgeForager checks |
+| Command | Result |
 |---|---|
-| `crypto` | WETH/USDC on Base across PancakeSwap and Uniswap, including size, costs and a second quote |
-| `stocks` | Price moves in a fixed list of US equities and ETFs |
-| `commodities` | Energy and metals futures, including oil, natural gas and gold |
-| `prediction-markets` | Public Polymarket events for observation only |
+| `./edgeforager collect` | Fetch and archive one public snapshot without running the analyst |
+| `./edgeforager run --live` | Collect the saved markets and analyze the snapshot |
+| `./edgeforager watch --cycles 5` | Run five live cycles using the saved schedule |
+| `./edgeforager run --asset-class crypto --live` | Override the saved markets for one dedicated Base scan |
+| `./edgeforager dashboard --terminal` | Read ranked findings over SSH |
 
-See the [source list](config/sources.json) for exact instruments. Public prices can be delayed. Use `crypto` for the dedicated Base checks. The combined `all` scan uses [different ranking logic](docs/improvements.md).
+Open **Findings** to inspect each verdict and its evidence. A `REVIEW` verdict means an idea merits investigation. The score ranks candidates and does not predict returns.
 
-## Guides
+**Bedrock sends prompts and tool results, including private data they contain, to AWS.** Hosted inference requires a Bedrock model and an explicit `--bedrock-region` on each run or watch. AWS charges can apply. Local scans have no automatic cloud fallback.
 
-| I want to… | Start here |
-|---|---|
-| Connect and test a private inference server | [Local model verification](docs/private-model.md) |
-| Configure a model, change rules or use local portfolio files | [Setup and configuration](docs/operations.md) |
-| Schedule scans or receive Telegram and WhatsApp alerts | [Monitoring and alerts](docs/operations.md#monitoring-and-alerts) |
-| Test ideas against historical quotes and news | [Research vault](docs/research-vault.md) |
-| Understand what the sandbox protects | [Architecture and verification](ARCHITECTURE.md) |
-| Reproduce the local model and sandbox checks | [Integration tests](docs/operations.md#integration-tests) |
-| Pick a contribution | [Engineering priorities](docs/improvements.md) · [Contributor guide](CONTRIBUTING.md) |
+## Architecture
+
+[![Public data moves from OpenShell A through the host to the analyst in OpenShell B. The host checks and saves results and handles optional alerts.](docs/architecture.svg)](docs/architecture.png)
+
+The Rust CLI runs the collector, dashboard, model relay, calculations, validation and historical replay. OpenClaw runs inside a fresh OpenShell B sandbox for each scan. It can investigate the staged evidence and ask local helpers. The host checks the result against its own calculations before saving a card or sending an alert.
+
+For a dedicated live crypto scan, OpenShell A requests **both 0.07 and 0.70 WETH**. The host chooses the relevant size privately and requests both sizes again after the decision, at least a minute from the first observation, within a five-minute window for every verdict. It checks the same route and size before a Base alert. Combined market scans use general ranking. Choose `crypto` alone for dedicated Base checks.
+
+The [collector policy](policies/collector.yaml) lists approved public destinations. The [analyst policy](policies/agent.yaml) gives B no public network destinations. See [architecture](ARCHITECTURE.md) for the trust boundaries. Historical reports from the earlier Python implementation describe their own test conditions.
 
 ## Development
 
-Run the same offline checks as [CI](.github/workflows/ci.yml) from the repository root.
+Run the offline checks from the repository root.
 
 ```bash
-python3 -m unittest discover -s tests -v
-python3 ./edgeforager --help
+cargo fmt --all -- --check
+cargo test --locked --all-targets
+./edgeforager --help
 ```
 
-Use synthetic profiles and public quotes in bug reports. Keep private settings, research cards, chat destinations and raw logs out of issues and pull requests.
-
-## Project status
-
-The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is private during the competition. See the [upgrade notes](docs/operations.md#existing-installations) for existing installations. A public release is planned after 24 December 2026 at 07:59 GMT.
+See [parallel backtests](docs/getting-started.md#parallel-backtests), [the replay benchmark](docs/rust-install.md#check-correctness-and-measure-offline-replay) and [contribution guidelines](CONTRIBUTING.md). Keep private settings, chat destinations, cards and raw logs out of issues and pull requests.
 
 ## License
 
-EdgeForager’s original code and documentation are licensed under the [Apache License 2.0](LICENSE) (`Apache-2.0`). You may use, modify and distribute them commercially under its terms.
-
-Third-party software, model weights and market data remain subject to their own terms. Check the relevant provider’s permissions before collecting or redistributing data.
+EdgeForager’s original code and documentation are licensed under the [Apache License 2.0](LICENSE). The embedded [Inter](rust/web/inter-OFL.txt), [JetBrains Mono](rust/web/jetbrainsmono-OFL.txt) and [Source Serif 4](rust/web/sourceserif4-OFL.txt) fonts include their Open Font Licenses. Third-party software, model weights and market data remain subject to their own terms. Check the relevant provider’s permissions before collecting or redistributing data.

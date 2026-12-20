@@ -6,31 +6,36 @@ on:
   pull_request:
     branches: [main]
 
-jobs:
-  unit-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Run deterministic unit tests
-        run: python3 -m unittest discover -s tests -v
-      - name: Verify CLI entrypoint parses help
-        run: python3 ./edgeforager --help
+permissions:
+  contents: read
 
-  optional-backends:
+jobs:
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-      - name: Install replay and AWS dependencies without a live profile
-        run: ./install.sh --replay --bedrock --pyspark
-      - name: Check local Spark parity and stubbed Bedrock requests
-        run: EDGEFORAGER_TEST_PYSPARK=1 .venv/bin/python -m unittest discover -s tests -p test_deployment.py -v
+      - name: Prepare Rust toolchain
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Check launcher and prerequisites
+        run: |
+          bash -n edgeforager
+          bash -n install.sh
+          ./install.sh --check --replay
+      - name: Verify formatting and run offline tests
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --all-targets
+      - name: Exercise release installer and replay through a symlink
+        run: |
+          export RUSTUP_HOME="$(rustup show home)"
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$(mktemp -d)"
+          export EDGEFORAGER_HOME="$HOME/.edgeforager"
+          mkdir -p "$HOME/.local/bin"
+          ./install.sh --replay
+          test "$HOME/.local/bin/edgeforager" -ef "$PWD/edgeforager"
+          test ! -e "$EDGEFORAGER_HOME/profile.json"
+          cp config/ideas/small-gap.json "$HOME/idea.json"
+          cd "$HOME"
+          .local/bin/edgeforager backtest --idea idea.json --engine parallel \
+            --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z

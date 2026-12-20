@@ -1,0 +1,326 @@
+//! Host-side validation and outcome tracking. The same decision check is
+//! compiled into the isolated analyst's tools and repeated by the host.
+mod alerts;
+mod channels;
+mod memory;
+mod settings;
+
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Utc};
+use regex::Regex;
+use serde::de::{Deserializer, Error, MapAccess, Visitor};
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+use uuid::Uuid;
+
+const LIVE: &str = "live-openshell-a";
+const QUOTE_AGE: i64 = 1200;
+const CAPTURE_AGE: i64 = 15;
+const RECHECK_SECONDS: i64 = 60;
+pub(crate) const RECHECK_AGE: i64 = 5 * 60;
+
+/// Return the next minute checkpoint after analysis, leaving one second for
+/// the RPC head to advance. Late decisions get a single immediate refresh.
+pub(crate) fn refresh_after(elapsed_ms: i64) -> Option<std::time::Duration> {
+    let elapsed = elapsed_ms.max(0);
+    if elapsed >= RECHECK_AGE * 1000 {
+        return None;
+    }
+    let minute = RECHECK_SECONDS * 1000;
+    let checkpoint = ((elapsed + minute - 1) / minute).max(1) * minute;
+    let target = checkpoint.min((RECHECK_AGE - CAPTURE_AGE) * 1000);
+    let delay = (target + 1000 - elapsed).max(1000);
+    (elapsed + delay < RECHECK_AGE * 1000).then(|| std::time::Duration::from_millis(delay as u64))
+}
+
+#[test]
+fn refresh_is_after_the_decision_and_inside_the_window() {
+    for (decision, refresh) in [
+        (0, 61),
+        (59, 61),
+        (60, 61),
+        (103, 121),
+        (181, 241),
+        (260, 286),
+        (295, 296),
+    ] {
+        assert_eq!(
+            refresh_after(decision * 1000).unwrap().as_secs() as i64,
+            refresh - decision
+        );
+    }
+    assert!(refresh_after(299_000).is_none());
+    assert!(refresh_after(300_000).is_none());
+}
+
+fn strval(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+fn number(v: &Value) -> Option<f64> {
+    v.as_f64().filter(|x| x.is_finite())
+}
+fn positive(v: &Value) -> bool {
+    number(v).is_some_and(|x| x > 0.)
+}
+fn stamp(v: &Value) -> Option<i64> {
+    DateTime::parse_from_rfc3339(v.as_str()?)
+        .ok()
+        .map(|t| t.timestamp_millis())
+}
+fn rows(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+pub fn production(strategy: &str) -> bool {
+    !strategy.is_empty()
+        && !matches!(
+            strategy
+                .split(['-', '_', '.'])
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str(),
+            "demo" | "test" | "verify" | "m1" | "m2"
+        )
+}
+
+fn parse(text: &str) -> Value {
+    // Deserialize the top-level map directly. Going through Value first
+    // silently accepts duplicate fields and can reverse the model's decision.
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Field {
+        Block(u64),
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    struct Unique;
+    impl<'de> Visitor<'de> for Unique {
+        type Value = Value;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("one decision")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<Value, A::Error> {
+            let mut obj = serde_json::Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                // Explicit u64 avoids treating serde_json's private number
+                // map encoding as an integer supplied by a model.
+                let value = match map.next_value::<Field>()? {
+                    Field::Block(n) => json!(n),
+                    Field::Text(s) => json!(s),
+                    Field::Other(_) => Value::Null,
+                };
+                if obj.contains_key(&key) {
+                    return Err(A::Error::custom("expected unique decision fields"));
+                }
+                obj.insert(key, value);
+            }
+            Ok(Value::Object(obj))
+        }
+    }
+    let text = text.trim();
+    let text = match text.strip_prefix("```").and_then(|s| s.strip_suffix("```")) {
+        Some(s)
+            if s.get(..4)
+                .is_some_and(|tag| tag.eq_ignore_ascii_case("json")) =>
+        {
+            &s[4..]
+        }
+        Some(s) => s,
+        None => text,
+    };
+    let mut de = serde_json::Deserializer::from_str(text);
+    de.deserialize_map(Unique)
+        .and_then(|v| de.end().map(|_| v))
+        .unwrap_or_default()
+}
+
+fn assess(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Value {
+    let raw = strval(&p["verdict"]).trim().to_uppercase();
+    let mut flags = vec![];
+    if strval(&p["snapshot_id"]).is_empty() || p["snapshot_id"] != bundle["snapshot_id"] {
+        flags.push("Missing or mismatched snapshot citation.");
+    }
+    if !p["block"].is_u64() || p["block"] != bundle["block"] {
+        flags.push("Missing, malformed or mismatched block citation.");
+    }
+    let model = match raw.as_str() {
+        "REVIEW" | "REJECT" | "EXPIRED" | "INSUFFICIENT_EVIDENCE" => raw.as_str(),
+        _ => {
+            flags.push("Missing or invalid verdict.");
+            "INSUFFICIENT_EVIDENCE"
+        }
+    };
+    let eligible = fit["fits_portfolio"] == true
+        && positive(&metrics["expected_edge_bps"])
+        && matches!(
+            strval(&metrics["conviction_tier"]),
+            "HIGH" | "MEDIUM" | "LOW"
+        );
+    if model == "REVIEW" && !eligible {
+        flags.push("REVIEW failed the deterministic edge or portfolio check.");
+    }
+    let verdict = if !flags.is_empty() {
+        if model == "REVIEW" || !eligible {
+            "REJECT"
+        } else {
+            "INSUFFICIENT_EVIDENCE"
+        }
+    } else if model == "INSUFFICIENT_EVIDENCE" && !eligible {
+        "REJECT"
+    } else {
+        model
+    };
+    json!({"model_verdict":model,"verdict":verdict,"flags":flags})
+}
+
+pub fn check(bundle: &Value, fit: &Value, text: &str, metrics: &Value) -> Value {
+    assess(bundle, fit, &parse(text), metrics)
+}
+pub fn limits(bundle: &Value, fit: &Value, metrics: &Value) -> Value {
+    let p = json!({"snapshot_id":bundle["snapshot_id"],"block":bundle["block"],"verdict":"REVIEW"});
+    let result = assess(bundle, fit, &p, metrics);
+    json!({"snapshot_id":p["snapshot_id"],"block":p["block"],"edgeforager_review_allowed":result["verdict"]=="REVIEW",
+        "flags":result["flags"],"fits_portfolio":fit["fits_portfolio"],"expected_edge_bps":metrics["expected_edge_bps"]})
+}
+
+fn validated(card: &Value) -> bool {
+    card["rejected_by_validator"] == false
+        && card["validator_flags"] == json!([])
+        && card["model_verdict"] == card["verdict"]
+        && matches!(strval(&card["verdict"]), "REVIEW" | "REJECT")
+        && (card["runtime"]["agent_runtime"] != "openshell-b"
+            || card["sandbox_checks_matched"] == true)
+}
+fn authoritative(bundle: &Value, fit: &Value) -> Value {
+    if bundle["deterministic_calc"].is_object() && fit["mode"] != "multi-asset" {
+        json!({"mode":"base-dex","route":bundle["deterministic_calc"]["route"],
+        "matched_size_weth":fit["matched_size_weth"],"usdc_balance_status":fit["usdc_balance_status"],
+        "net_usdc":fit["net_usdc"],"notional_usd":fit["notional_usd"],
+        "fits_portfolio":fit["fits_portfolio"],"reasons":fit["reasons"]})
+    } else {
+        json!({"mode":"multi-asset","asset_class":bundle["asset_class"],
+        "instrument_count":fit["instrument_count"],"noteworthy_count":fit["noteworthy_count"],
+        "top_mover":fit["top_mover"],"held_exposure":fit["held_exposure"],
+        "fits_portfolio":fit["fits_portfolio"],"reasons":fit["reasons"]})
+    }
+}
+
+use crate::{home, now, read_json, research, root, save_json, state};
+pub use alerts::{deliver, demo_alert, demo_preview, notifications};
+pub use channels::configure_alerts;
+pub use memory::{MemoryArgs, memory, memory_md, recall, settle, settle_follow};
+pub use settings::{ConnectArgs, EdgeArgs, connect, default_rules, edge, oms, rules};
+
+fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
+    let pattern = Regex::new(r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$")?;
+    ensure!(pattern.is_match(strategy), "Invalid strategy identifier");
+    let bundle = &input["bundle"];
+    let snapshot = bundle["snapshot_id"]
+        .as_str()
+        .context("Missing snapshot ID")?;
+    ensure!(
+        Regex::new(r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,139}$")?.is_match(snapshot),
+        "Invalid snapshot identifier"
+    );
+    let fit = &input["fit"];
+    let metrics = &input["alpha_metrics"];
+    let text = strval(&turn["text"]);
+    let parsed = parse(text);
+    let mut result = assess(bundle, fit, &parsed, metrics);
+    let matched = turn["decision_checks"] == result;
+    if !matched {
+        result["flags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("Sandbox checks do not match the original evidence."));
+        if result["verdict"] == "REVIEW" {
+            result["verdict"] = json!("REJECT");
+        }
+    }
+    let comment = |field: &str, fallback: &str| {
+        parsed[field]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback)
+            .to_string()
+    };
+    let id = format!(
+        "card-{snapshot}-{strategy}-{}",
+        &Uuid::new_v4().simple().to_string()[..16]
+    );
+    Ok(json!({"card_id":id,"created_utc":Utc::now().to_rfc3339(),
+    "asset_class":bundle["asset_class"].as_str().unwrap_or("crypto"),"strategy_id":strategy,
+    "snapshot_id":snapshot,"block":bundle["block"],"observed_utc":bundle["observed_utc"],
+    "source_mode":bundle["source_mode"],"first_seen_utc":bundle["first_seen_utc"],
+    "verdict":result["verdict"],"model_verdict":result["model_verdict"],
+    "rejected_by_validator":!rows(&result["flags"]).is_empty(),"validator_flags":result["flags"],
+    "sandbox_checks_matched":matched,"alpha_metrics":metrics,"authoritative_numbers":authoritative(bundle,fit),
+    "analyst_summary":comment("summary",&text.chars().take(500).collect::<String>()),
+    "strongest_objection":comment("strongest_objection","Not provided by model."),
+    "next_check":comment("next_check","Re-check on subsequent settled snapshot."),"runtime":turn["runtime"]}))
+}
+
+pub fn validate(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
+    let card = build_card(input, turn, strategy)?;
+    save_json(
+        state()
+            .join("cards")
+            .join(format!("{}.json", strval(&card["card_id"]))),
+        &card,
+    )?;
+    Ok(card)
+}
+
+fn round2(n: f64) -> f64 {
+    format!("{n:.2}").parse().unwrap_or(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn citations_and_independent_checks() {
+        let b = json!({"block":123,"snapshot_id":"test"});
+        let f = json!({"fits_portfolio":true});
+        let a = json!({"expected_edge_bps":20,"conviction_tier":"HIGH"});
+        let p = json!({"block":123,"snapshot_id":"test","verdict":"REVIEW"});
+        let raw = format!("```json\n{p}\n```");
+        let checks = check(&b, &f, &raw, &a);
+        assert_eq!(checks["verdict"], "REVIEW");
+        assert_eq!(limits(&b, &f, &a)["edgeforager_review_allowed"], true);
+        let input = json!({"bundle":b,"fit":f,"alpha_metrics":a});
+        let turn = json!({"text":raw,"decision_checks":checks});
+        assert!(validated(&build_card(&input, &turn, "watch").unwrap()));
+        assert_eq!(
+            build_card(&input, &json!({"text":raw}), "watch").unwrap()["verdict"],
+            "REJECT"
+        );
+        assert!(build_card(&input, &turn, "/tmp").is_err());
+        for bad in [
+            "true",
+            "123.0",
+            r#"{"$serde_json::private::Number":"123"}"#,
+            "\"123\"",
+            "null",
+            "124",
+        ] {
+            let text = p.to_string().replace("123", bad);
+            assert_eq!(check(&b, &f, &text, &a)["verdict"], "REJECT");
+        }
+        for bad in [
+            p.to_string().replace("123", r#"123,"verdict":"REJECT""#),
+            format!("Example: {p}"),
+            format!("{p}{p}"),
+            format!("[{p}]"),
+        ] {
+            assert_ne!(check(&b, &f, &bad, &a)["verdict"], "REVIEW");
+        }
+        assert_eq!(check(&b, &json!({}), &raw, &a)["verdict"], "REJECT");
+        assert_eq!(
+            check(&b, &f, &raw, &json!({"expected_edge_bps":20}))["verdict"],
+            "REJECT"
+        );
+    }
+}

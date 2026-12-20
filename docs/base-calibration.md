@@ -1,5 +1,7 @@
 # Which Base quotes deserve a Telegram alert?
 
+> Historical Python build. The file paths, commands and measurements below refer to the pre-migration project. See the [Rust guide](operations.md) for current instructions.
+
 **20 December 2026 · WETH/USDC on Base · Paper research**
 
 One quote passed the new score of 70 under the default rules. Its estimated gain of 5.9 US cents turned into a loss by the very next block. **None of the 14 positive quotes was positive on the original route one minute later.** A high first score alone gives a person reading a message little reason to act.
@@ -41,7 +43,7 @@ At block **66,205,625**, the 0.07 WETH quote favored buying on PancakeSwap and s
 
 ## Calibration and limits
 
-The [offline script](../scripts/calibrate_dex.py) checks for conflicting duplicates and gaps in four public Base archives. It uses 12,097 distinct quarter-hour snapshots. It fits the [frozen reference](../config/dex-calibration.json) on the first 9,408, from 14 August to 20 November 2026 at 12:45 UTC. It keeps later blocks and selectively collected follow-ups out of that fit. The later four weeks had previously been inspected during development, so this is a chronological replay. Prospective evidence comes from ongoing scans.
+The offline script checks for conflicting duplicates and gaps in four public Base archives. It uses 12,097 distinct quarter-hour snapshots. It fits the [frozen reference](../config/dex-calibration.json) on the first 9,408, from 14 August to 20 November 2026 at 12:45 UTC. It keeps later blocks and selectively collected follow-ups out of that fit. The later four weeks had previously been inspected during development, so this is a chronological replay. Prospective evidence comes from ongoing scans.
 
 For each size the host compares cross-venue routes and deducts a two-leg network cost estimate. The swap quotes already reflect pool fees and trade size. The model assumes 250,000 units of gas per leg, the observed base fee plus a fixed tip and an estimate of the L1 fee. Failed transactions, ordering effects and actual fills are outside this estimate.
 
@@ -49,13 +51,6 @@ Only the net spread component of the score changed. For 0.07 WETH, 11 training o
 
 The 70-point default, minimum edge, cost coverage, portfolio limits and messaging cooldown remain in effect. One failed candidate gives too little evidence to lower them. Sampling every five or fifteen minutes also misses events between scans.
 
-## Reproduce the result
+## Replay the bundled sample
 
-From the project root, with the full local public archive available, run the following commands.
-
-~~~bash
-python3 -B scripts/calibrate_dex.py --archive ../dex-lab
-python3 -B -m unittest discover -s tests
-~~~
-
-The script checks the fitted reference against the saved configuration. Regenerating that configuration requires an explicit `--write-calibration`. The repository includes [the example quotes](../config/replay) for the offline tests. The complete raw archive stays in the research workspace. Replays always run separately from notifications and live learning.
+The repository includes [example quotes](../config/replay) and [instructions for offline Rust replay](rust-install.md#replay-with-the-bundled-data). The full historical archive is separate.

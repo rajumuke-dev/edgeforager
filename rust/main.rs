@@ -1,0 +1,134 @@
+mod analyst;
+mod base;
+mod cli;
+mod collection;
+mod dashboard;
+mod decisions;
+mod feed;
+mod plan;
+mod research;
+mod scan;
+mod verify;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value as V, json};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+fn root() -> PathBuf {
+    env::var_os("EDGEFORAGER_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
+}
+fn home() -> PathBuf {
+    let base = PathBuf::from(env::var_os("HOME").expect("HOME required"));
+    if let Ok(value) = env::var("EDGEFORAGER_HOME")
+        && !value.is_empty()
+    {
+        if let Some(rest) = value.strip_prefix("~/") {
+            return base.join(rest);
+        }
+        return value.into();
+    }
+    base.join(".edgeforager")
+}
+fn state() -> PathBuf {
+    home().join("state")
+}
+fn guest_binary() -> Result<tempfile::TempPath> {
+    // Pin this invocation's inode. A rebuild can replace target/release/edgeforager
+    // while a watcher is running. Uploading the replacement would mix versions.
+    let mut file = tempfile::Builder::new()
+        .prefix("edgeforager-guest-")
+        .tempfile()?;
+    std::io::copy(&mut fs::File::open("/proc/self/exe")?, &mut file)?;
+    Ok(file.into_temp_path())
+}
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+fn digest(data: impl AsRef<[u8]>) -> String {
+    hex::encode(Sha256::digest(data))
+}
+fn read_json(path: impl AsRef<Path>) -> Result<V> {
+    let path = path.as_ref();
+    serde_json::from_reader(std::io::BufReader::new(
+        fs::File::open(path).with_context(|| format!("Opening {}", path.display()))?,
+    ))
+    .with_context(|| format!("Reading {}", path.display()))
+}
+fn save_json(path: impl AsRef<Path>, v: &V) -> Result<()> {
+    let path = path.as_ref();
+    let dir = path.parent().context("Missing parent directory")?;
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(&mut file, v)?;
+    file.write_all(b"\n")?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+fn profile() -> Result<V> {
+    let mut p = read_json(home().join("profile.json")).context("Run ./edgeforager setup first")?;
+    ensure!(p.is_object(), "Expected profile object");
+    for (k, v) in [
+        ("interests", json!(["crypto"])),
+        ("venues", json!([])),
+        ("active_chat_model", json!("inkling-2-mini")),
+        ("portfolio", json!({})),
+        ("notifications", json!({"mode":"local"})),
+    ] {
+        if p.get(k).is_none() {
+            p[k] = v;
+        }
+    }
+    ensure!(p["portfolio"].is_object(), "Expected portfolio object");
+    if p["portfolio"].get("holdings").is_none() {
+        p["portfolio"]["holdings"] = json!({});
+    }
+    Ok(p)
+}
+use std::sync::atomic::{AtomicBool, Ordering};
+static STOP: AtomicBool = AtomicBool::new(false);
+fn stopping() -> bool {
+    STOP.load(Ordering::Relaxed)
+}
+fn main() -> Result<()> {
+    init_tls();
+    // Each new profile directory, ledger and child inherits owner-only permissions.
+    unsafe {
+        libc::umask(0o077);
+    }
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|v| v == "agent-worker") {
+        return analyst::worker(&args[1..]);
+    }
+    if args.first().is_some_and(|v| v == "public-worker") {
+        let id = args.get(1).context("Missing capture ID")?;
+        ensure!(
+            id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Invalid capture ID"
+        );
+        let p: plan::Plan = serde_json::from_value(read_json("/sandbox/workspace/plan.json")?)?;
+        println!("{}", feed::worker(&p, id)?);
+        return Ok(());
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("run" | "watch" | "verify" | "collect" | "research" | "swarm")
+    ) {
+        ctrlc::set_handler(|| STOP.store(true, Ordering::Relaxed))?;
+    }
+    cli::run()
+}
+fn init_tls() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        rustls::crypto::aws_lc_rs::default_provider()
+            .install_default()
+            .expect("Install Rustls provider");
+    });
+}
