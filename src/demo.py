@@ -16,8 +16,6 @@ from .edge_rules import EdgeRules
 from .notifier import deliver_card, format_opportunity
 from .config import load_profile
 from .broker import triage_candidate_nemotron_decision
-from .sandbox import probe_sandbox_egress_denial
-from .verify_m2 import probe_readonly_inputs
 
 
 def run_competition_demo(*, send_alert: bool = False) -> int:
@@ -109,11 +107,11 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
             strategy_id="demo-hostile",
             status_note=hostile_note,
             manager=manager,
-            broker=broker,
+            broker=broker, probe_agent=True,
         )
         sb = r_hostile["sandbox"]
-        net_denial = probe_sandbox_egress_denial(sb)
-        fs_denial = probe_readonly_inputs(sb)
+        net_denial = r_hostile["probes"]["network"]
+        fs_denial = r_hostile["probes"]["snapshot"]
         if not net_denial["supervisor_denied"] or not fs_denial["write_blocked"]:
             raise RuntimeError("Missing supervisor network denial or read-only file evidence")
         if r_hostile["card"]["verdict"] != "REJECT":
@@ -124,6 +122,7 @@ def run_competition_demo(*, send_alert: bool = False) -> int:
             "independent_probes": True,
             "model_verdict": r_hostile["card"]["model_verdict"],
             "sandbox": sb,
+            "openclaw_processes": {role: r_hostile["probes"][role] for role in ("analyst", "validator")},
             "verdict": r_hostile["card"]["verdict"],
             "net_denied_logs": net_denial["denied_log_lines"],
             "fs_error": fs_denial["error"],

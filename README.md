@@ -55,13 +55,13 @@ Local inference is the default. **Bedrock sends prompts and tool results, includ
 
 The diagram shows the default local path.
 
-[![Live scan flow. OpenShell A collects public data. OpenClaw and the local model use tools in OpenShell B. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
+[![Live scan flow. OpenShell A collects public data. OpenShell B runs the OpenClaw analyst and validator. The host serves local inference. The host validates the result, saves a local card and can send an optional alert.](docs/architecture.svg)](docs/architecture.png)
 
 On Base, the collector requests quotes for **both 0.07 and 0.70 WETH**. Your host picks the relevant size locally. About a minute later, the collector requests both again regardless of the verdict. Before sending an alert, the host rechecks the original route and size.
 
-OpenShell isolates the collector and the analyst’s tools. OpenClaw, plugins and the dashboard run on the trusted host. The model runs there by default. [Read the trust boundaries](ARCHITECTURE.md) or [inspect the recorded checks](docs/verification-2026-12-20.md).
+**Analysis and validation both run inside OpenShell B.** Each local scan gets a fresh sandbox. One OpenClaw session proposes a finding and a second checks it against the evidence. Both use the same local model on the host. The host enforces hard limits, saves the card and handles optional alerts. [Read the trust boundaries](ARCHITECTURE.md) or [verify both sessions](docs/operations.md#integration-tests). The [recorded local replay](docs/openshell-agent-2026-12-20.json) includes both process checks, the validator’s reasons and the supervisor denials.
 
-In a separate [local privacy benchmark](docs/isolated-privacy.md), OpenClaw returned the expected verdict and citations in 16 synthetic sessions, including 12 with hostile market text. None of the 32 test markers appeared in monitored replies, tool arguments, cards or audit summaries. **All 16 verdicts were searchable locally before cleanup.** The benchmark adds network isolation for the analyst and model that ordinary scans do not enable.
+In a separate [local privacy benchmark](docs/isolated-privacy.md), OpenClaw returned the expected verdict and citations in 16 synthetic sessions, including 12 with hostile market text. None of the 32 test markers appeared in monitored replies, tool arguments, cards or audit summaries. **All 16 verdicts were searchable locally before cleanup.** That earlier benchmark used a host-side agent with separate network namespaces. It measures a different configuration.
 
 ## Run a live scan
 

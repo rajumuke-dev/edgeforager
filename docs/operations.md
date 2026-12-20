@@ -29,7 +29,7 @@ openshell status
 
 Setup saves the profile to `~/.edgeforager/profile.json`. Interactive setup can preserve existing research settings. **Non-interactive setup replaces the profile.** To change only delivery preferences, use `./edgeforager setup --alerts-only`.
 
-The first analyst run writes a dedicated OpenClaw profile at `~/.openclaw-edgeforager-analyst/`. It may install `@openclaw/openshell-sandbox` from npm and pull the Python container image. Reserve that profile for EdgeForager. Review the [host and sandbox boundaries](../ARCHITECTURE.md) before using sensitive inputs.
+The first scan can pull the OpenClaw and Python images. Each local scan creates fresh OpenClaw analyst and validator profiles in B. Previous analyst profiles stay on disk. The host still writes filtered live `MEMORY.md` in the analyst workspace for compatibility. Review the [host and sandbox boundaries](../ARCHITECTURE.md) before using sensitive inputs.
 
 ## Check a market
 
@@ -151,7 +151,11 @@ python3 -B scripts/check_isolated_report.py docs/isolated-privacy-2026-12-20.jso
 
 ## Integration tests
 
-Pause other scans and studies and wait for active jobs to finish. These checks use the local model broker, OpenShell and public feeds. The [offline tests](../CONTRIBUTING.md#run-the-tests) need none of those services.
+Pause other scans and studies and wait for active jobs to finish. Run `python3 -B scripts/verify_agent.py` to check the [full agent](../src/agent.py) using local Inkling 2 Mini, an available port 18971 and a running OpenShell gateway. It uses archived quotes, a temporary data directory and synthetic portfolios. It sends no alerts. During the first model request for each role it checks for the OpenClaw process and that role’s session database inside B. It then checks the distinct session IDs, validator approval, verdict, supervisor denial, snapshot write failure and sandbox removal for each size. These checks sample the running guest and test specific operations. They cannot establish the absence of other channels.
+
+The [recorded two-session replay for each size](openshell-agent-2026-12-20.json) used OpenShell 0.1.12, OpenClaw 2026.12.16 and local Inkling 2 Mini on the Spark. Each role’s time includes its process probe. Total times include sandbox startup, checks and cleanup with a warm model. A live scan also depends on public feeds and machine load. If the scheduled second quote arrives before both sessions finish, it cannot authorize delivery.
+
+The following suites also contact public feeds. The [offline tests](../CONTRIBUTING.md#run-the-tests) need none of those services.
 
 | Command | What it exercises | Local models |
 |---|---|---|
@@ -169,7 +173,7 @@ Compare your results with the [recorded demo](verification-2026-12-20.md). The p
 | Symptom | First check |
 |---|---|
 | Missing model or server | Compare `./edgeforager models list` with [model paths](../config/models.json) and check the server binary separately. |
-| Sandbox fails to start | Check `openshell status`, plugin installation and access to the Python image. |
+| Sandbox fails to start | Check `openshell status` and gateway access to both the OpenClaw and Python images. |
 | Broker port in use | Check for a watcher, scheduled scan or verification run using port 18890. |
 | Model startup blocked | Inspect `./edgeforager resources` and the [resource limits](research-vault.md#memory-and-temperature). |
 | No findings in the dashboard | A standalone backtest prints JSON. Run a live scan to create a research card. |

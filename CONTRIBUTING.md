@@ -21,7 +21,7 @@ Changes to model routing, sandbox policies or public requests also need [integra
 |---|---|
 | CLI and scan lifecycle | [Commands](src/cli.py) · [Watcher](src/watch.py) |
 | Public feeds | [Worker](src/collector_worker.py) · [Import and screening](src/collector.py) · [Source catalog](config/sources.json) |
-| Private analysis | [OpenClaw profile](src/sandbox.py) · [Local broker](src/broker.py) · [Analyst tools](src/research_tools.py) |
+| Private analysis | [OpenClaw launcher](src/agent.py) · [Sandbox worker](src/agent_worker.py) · [Local broker](src/broker.py) · [Analyst tools](src/research_tools.py) |
 | Prices and decisions | [Calculator](src/calculator.py) · [Scoring](src/alpha_score.py) · [Validator](src/validator.py) |
 | Historical research | [Studies](src/research.py) · [Replay](src/idea_replay.py) · [Memory](src/memory_engine.py) |
 | Results and messages | [Dashboard](src/dashboard.py) · [Confirmation](src/dex_alerts.py) · [Delivery](src/notifier.py) |

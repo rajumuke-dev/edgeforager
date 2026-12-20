@@ -1,4 +1,5 @@
 version: 1
+# Historical tool-only privacy harness. Scans and studies use agent.yaml.
 # OpenShell B: Private Research Analyst
 # ZERO public internet egress. ZERO DNS to external hosts.
 # Can ONLY talk to the local host research/decision broker on 18890 if explicitly invoked.

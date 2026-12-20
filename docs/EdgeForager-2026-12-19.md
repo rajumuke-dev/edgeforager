@@ -6,7 +6,7 @@
 
 **Status.** The historical replay uses real archived quotes and hypothetical trades. These figures demonstrate why size and timing matter. The autonomous private deployment, disclosure tests and delivery controls still need end-to-end verification.
 
-> **Historical design.** This proposal predates the [implemented architecture](../ARCHITECTURE.md). OpenClaw now runs on the host and its tools run in OpenShell B. See the [offline replay](../README.md#try-it-offline) and [verification report](verification-2026-12-20.md).
+> **Historical design.** This proposal predates the [implemented architecture](../ARCHITECTURE.md). The OpenClaw analyst and its tools now run together in OpenShell B. See the [offline replay](../README.md#try-it-offline) and [verification report](verification-2026-12-20.md).
 
 ### Decisions to keep
 

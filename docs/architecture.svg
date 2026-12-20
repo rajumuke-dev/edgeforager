@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="552" viewBox="0 0 840 552" role="img" aria-labelledby="title desc">
   <title id="title">EdgeForager live Base scan</title>
-  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. OpenClaw and a local model call tools in OpenShell B, which has no public web access. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
+  <desc id="desc">Approved feeds supply the OpenShell A collector. The host combines quotes with private rules. OpenShell B runs the OpenClaw analyst and validator in two sessions with local tools. The host serves local inference. The host checks the result and saves a local research card. Only the host can send an optional chat alert.</desc>
   <style>
     text { font-family: "Liberation Sans", Arial, sans-serif; fill: #132e46 }
     .label { font-size: 15px; font-weight: 700; letter-spacing: 1.25px }
@@ -44,28 +44,28 @@
     <text x="22" y="122" class="detail">Polymarket and Hacker News</text>
   </g>
   <g transform="translate(24 206)">
-    <rect class="host" width="382" height="140" rx="13"/>
-    <text x="22" y="32" class="label mint">02   /   TRUSTED HOST</text>
-    <text x="22" y="68" class="name white">OpenClaw + local model</text>
-    <text x="22" y="98" class="detail light">Investigate the quote using your</text>
-    <text x="22" y="122" class="detail light">rules, positions and past results.</text>
-  </g>
-  <g transform="translate(484 206)">
-    <rect class="sandbox" width="332" height="140" rx="13"/>
+    <rect class="sandbox" width="382" height="140" rx="13"/>
     <g class="icon" stroke="#006253" transform="translate(33 28)">
       <path d="M0-11 10-7v7Q10 7 0 12Q-10 7-10 0v-7Z"/><path d="m-4 0 3 3 5-6"/>
     </g>
-    <text x="56" y="33" class="label teal">OPENSHELL B</text>
-    <text x="22" y="68" class="name">Analyst tools</text>
-    <text x="22" y="98" class="detail">Read staged inputs.</text>
-    <text x="22" y="122" class="detail">No public web or chat access.</text>
+    <text x="56" y="33" class="label teal">02   /   OPENSHELL B</text>
+    <text x="22" y="68" class="name">OpenClaw agents</text>
+    <text x="22" y="98" class="detail">The analyst proposes a finding.</text>
+    <text x="22" y="122" class="detail">The validator checks it against limits.</text>
+  </g>
+  <g transform="translate(484 206)">
+    <rect class="host" width="332" height="140" rx="13"/>
+    <text x="22" y="32" class="label mint">TRUSTED HOST</text>
+    <text x="22" y="68" class="name white">Local model</text>
+    <text x="22" y="98" class="detail light">Both sessions use the same</text>
+    <text x="22" y="122" class="detail light">model through a local broker.</text>
   </g>
   <g transform="translate(24 388)">
     <rect class="host" width="382" height="140" rx="13"/>
-    <text x="22" y="32" class="label mint">03   /   TRUSTED HOST</text>
-    <text x="22" y="68" class="name white">Validate and save</text>
-    <text x="22" y="98" class="detail light">Check sources, costs and limits.</text>
-    <text x="22" y="122" class="detail light">Save a card to the local dashboard.</text>
+    <text x="22" y="32" class="label mint">LOCAL OUTPUT</text>
+    <text x="22" y="68" class="name white">Research card</text>
+    <text x="22" y="98" class="detail light">The host enforces hard limits and</text>
+    <text x="22" y="122" class="detail light">saves the card to your dashboard.</text>
   </g>
   <g transform="translate(484 388)">
     <rect class="outside" width="332" height="140" rx="13"/>

@@ -1,0 +1,10 @@
+version: 1
+# OpenShell B runs the whole analyst. Model requests travel over sandbox exec
+# stdio to a host-controlled broker. B needs no outbound network destinations.
+filesystem_policy:
+  include_workdir: true
+  read_only: [/app, /bin, /usr, /lib, /proc, /dev/urandom, /etc, /var/log]
+  read_write: [/tmp, /dev/null]
+landlock:
+  compatibility: best_effort
+network_policies: {}

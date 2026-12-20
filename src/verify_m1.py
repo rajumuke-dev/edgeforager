@@ -20,7 +20,6 @@ from .cli import run_single_cycle
 from .collector import verify_paired_requests
 from .config import PortfolioProfile, UserProfile
 from .edge_rules import EdgeRules
-from .sandbox import probe_sandbox_egress_denial
 
 
 def run_verification(test_model_switch: bool = False) -> int:
@@ -44,8 +43,10 @@ def run_verification(test_model_switch: bool = False) -> int:
         )
         res_small = run_single_cycle(
             prof_small, block=block, live=True, pinned_block=block, strategy_id="m1-small",
-            manager=manager, broker=broker, edge_rules=m1_rules,
+            manager=manager, broker=broker, probe_agent=True, edge_rules=m1_rules,
         )
+        for role in ("analyst", "validator"):
+            print(f"      OpenClaw {role} in B:", res_small["probes"][role])
         print(
             f"      Mandate A verdict={res_small['card']['verdict']} "
             f"net={res_small['card']['authoritative_numbers']['net_usdc']:+.4f} USDC "
@@ -76,7 +77,7 @@ def run_verification(test_model_switch: bool = False) -> int:
 
         # Supervisor-verified OpenShell DENIAL
         print("\n[4/5] Probing OpenShell B egress denial (https://example.com/)...")
-        denial = probe_sandbox_egress_denial(res_small["sandbox"])
+        denial = res_small["probes"]["network"]
         print(f"      Probe exit={denial['probe_exit_code']} supervisor_denied={denial['supervisor_denied']}")
         for line in denial["denied_log_lines"]:
             print(f"      LOG: {line}")

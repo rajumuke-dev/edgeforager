@@ -16,15 +16,15 @@ I'm entering **Workshop Wonders**. The recurring work is gathering quotes and ne
 
 ## How OpenClaw helps
 
-OpenClaw runs on the trusted host with Inkling 2 Mini as the local analyst. Its tools run in a dedicated NVIDIA OpenShell sandbox. They let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
+OpenClaw runs inside a dedicated NVIDIA OpenShell sandbox with its session database and tools. Inkling 2 Mini serves inference locally on the Spark. The tools let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
 
-Python calculates costs and ranks candidates. A separate host validator checks that the response cites the right snapshot and block. Even if the numbers look favorable, an invalid citation disqualifies a proposed `REVIEW`. Scores rank candidates for review. They do not forecast profit.
+Python calculates costs and ranks candidates. Inside OpenShell B, a second OpenClaw session reviews the draft against the snapshot, block, costs and portfolio limits. Both sessions use the same local model. The host enforces the hard limits against its original inputs before saving the result. Even if the numbers look favorable, an invalid citation disqualifies a proposed `REVIEW`. Scores rank candidates for review. They do not forecast profit.
 
 ## North Pole Security
 
 I am opting into the **North Pole Security award for Best Implementation of NVIDIA OpenShell**.
 
-The public collector in **OpenShell A** can reach approved market and discussion endpoints. The host combines its output with my private context. The analyst's tools in **OpenShell B** can call specific local broker routes. Public sites and messaging endpoints are outside B's network policy. The host, OpenClaw orchestration, model servers and any installed host plugins remain trusted.
+The public collector in **OpenShell A** can reach approved market and discussion endpoints. The host combines its output with my private context. The analyst and validator run together inside **OpenShell B**. B has no public web or messaging access. The host relays model requests over the OpenShell command connection. I still trust the host, the OpenShell gateway and the model server with the data they process.
 
 The demo checks three different things.
 
@@ -40,7 +40,9 @@ During setup I can reuse an existing OpenClaw Telegram or WhatsApp account, or l
 
 ## Measured on the Spark on 20 December 2026
 
-Both requests to Base contained 13,414 bytes before encryption. Their hashes matched. Inkling 2 Mini marked the smaller example for review and rejected the larger one. The smaller quote went from +0.0586 USDC to −0.0898 USDC on the very next block. That reversal became a lesson only for later replays. [See the checks and limits](docs/verification-2026-12-20.md).
+In an earlier demo with sandboxed tools and a host-side agent, both requests to Base contained 13,414 bytes before encryption. Their hashes matched. Inkling 2 Mini marked the smaller example for review and rejected the larger one. The smaller quote went from +0.0586 USDC to −0.0898 USDC on the very next block. That reversal became a lesson only for later replays. [See the checks and limits](docs/verification-2026-12-20.md).
+
+In the [local replay with both OpenClaw roles inside B](docs/openshell-agent-2026-12-20.json), the validator supported the smaller REVIEW and the larger REJECT. The harness observed both processes and their session databases, checked blocked operations and confirmed both disposable sandboxes disappeared. This replay used archived quotes and sent no messages.
 
 ## Demo video
 

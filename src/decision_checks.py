@@ -1,0 +1,93 @@
+"""Identical decision rules for the OpenShell B validator and the host save guard."""
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import re
+import sys
+from typing import Any
+
+VALID_VERDICTS = {"REVIEW", "REJECT", "EXPIRED", "INSUFFICIENT_EVIDENCE"}
+
+
+def extract_json_object(text: str) -> dict[str, Any] | None:
+    """Best-effort extraction of a JSON object from model prose."""
+    text = (text or "").strip()
+    try:
+        obj = json.loads(text)
+        if isinstance(obj, dict):
+            return obj
+    except Exception:
+        pass
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        try:
+            obj = json.loads(match.group(0))
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    return None
+
+
+def check_decision(bundle: dict, portfolio_fit: dict, parsed: dict, alpha_metrics: dict) -> dict:
+    model_verdict = str(parsed.get("verdict", "")).upper().strip()
+    if model_verdict not in VALID_VERDICTS:
+        model_verdict = "INSUFFICIENT_EVIDENCE"
+
+    validator_flags: list[str] = []
+
+    # The model must explicitly cite both identifiers. Do not coerce a boolean,
+    # float, or numeric-looking substring into a valid block.
+    cited_id = parsed.get("snapshot_id")
+    if not isinstance(cited_id, str) or not cited_id or cited_id != bundle["snapshot_id"]:
+        validator_flags.append("Missing or mismatched snapshot citation.")
+    cited_block = parsed.get("block")
+    if type(cited_block) is not int or cited_block != bundle["block"]:
+        validator_flags.append("Missing, malformed or mismatched block citation.")
+    if not parsed or str(parsed.get("verdict", "")).upper().strip() not in VALID_VERDICTS:
+        validator_flags.append("Missing or invalid verdict.")
+
+    metrics = alpha_metrics or {}
+    edge = metrics.get("expected_edge_bps")
+    no_edge = (type(edge) not in (float, int) or not math.isfinite(edge) or edge <= 0
+               or metrics.get("conviction_tier") in (None, "NO_EDGE"))
+    failed_fit = portfolio_fit.get("fits_portfolio") is not True
+    final_verdict = model_verdict
+    if model_verdict == "REVIEW" and (failed_fit or no_edge):
+        validator_flags.append("REVIEW failed the deterministic edge or portfolio check.")
+    elif model_verdict == "INSUFFICIENT_EVIDENCE" and (failed_fit or no_edge):
+        final_verdict = "REJECT"
+    rejected_by_validator = bool(validator_flags)
+    if rejected_by_validator:
+        # Even favorable economics cannot override an invalid citation.
+        final_verdict = "REJECT" if model_verdict == "REVIEW" or failed_fit or no_edge else "INSUFFICIENT_EVIDENCE"
+
+    return {"model_verdict": model_verdict, "verdict": final_verdict, "flags": validator_flags}
+
+
+def prepare_review(draft: str, inputs: Path) -> dict:
+    def read(name):
+        return json.loads((inputs / (name + ".json")).read_text())
+
+    bundle = read("snapshot")
+    fit = read("portfolio_fit")
+    metrics = read("alpha_metrics")
+    parsed = extract_json_object(draft) or {}
+    return {
+        "snapshot_id": bundle["snapshot_id"], "block": bundle["block"],
+        "draft": parsed,
+        "checks": check_decision(bundle, fit, parsed, metrics),
+        "portfolio_fit": fit,
+        "metrics": {key: metrics.get(key) for key in (
+            "instrument", "alpha_score", "conviction_tier", "expected_edge_bps",
+            "modeled_cost_bps", "edge_to_cost_ratio", "expected_pnl_usd")},
+        "rules": read("edge_rules"),
+    }
+
+
+if __name__ == "__main__":
+    report = prepare_review(sys.stdin.read(), Path("/sandbox/inputs"))
+    Path("/tmp/validation.json").write_text(json.dumps(report))
+    print(json.dumps(report["checks"]))

@@ -9,7 +9,7 @@ EdgeForager runs on the Linux machine where you enter the commands. Pick the mac
 | Scan without downloading weights | OpenClaw, OpenShell and authorized Bedrock access | [Amazon Bedrock](#amazon-bedrock) |
 | Compare several historical ideas in parallel | Full JDK 17+ and PySpark, no model | [Parallel backtests](#parallel-backtests) |
 
-**Privacy and cost.** A local scan keeps model requests on loopback. The public collector still contacts market feeds. A Bedrock scan sends analyst prompts and tool results to AWS. They can include portfolio details, mandate, orders, positions, lessons and other staged data. Each scan can make several paid requests. Use synthetic data first. Only use Bedrock for data you are authorized to share. Even with local inference on EC2, the instance stores your data. EdgeForager places no orders.
+**Privacy and cost.** For local inference, the host relays requests from OpenShell B to a loopback model server. The public collector still contacts market feeds. A Bedrock scan sends analyst prompts and tool results to AWS. They can include portfolio details, mandate, orders, positions, lessons and other staged data. Each scan can make several paid requests. Use synthetic data first. Only use Bedrock for data you are authorized to share. Even with local inference on EC2, the instance stores your data. EdgeForager places no orders.
 
 ## Choose a host
 
@@ -46,11 +46,11 @@ Under `strategy` expect one signal, one observed follow-up and zero positive fol
 
 ## Prepare for analyst scans
 
-Skip this section for backtests. Both inference options use OpenClaw on the host and OpenShell for tool isolation.
+Skip this section for backtests. Both options run the OpenClaw analyst, tools and rule checks inside OpenShell B. Local inference also runs a second OpenClaw session there to review the draft. Bedrock mode makes no additional validator call. The host CLI supports optional channel setup and alerts.
 
 1. Install the [OpenClaw CLI](https://docs.openclaw.ai/install) and [OpenShell CLI and gateway](https://github.com/ai-openshell/openshell/blob/main/docs/about/installation.mdx) for your Linux architecture. The tested versions were OpenClaw 2026.12.16 and OpenShell 0.1.12. For the microVM path use a package with the VM driver, such as the [0.1.12 Linux package](https://github.com/ai-openshell/openshell/releases/tag/v0.1.12). The [0.1.13 core release](https://github.com/ai-openshell/openshell/releases/tag/v0.1.13) omits the drivers. If you lack installation privileges, ask the host owner to prepare these tools.
 2. Run the checks below. For the microVM path, confirm the Linux user can access `/dev/kvm`. A connected gateway alone does not prove a sandbox will start.
-3. Permit first-run access to npm for the [OpenShell plugin](https://docs.openclaw.ai/gateway/openshell) and Docker Hub for the Python sandbox image. Live collection also needs the [approved feeds](../policies/collector.yaml). Keep the broker and dashboard on loopback.
+3. Allow the gateway to pull `ghcr.io/openclaw/openclaw:2026.12.16` for B and `docker.io/library/python:3.12-slim` for A. Check that the gateway supports bidirectional `sandbox exec --no-tty --no-login-shell` with the [agent check](operations.md#integration-tests). Live collection also needs the [approved feeds](../policies/collector.yaml). Keep the broker and dashboard on loopback.
 
 ```bash
 openclaw --version
@@ -92,7 +92,7 @@ A CPU-only host can use this route. Ask your administrator for a region with GPT
 ./edgeforager models probe bedrock-oss-20b --bedrock-region eu-west-1
 ```
 
-Expect `Bedrock streamed the expected tool call`. For GPT-OSS 120B, substitute `bedrock-oss-120b`. To try a full analyst run, complete [scan prerequisites](#prepare-for-analyst-scans) first. Use a fresh account or a separate data directory for paper tests. The following example keeps a new demo profile separate from the default one. The dedicated OpenClaw Bedrock profile persists across runs.
+Expect `Bedrock streamed the expected tool call`. For GPT-OSS 120B, substitute `bedrock-oss-120b`. To try a full analyst run, complete [scan prerequisites](#prepare-for-analyst-scans) first. Use a fresh account or a separate data directory for paper tests. The following example keeps a new demo profile separate from the default one. The EdgeForager data directory persists across runs. Each scan gets a fresh OpenClaw profile inside B.
 
 ```bash
 export EDGEFORAGER_HOME="$HOME/.edgeforager-bedrock-demo"
@@ -153,6 +153,6 @@ See [operations](operations.md) for profiles, monitoring and alerts, and [archit
 
 ## What was tested
 
-On 20 December 2026, a Linux DGX Spark running Python 3.12 completed the recorded case with local Inkling 2 Mini and with Bedrock GPT-OSS 20B in `eu-west-1`. Both cards recorded sandboxed `exec`, valid citations and no fallback. A single live Bedrock monitoring cycle collected both quotes, saved a card and settled the result with delivery disabled. GPT-OSS 120B passed the streamed tool-call probe. The two-idea replay produced identical JSON using Python and PySpark 4.3.0 with Corretto 21.
+In a previous test with sandboxed tools and host-side OpenClaw on 20 December 2026, a Linux DGX Spark running Python 3.12 completed the recorded case with local Inkling 2 Mini and with Bedrock GPT-OSS 20B in `eu-west-1`. Both cards recorded sandboxed `exec`, valid citations and no fallback. A single live Bedrock monitoring cycle collected both quotes, saved a card and settled the result with delivery disabled. GPT-OSS 120B passed the streamed tool-call probe. The two-idea replay produced identical JSON using Python and PySpark 4.3.0 with Corretto 21.
 
 The installer was also checked in a fresh Linux home without model weights. The EC2 instructions have not been exercised on a running instance. Check SSH, KVM, the OpenShell gateway and IAM access on your own host before relying on live scans.

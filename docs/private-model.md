@@ -2,11 +2,11 @@
 
 [Recorded Spark test, results and limits](privacy-evidence.md) · [Machine-readable evidence](private-model-run-2026-12-20.json)
 
-EdgeForager can use a tool-capable model served by an operator on the same machine. OpenClaw calls the local broker. The broker checks the advertised model alias and sends inference requests to a fixed IPv4 loopback endpoint. The name `external-openai` describes the server protocol and ownership. It does not select a cloud provider. The operator controls what the server does with prompts, caches, model weights and logs.
+EdgeForager can use a tool-capable model served by an operator on the same machine. The host relays chat requests from the agent inside OpenShell B to the local broker. The broker checks the advertised model alias and sends inference requests to a fixed IPv4 loopback endpoint. The name `external-openai` describes the server protocol and ownership. It does not select a cloud provider. The operator controls what the server does with prompts, caches, model weights and logs.
 
 ## Set up an operator endpoint
 
-Use a dedicated operating-system account and a separate machine or VM for each confidentiality boundary. Install and review OpenClaw, the official OpenShell plugin and the sandbox image before introducing sensitive inputs. Keep the dashboard off on shared hosts. Its loopback listener has no user authentication.
+Use a dedicated operating-system account and a separate machine or VM for each confidentiality boundary. Install and review OpenShell and the OpenClaw sandbox image before introducing sensitive inputs. Keep the dashboard off on shared hosts. Its loopback listener has no user authentication.
 
 1. Start the operator's server on `127.0.0.1`. It must support `GET /v1/models`, `POST /v1/chat/completions`, streaming and tool calls. Confirm the model ID and actual context limit. Disable external inference, telemetry, prompt logging and unrelated tools at the server. Restrict outbound access independently of the application.
 2. Create `models.local.json` in the [active EdgeForager home](operations.md#existing-installations), normally `~/.edgeforager`. Set the directory to mode 0700. The following is a complete example for a fictional local server. Replace the alias, port, context length and owner-only key path with the server's settings. Omit `api_key_file` only if the server accepts the literal token `local`. Use a file owned by the service user with mode 0600. Never put live keys in the repository.
@@ -38,7 +38,7 @@ Run from the checkout. The offline suite uses loopback HTTP servers and syntheti
 python3 -B -m unittest discover -s tests -p test_private_model.py -v
 ```
 
-The opt-in integration test requires a local OpenShell gateway, the OpenShell plugin already installed in the dedicated analyst profile, and public Base access from the collector. It uses two temporary sandboxes, a temporary profile and fresh synthetic data. It does not load a live user profile, trading history or chat recipient. The default launches the installed Inkling 2 Mini server on port 18941, registers it as an operator endpoint, then stops that server. An operator can instead select an existing endpoint. In that case only the broker disconnects for the outage test. The operator's server stays running.
+The separate historical integration test runs OpenClaw on the host with sandboxed tools. It requires a local OpenShell gateway, the OpenShell plugin already installed in the dedicated analyst profile, and public Base access from the collector. It uses two temporary sandboxes, a temporary profile and fresh synthetic data. It does not load a live user profile, trading history or chat recipient. The default launches the installed Inkling 2 Mini server on port 18941, registers it as an operator endpoint, then stops that server. An operator can instead select an existing endpoint. In that case only the broker disconnects for the outage test. The operator's server stays running.
 
 ```bash
 # Choose one. Adjust the catalog path for an upgraded installation.
@@ -54,7 +54,7 @@ The [16-session benchmark](isolated-privacy.md) adds two network namespaces and 
 
 ## What the operator must protect
 
-- **The trusted host.** OpenClaw, host plugins, the local broker, model servers, dashboard and optional sender run outside the analyst sandbox. Monitor and restrict those processes at the OS or infrastructure layer. Use a separately controlled collector network for market access. Do not share a persistent analyst workspace between unrelated funds.
+- **The trusted host.** Host plugins, the local broker, model servers, dashboard and optional sender run outside the analyst sandbox. Monitor and restrict those processes at the OS or infrastructure layer. Use a separately controlled collector network for market access. Do not share a persistent analyst workspace between unrelated funds.
 - **Local evidence.** Treat OpenClaw session files, sandbox workspaces, model caches, research cards, memory, audit data, source imports, backups and crash dumps as confidential. Use encrypted storage, access control and a retention policy. Exclude the directories from cloud sync and external log forwarding. Test recovery and deletion on the actual deployment.
 - **Observable metadata.** The provider can see the market, two public sizes, request timing and source network. Live market selection and timing can reveal interests. Keep messaging disabled. Even a templated alert can reveal that an internal condition was met.
 - **Limits of the test.** A literal marker check cannot rule out transformed information, side channels or other processes. The two runs use fresh sessions in one temporary analyst profile. They are a regression check for accidental carryover, not isolation between hostile tenants. A malicious host or a model service that forwards prompts is outside this test.

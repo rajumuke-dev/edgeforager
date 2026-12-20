@@ -5,7 +5,7 @@ description: Review staged market research with the EdgeForager local analyst pr
 
 # EdgeForager Private Research Skill
 
-Use only with the dedicated EdgeForager analyst profile. OpenClaw and inference run on the trusted host. The [analyst policy](../policies/analyst.yaml) restricts tool execution in OpenShell B to two local broker routes for network access. The host stages input files under `/sandbox/inputs/` with read-only permissions. This instruction file cannot enforce those settings.
+Use only with the dedicated EdgeForager analyst profile. The local OpenClaw analyst, validator and tools run inside OpenShell B under the [agent policy](../policies/agent.yaml). The trusted host provides inference. The host stages input files under `/sandbox/inputs/` with read-only permissions. This instruction file cannot enforce those settings.
 
 ## Allowed Local Research Operations
 
@@ -20,7 +20,7 @@ Use sandboxed `exec` to run `python3 /sandbox/workspace/tools.py OPERATION`. Cho
 - `compare_sizes` — Same-block Base DEX exact-size comparison (`0.07` vs `0.70 WETH`)
 - `read_social` — Sanitized, untrusted public discussions triaged by **NVIDIA Nemotron 3.5 Decision 8B**
 - `read_status` — Sanitized, untrusted operational status feed
-- `triage` — Local decision-model triage check (`http://host.openshell.internal:18890/v1/decision/triage`)
+- `triage` — Read the decision already staged by the host for this snapshot
 
 ## Security Rules
 

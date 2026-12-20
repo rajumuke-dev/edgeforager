@@ -4,7 +4,7 @@ Use the research vault to test a market hypothesis against past data. OpenClaw s
 
 ## Start a study
 
-Run these from the EdgeForager project. The standalone backtest reads local data without loading a model. The research command needs the configured local model and the existing OpenClaw analyst profile with its OpenShell plugin installed.
+Run these from the EdgeForager project. The standalone backtest reads local data without loading a model. The research command needs the configured local model and a gateway that can start the OpenClaw image.
 
 ```bash
 ./edgeforager resources
@@ -39,7 +39,7 @@ flowchart TB
 ```
 
 - **Collection.** Fixed requests fetch both Base quote sizes, a status summary and two Hacker News searches. Each search requests up to four stories. The host deduplicates, checks instruction patterns and uses local Nemotron when enabled. Suspect text and failed classifications are withheld. A classifier can miss an attack. The vault assumes every snippet and every peer contribution could be hostile.
-- **Research.** Each study gets a new temporary OpenClaw profile, local provider with no model fallback, separate workspace and a [research policy](../policies/research.yaml) with no allowed network endpoints. The host requires an observed OpenShell supervisor denial for a probe before staging study files. The probe tests one destination. It cannot certify the entire machine. OpenClaw and inference run on the host. Only the research tools run inside the sandbox.
+- **Research.** Each study gets a new temporary OpenClaw profile, local provider with no model fallback, separate workspace and the [agent policy](../policies/agent.yaml) with no allowed network endpoints. The host requires an observed OpenShell supervisor denial for a probe before staging study files. The probe tests one destination. It cannot certify the entire machine. OpenClaw sessions and tools run together inside the disposable vault. Local inference runs on the host.
 - **Collaboration.** Two to six independent OpenClaw conversations use one loaded model in turn. Each has shell and Python access in the shared vault. Researchers can leave files, check each other’s methods and read prior contributions and discovery results. Additional rounds create fresh conversations. The host supplies no personal holdings, live memory, channel credentials or order interface. The host does not import or run code from scratch space.
 - **Evaluation.** Free-form work is welcome. Only a bounded JSON proposal on an `IDEA` line is replayed by trusted host code. The first evaluator supports Base WETH/USDC, the two exact sizes, a minimum modeled spread, optional literal news terms, lookback and horizon. Other hypotheses remain notes. The host records the discovery results before showing them to peers. No evaluation after the holdout boundary is returned to them. Research results cannot update weights, memory, alert thresholds, Telegram or trades.
 

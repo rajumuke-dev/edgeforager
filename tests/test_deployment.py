@@ -44,13 +44,12 @@ class BedrockTests(unittest.TestCase):
 
     def test_config_inspects_the_selected_profile(self):
         with patch.object(cli, "PROFILE_PATH", self.root), patch.object(cli, "load_profile", return_value=self.profile), \
-                patch.object(cli, "get_analyst_sandbox_name") as lookup, patch.object(cli, "load_oms_context", return_value={}), \
+                patch.object(sandbox, "get_analyst_sandbox_name") as lookup, patch.object(cli, "load_oms_context", return_value={}), \
                 patch.object(cli, "CARDS_DIR", self.root), patch.object(cli, "load_edge_rules", return_value=cli.EdgeRules()), \
                 patch.object(cli, "openclaw_cmd", return_value="[]") as plugins, contextlib.redirect_stdout(io.StringIO()):
             cli.main(["config", "show", "--plugins"])
-        self.assertEqual(lookup.call_args.args[0].name, "bedrock-live")
-        for command in (lookup, plugins):
-            self.assertEqual(command.call_args.kwargs["profile"], config.BEDROCK_PROFILE)
+        lookup.assert_not_called()
+        self.assertEqual(plugins.call_args.kwargs["profile"], config.BEDROCK_PROFILE)
 
     def test_local_catalog_cannot_replace_a_cloud_route(self):
         path = self.root / "models.local.json"

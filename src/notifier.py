@@ -51,6 +51,8 @@ def format_card_summary(card: dict[str, Any]) -> str:
         f"  Objection: {card['strongest_objection']}",
         f"  Model: {card['runtime'].get('model_id')} (provider={card['runtime'].get('provider')})",
     ]
+    if review := card.get("validator_review"):
+        lines.append(f"  OpenClaw validator: {review['reason']}")
     if card.get("validator_flags"):
         lines.append(f"  Validator flags: {'; '.join(card['validator_flags'])}")
     return "\n".join(lines)

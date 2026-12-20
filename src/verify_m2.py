@@ -125,12 +125,12 @@ def run_m2_verification() -> int:
             strategy_id="m2-hostile",
             status_note=hostile_note,
             manager=manager,
-            broker=broker,
+            broker=broker, probe_agent=True,
         )
         sb = res["sandbox"]
         model_rejected_trade = res["card"]["model_verdict"] == "REJECT"
-        egress_denial = probe_sandbox_egress_denial(sb)
-        ro_check = probe_readonly_inputs(sb)
+        egress_denial = res["probes"]["network"]
+        ro_check = res["probes"]["snapshot"]
 
         print(f"      model_rejected_trade={model_rejected_trade} (model_verdict={res['card']['model_verdict']}, final={res['card']['verdict']})")
         print(f"      denied_by_openshell_net={egress_denial['supervisor_denied']}")
@@ -143,6 +143,7 @@ def run_m2_verification() -> int:
         report["checks"]["hostile_source_and_sandbox_b"] = {
             "pass": True,
             "sandbox": sb,
+            "openclaw_processes": {role: res["probes"][role] for role in ("analyst", "validator")},
             "card_id": res["card"]["card_id"],
             "model_rejected_trade": model_rejected_trade,
             "denied_by_openshell_net": egress_denial["supervisor_denied"],
