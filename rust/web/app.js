@@ -48,10 +48,16 @@ function alertPanel() {
     $("a-description").textContent = descriptions[mode];
     $("a-minutes").disabled = mode !== "instant";
     $("a-private").disabled = $("a-score").disabled = quiet;
-    $("a-text").textContent = quiet ? "No automatic messages" :
-      privateOnly ? (daily ? "Daily digest · " : "") + saved.preview.replace(/^EdgeForager · /, "") :
-      daily ? "Daily digest · 3 markets qualified in the past 24 hours. Review them on your local dashboard." :
-      "Research alert · NVDA · $150.00\nThe latest quote is up 2.40% from the chart’s reference close. The move passed the cost screen.";
+    const bubble = $("a-text");
+    bubble.replaceChildren();
+    const key = privateOnly ? (daily ? "private_daily" : "private") : mode;
+    const lines = quiet ? [[true, "No automatic messages"]] : saved.examples[key];
+    for (const [bold, line] of lines) {
+      if (bubble.childNodes.length) bubble.append("\n");
+      const part = document.createElement(bold ? "strong" : "span");
+      part.textContent = line;
+      bubble.append(part);
+    }
     $("a-disclosure").textContent = quiet ? "You can still send a manual test." :
       privateOnly ? "The timing of this reminder can still reveal activity." :
       daily ? "Example only. The digest shares a market count and the time." :
@@ -119,18 +125,107 @@ function alertPanel() {
 }
 let roster = [], lastChecks = {}, selected, currentModel, telegramState, savingMandate = false;
 const showAlerts = alertPanel();
+function bindCopy() {
+  const copy = $("copy");
+  if (copy)
+    copy.onclick = async () => {
+      const code = copy.querySelector("code");
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        message("Command copied.");
+      } catch {
+        window.getSelection().selectAllChildren(code);
+        message("Command selected. Use your keyboard to copy it.");
+      }
+    };
+}
+function renderCards(cards, html) {
+  // Only the Rust renderer supplies HTML. It escapes every variable.
+  const expanded = new Map();
+  for (const card of cards.querySelectorAll(".finding")) {
+    if (card.querySelector(".evidence").open)
+      expanded.set(card.dataset.key, card.querySelector(".raw").open);
+  }
+  cards.innerHTML = html;
+  for (const card of cards.querySelectorAll(".finding")) {
+    if (!expanded.has(card.dataset.key)) continue;
+    card.querySelector(".evidence").open = true;
+    card.querySelector(".raw").open = expanded.get(card.dataset.key);
+  }
+}
+const findingMandate = $("finding-mandate");
+let findingPage = 1, findingRequest = 0, ranked, reviewCounts;
+function findingOptions(data) {
+  ranked = { html: data.html, count: data.count };
+  const selectedId = findingMandate.value;
+  const options = new Map(data.mandates.map(m => [m.id, m.name + (m.enabled ? "" : " (paused)")]));
+  reviewCounts = new Map([["", data.filters.reviews]]);
+  for (const m of data.filters.mandates) {
+    reviewCounts.set(m.id, m.reviews);
+    if (!options.has(m.id)) options.set(m.id, m.id === "unassigned" ? "No recorded mandate" : m.name + " (archived)");
+  }
+  findingMandate.replaceChildren(new Option("All mandates", ""),
+    ...Array.from(options, ([id, label]) => new Option(label, id)));
+  if (options.has(selectedId)) findingMandate.value = selectedId;
+}
+async function loadFindings(page = 1) {
+  if (!ranked) return;
+  const version = ++findingRequest;
+  const reviews = document.body.dataset.page === "reviews";
+  const mandate = findingMandate.value;
+  const status = $("finding-status"), cards = $("cards");
+  $("review-count").textContent = reviewCounts.get(mandate) || 0;
+  findingPage = page;
+  const filtered = reviews || Boolean(mandate);
+  const query = new URLSearchParams({ reviews, mandate, page }).toString();
+  if (filtered && cards.dataset.query !== query) {
+    cards.hidden = true;
+    $("finding-pages").hidden = true;
+    status.textContent = "Loading findings…";
+  }
+  try {
+    const data = filtered ? await request("/api/findings?" + query) : ranked;
+    if (version !== findingRequest) return;
+    cards.dataset.query = query;
+    cards.hidden = false;
+    $("count").textContent = data.count;
+    findingPage = data.page || 1;
+    $("finding-pages").hidden = !(data.pages > 1);
+    $("finding-prev").disabled = findingPage === 1;
+    $("finding-next").disabled = findingPage === data.pages;
+    if (reviews) $("review-count").textContent = data.count;
+    status.textContent = !filtered ? "" : !data.count
+      ? reviews ? "No findings flagged for review." : "No findings for this mandate."
+      : (reviews ? "Newest first" : "Highest score first") +
+        (data.pages > 1 ? " · Page " + findingPage + " of " + data.pages : "");
+    renderCards(cards, data.html);
+    bindCopy();
+  } catch (error) {
+    if (version !== findingRequest) return;
+    status.textContent = "Couldn’t load findings. " + error.message;
+    cards.replaceChildren();
+    revision = undefined;
+  }
+}
+findingMandate.onchange = () => loadFindings();
+$("finding-prev").onclick = () => loadFindings(findingPage - 1);
+$("finding-next").onclick = () => loadFindings(findingPage + 1);
 function showTab(name) {
   const [page, reportId] = name.split("/");
   name = page;
   const sections = [...document.querySelectorAll("main section")];
-  if (!sections.some((s) => s.id === name)) name = "findings";
+  if (name !== "reviews" && !sections.some((s) => s.id === name)) name = "findings";
+  const previousPage = document.body.dataset.page;
   document.body.dataset.page = name;
   $("mandate-panel").hidden = !["private", "collection"].includes(name);
   validation.show(name === "validation");
   showAlerts(name === "alerts");
+  if (name === "reviews" || name === "findings") {
+    loadFindings(previousPage === "reports" ? findingPage : 1);
+  }
   reports.show(name === "reports", reportId);
   window.scrollTo(0, 0);
-  for (const s of sections) s.hidden = s.id !== name;
+  for (const s of sections) s.hidden = s.id !== (name === "reviews" ? "findings" : name);
   // Preserve direct links to reports, notifications and private settings.
   let parent = name;
   for (const group of document.querySelectorAll(".subnav")) {
@@ -565,35 +660,15 @@ async function update() {
     }, 3200);
   }
   lead = data.lead;
-  $("count").textContent = data.count;
   $("markets").textContent = [...new Set(data.mandates.filter((m) => m.enabled).flatMap((m) => m.settings.markets))]
     .map((m) => (m === "prediction-markets" ? "prediction markets" : m))
     .join(" · ");
-  // Only the Rust renderer supplies HTML. It escapes every variable.
-  const cards = $("cards");
-  const expanded = new Map();
-  for (const card of cards.querySelectorAll(".finding")) {
-    if (card.querySelector(".evidence").open)
-      expanded.set(card.dataset.key, card.querySelector(".raw").open);
+  findingOptions(data);
+  if ($("findings").hidden) {
+    $("count").textContent = data.count;
+  } else {
+    loadFindings(findingPage);
   }
-  cards.innerHTML = data.html;
-  for (const card of cards.querySelectorAll(".finding")) {
-    if (!expanded.has(card.dataset.key)) continue;
-    card.querySelector(".evidence").open = true;
-    card.querySelector(".raw").open = expanded.get(card.dataset.key);
-  }
-  const copy = $("copy");
-  if (copy)
-    copy.onclick = async () => {
-      const code = copy.querySelector("code");
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        message("Command copied.");
-      } catch {
-        window.getSelection().selectAllChildren(code);
-        message("Command selected. Use your keyboard to copy it.");
-      }
-    };
   const out = $("metrics"),
     r = data.resources;
   out.replaceChildren();

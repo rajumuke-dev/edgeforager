@@ -125,6 +125,13 @@ fn send_before(n: &Value, message: &str, expires_at: Option<i64>) -> &'static st
     if n["mode"] == "telegram-bot" {
         return telegram::send(n, message, expires_at);
     }
+    let formatted;
+    let message = if ch == "telegram" {
+        formatted = telegram::markdown(message);
+        &formatted
+    } else {
+        message
+    };
     match channels::run(
         strval(&n["openclaw_profile"]),
         &[
@@ -235,6 +242,20 @@ fn enqueue(path: &Path, n: &Value, topic: &str, t: i64) -> Result<&'static str> 
     )?;
     Ok("digest-queued")
 }
+pub(super) const REMINDER: &str =
+    "EdgeForager · Private reminder\nOpen Findings → For review on your local dashboard.";
+pub(super) fn digest_message(private: bool, count: i64) -> String {
+    let detail = if private {
+        String::new()
+    } else {
+        let markets = if count == 1 { "market" } else { "markets" };
+        format!("{count} {markets} qualified in the 24 hours ending at 08:00 UTC.\n")
+    };
+    format!(
+        "EdgeForager · Daily digest\n{detail}Open Findings → For review on your local dashboard."
+    )
+}
+
 fn flush(
     path: &Path,
     n: &Value,
@@ -258,13 +279,7 @@ fn flush(
     if count == 0 {
         return Ok("empty");
     }
-    let message = if n["scheduled_only"] == true {
-        "EdgeForager · Daily digest\nCheck your local research dashboard.".to_owned()
-    } else {
-        format!(
-            "EdgeForager · Daily digest\nMarkets worth reviewing in the 24 hours ending at 08:00 UTC: {count}. Check the local dashboard for details. These are historical observations."
-        )
-    };
+    let message = digest_message(n["scheduled_only"] == true, count);
     let mut daily = n.clone();
     daily["cooldown_seconds"] = json!(60);
     dispatch(path, &daily, "daily-digest", period, false, None, || {
@@ -384,7 +399,7 @@ fn scoped_facts(
             "WETH/USDC".into(),
             stamp(&card["observed_utc"])? / 1000,
             format!(
-                "WETH/USDC on Base · block {block}\n{buy} quoted a lower buy price than the sell price on {sell}. The gap covered fees, price impact and estimated network costs in the simulation. It can vanish in a single block. Recheck both quotes."
+                "WETH/USDC · Base · Block {block}\nBuy quote from {buy} → sell quote from {sell}\nThe simulated gap covered fees, price impact and network costs."
             ),
         ));
     }
@@ -409,25 +424,87 @@ fn scoped_facts(
     if !allowed || top["currency"] != "USD" || price <= 0. || change == 0. {
         return None;
     }
-    let direction = if change > 0. { "up" } else { "down" };
     Some((
         symbol.into(),
         top["observed_ts"].as_i64()?,
-        format!(
-            "{symbol} · ${price:.4}\nThe latest quote is {direction} {:.2}% from the chart's reference close. The move passed the cost screen. Check whether the next quote holds or reverses the move.",
-            change.abs()
-        ),
+        quote_text(symbol, price, change, top),
     ))
 }
+
+fn usd(value: f64) -> String {
+    let mut s = format!("${value:.4}");
+    for _ in 0..2 {
+        if s.ends_with('0') {
+            s.pop();
+        }
+    }
+    s
+}
+
+fn quote_text(symbol: &str, price: f64, change: f64, top: &Value) -> String {
+    let up = change > 0.;
+    let close =
+        number(&top["prev_close"]).filter(|&v| v > 0. && if up { v < price } else { v > price });
+    let extreme = if up {
+        number(&top["day_high"]).filter(|&v| v >= price)
+    } else {
+        number(&top["day_low"]).filter(|&v| v > 0. && v <= price)
+    };
+    let level = usd(extreme.unwrap_or(price));
+    let reference = close.map_or("the reference close".into(), usd);
+    let move_pct = if change.abs() < 0.01 {
+        format!("{change:+.3}")
+    } else {
+        format!("{change:+.2}")
+    };
+    let mut text = format!("{symbol} · {} ({move_pct}%)\nYahoo Finance", usd(price));
+    if close.is_some() {
+        text.push_str(&format!(" · Reference close {reference}"));
+    } else {
+        text.push_str(" · Change from reference close");
+    }
+    if let Some(v) = number(&top["relative_change_pct"]) {
+        text.push_str(&format!("\n{v:+.2} percentage points vs QQQ"));
+    }
+    text.push_str("\nThe move passed the cost screen.\n\nNext check\n");
+    let (side, turn, label) = if up {
+        ("above", "falls", "session high")
+    } else {
+        ("below", "rises", "session low")
+    };
+    let marker = if extreme.is_some() {
+        format!("{level} ({label})")
+    } else {
+        level
+    };
+    text.push_str(&format!("• If a fresh quote moves {side} {marker}, check whether the next quote holds there.\n• If it {turn} toward {reference}, check whether a new scan still clears costs."));
+    text
+}
+
 fn render(date: &DateTime<Utc>, text: &str, demo: bool) -> String {
     let title = if demo {
         "DEMO · Historical replay"
     } else {
         "Research alert"
     };
+    let (headline, body) = text.split_once('\n').unwrap_or((text, ""));
     format!(
-        "EdgeForager · {title}\n{}\n{text}\nNo trade was placed.",
+        "EdgeForager · {title}\n{headline}\n{}\n{body}\n\nNo trade was placed.",
         date.format("%d %b %Y %H:%M:%S UTC")
+    )
+}
+
+pub(super) fn example() -> String {
+    let quote = quote_text(
+        "NVDA",
+        153.60,
+        2.4,
+        &json!({"prev_close":150.,"day_high":154.20}),
+    );
+    render(
+        &DateTime::from_timestamp(1796392800, 0).unwrap(),
+        &quote,
+        false,
     )
 }
 
@@ -488,7 +565,7 @@ fn reason(card: &Value, n: &Value, check: Option<&Recheck>, demo: bool) -> &'sta
         if !c.eligible || c.net <= 0. || !(min..=100.).contains(&c.score) {
             return "recheck-failed";
         }
-        text.push_str(&format!("\nBoth quotes cleared costs {}s apart on the same route. The second check was at block {}. Prices between checks are unknown.",c.t-observed,c.block));
+        text.push_str(&format!("\nRechecked {}s later at block {}. Both snapshots cleared costs. Prices between checks are unknown.\n\nNext check\nRefresh both pools in the same block and recalculate costs. The gap can vanish in one block.",c.t-observed,c.block));
         // A refresh never extends the deadline of the original observation.
         let remaining = observed.saturating_add(RECHECK_AGE).saturating_sub(c.t);
         max_age = max_age.min(CAPTURE_AGE).min(remaining);
@@ -511,7 +588,7 @@ fn reason(card: &Value, n: &Value, check: Option<&Recheck>, demo: bool) -> &'sta
             .unwrap_or("state-unavailable");
     }
     let message = if n["scheduled_only"] == true {
-        "EdgeForager · Check your local research dashboard.".to_owned()
+        REMINDER.to_owned()
     } else {
         render(&date, &text, demo)
     };
@@ -701,6 +778,40 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn quote_levels_use_only_public_fields_and_fall_back_to_the_quote() {
+        let quote = quote_text(
+            "TEST",
+            97.75,
+            -2.25,
+            &json!({"prev_close":100.00,"day_low":96.8912,
+            "relative_change_pct":-1.3,"day_high":101.90,"next_check":"PRIVATE","modeled_cost_bps":77.77}),
+        );
+        for expected in [
+            "TEST · $97.75 (-2.25%)",
+            "Reference close $100.00",
+            "below $96.8912 (session low)",
+            "rises toward $100.00",
+            "-1.30 percentage points vs QQQ",
+        ] {
+            assert!(quote.contains(expected), "{expected}");
+        }
+        for private in ["PRIVATE", "77.77", "101.90"] {
+            assert!(!quote.contains(private));
+        }
+        let fallback = quote_text(
+            "SI=F",
+            45.125,
+            2.,
+            &json!({"day_high":42.0,"prev_close":46.0}),
+        );
+        assert!(
+            fallback.contains("above $45.125")
+                && fallback.contains("falls toward the reference close")
+        );
+        assert!(!fallback.contains("session high"));
+        assert!(example().contains("above $154.20 (session high)"));
+    }
+    #[test]
     fn digest_window_and_privacy() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("alerts.sqlite3");
@@ -716,7 +827,7 @@ mod tests {
         assert_eq!(flush(&path, &other, t, |_| panic!())?, "empty");
         assert_eq!(
             flush(&path, &n, t, |s| {
-                assert!(s.contains(": 2.") && !s.contains("NVDA"));
+                assert!(s.contains("2 markets qualified") && !s.contains("NVDA"));
                 "sent"
             })?,
             "sent"
@@ -729,7 +840,7 @@ mod tests {
             flush(&path, &n, t + 86400, |s| {
                 assert_eq!(
                     s,
-                    "EdgeForager · Daily digest\nCheck your local research dashboard."
+                    "EdgeForager · Daily digest\nOpen Findings → For review on your local dashboard."
                 );
                 "sent"
             })?,

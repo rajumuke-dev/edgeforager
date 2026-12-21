@@ -1,3 +1,48 @@
+#review-count:not(:empty) {
+  display: inline-block;
+  min-width: 1.65em;
+  margin-left: 2px;
+  border-radius: 1em;
+  padding: 1px 6px;
+  background: #17383d;
+  color: var(--accent);
+  font-size: 0.85em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.finding-tools {
+  justify-content: flex-start;
+  margin-bottom: 16px;
+}
+.finding-tools label {
+  margin: 0;
+  font-size: 14px;
+}
+.finding-tools #finding-mandate {
+  width: min(100%, 360px);
+  text-overflow: ellipsis;
+}
+#finding-status {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .finding-tools { gap: 8px; }
+  .finding-tools #finding-mandate { width: 100%; }
+  #finding-status { margin: 0 auto 0 0; }
+}
+.finding-tools button {
+  padding: 6px 14px;
+  font-size: 14px;
+}
+.subnav[data-parent="findings"] a {
+  white-space: nowrap;
+}
+@media (max-width: 420px) {
+  .subnav[data-parent="findings"] {
+    gap: 0 10px;
+    font-size: 12px;
+  }
+}
 .finding {
   --loss: #ffb998;
 }

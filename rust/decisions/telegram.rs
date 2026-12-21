@@ -9,7 +9,41 @@ use std::{
 };
 
 const TEST: &str = "EdgeForager · Test alert\nMo is ready to send research alerts to this private chat. No action is needed.";
-const PRIVATE: &str = "EdgeForager · Check your local research dashboard.";
+// Keep plain text for the CLI and other channels. Telegram's direct API
+// takes UTF-16 entity offsets, while OpenClaw renders Markdown itself.
+fn lines(text: &str) -> impl Iterator<Item = (bool, &str)> {
+    let market = text.starts_with("EdgeForager · Research alert\n")
+        || text.starts_with("EdgeForager · DEMO · Historical replay\n");
+    text.lines()
+        .enumerate()
+        .map(move |(i, line)| (i == 0 || (i == 1 && market) || line == "Next check", line))
+}
+
+pub(super) fn markdown(text: &str) -> String {
+    lines(text)
+        .map(|(bold, line)| {
+            if bold {
+                format!("**{line}**")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn entities(text: &str) -> Vec<Value> {
+    let mut offset = 0;
+    let mut result = Vec::new();
+    for (bold, line) in lines(text) {
+        let length = line.encode_utf16().count();
+        if bold && length > 0 {
+            result.push(json!({"type":"bold","offset":offset,"length":length}));
+        }
+        offset += length + 1;
+    }
+    result
+}
 
 #[derive(clap::Subcommand)]
 pub enum AlertCommand {
@@ -126,7 +160,7 @@ fn send_direct(
     }
     let result = call(
         "sendMessage",
-        json!({"chat_id":id.parse::<u64>()?,"text":text,"protect_content":true,"link_preview_options":{"is_disabled":true}}),
+        json!({"chat_id":id.parse::<u64>()?,"text":text,"entities":entities(text),"protect_content":true,"link_preview_options":{"is_disabled":true}}),
     )?;
     ensure!(private_receipt(&result, id), "No private message receipt");
     Ok("sent")
@@ -275,8 +309,14 @@ fn status(n: &Value) -> Value {
     json!({"configured":n["channel"]=="telegram" && n["mode"]!="local","authorized":authorized(n),
        "dedicated":n["mode"]=="telegram-bot","delivery":n["delivery"],"private":n["scheduled_only"],
        "min_score":n["min_score"],"cooldown_seconds":n["cooldown_seconds"],"test":receipt,
-       "preview":PRIVATE,"revision":revision(n)})
+       "preview":alerts::REMINDER,"examples":previews(),"revision":revision(n)})
 }
+fn previews() -> Value {
+    let formatted = |text: &str| json!(lines(text).collect::<Vec<_>>());
+    json!({"instant":formatted(&alerts::example()),"daily":formatted(&alerts::digest_message(false, 3)),
+        "private":formatted(alerts::REMINDER),"private_daily":formatted(&alerts::digest_message(true, 0))})
+}
+
 pub fn summary() -> Result<Value> {
     Ok(status(&alerts::notifications(
         &profile()?["notifications"],
@@ -294,7 +334,11 @@ fn preferences_lock() -> Result<fs::File> {
 pub fn command(cmd: AlertCommand) -> Result<()> {
     match cmd {
         AlertCommand::Pair => pair()?,
-        AlertCommand::Status => println!("{:#}", summary()?),
+        AlertCommand::Status => {
+            let mut status = summary()?;
+            status.as_object_mut().unwrap().remove("examples");
+            println!("{status:#}");
+        }
         AlertCommand::Code => {
             let _guard = preferences_lock()?;
             let n = alerts::notifications(&profile()?["notifications"])?;
@@ -421,6 +465,7 @@ mod tests {
                             sent = true;
                             assert_eq!(body["chat_id"], 123456);
                             assert_eq!(body["text"], TEST);
+                            assert_eq!(body["entities"],json!([{"type":"bold","offset":0,"length":"EdgeForager · Test alert".encode_utf16().count()}]));
                             assert_eq!(body["protect_content"], true);
                             json!({"message_id":1,"chat":{"type":"private","id":123456}})
                         }
@@ -434,6 +479,34 @@ mod tests {
             assert_eq!(sent, expected == "sent");
         }
         Ok(())
+    }
+    #[test]
+    fn both_telegram_routes_emphasize_the_same_lines() {
+        let text = alerts::example();
+        let md = markdown(&text);
+        assert!(md.starts_with("**EdgeForager · Research alert**\n**NVDA · $153.60 (+2.40%)**"));
+        assert!(md.contains("\n**Next check**\n"));
+        assert_eq!(md.replace("**", ""), text);
+        let encoded: Vec<_> = text.encode_utf16().collect();
+        let headings: Vec<_> = entities(&text)
+            .iter()
+            .map(|entity| {
+                assert_eq!(entity["type"], "bold");
+                let start = entity["offset"].as_u64().unwrap() as usize;
+                let length = entity["length"].as_u64().unwrap() as usize;
+                String::from_utf16(&encoded[start..start + length]).unwrap()
+            })
+            .collect();
+        assert_eq!(
+            headings,
+            [
+                "EdgeForager · Research alert",
+                "NVDA · $153.60 (+2.40%)",
+                "Next check"
+            ]
+        );
+        assert_eq!(entities("🚀\nNext check")[1]["offset"], 3);
+        assert_eq!(entities(alerts::REMINDER).len(), 1);
     }
     #[test]
     fn telegram_checks_private_destination_and_receipt() {

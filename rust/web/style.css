@@ -790,6 +790,7 @@ footer {
     monospace;
   margin-left: 3px;
 }
+#finding-mandate,
 #reports select {
   background: #1a1b36;
   border: 1px solid var(--line);

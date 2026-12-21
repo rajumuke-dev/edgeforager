@@ -72,6 +72,7 @@
       <main>
         <div class="subnav" role="navigation" aria-label="Findings" data-parent="findings" hidden>
           <a href="#/findings">Ranked findings</a>
+          <a href="#/reviews">For review <span id="review-count"></span></a>
           <a href="#/reports">Saved reports</a>
           <span id="markets"></span>
         </div>
@@ -105,7 +106,16 @@
             <button class="primary">Create mandate</button></footer>
           </form>
         </dialog>
-        <section id="findings" aria-label="Ranked findings">
+        <section id="findings" aria-label="Findings">
+          <div class="line finding-tools">
+            <label for="finding-mandate">Research mandate</label>
+            <select id="finding-mandate"><option value="">All mandates</option></select>
+            <small id="finding-status" role="status"></small>
+            <div id="finding-pages" hidden>
+              <button type="button" id="finding-prev">Previous</button>
+              <button type="button" id="finding-next">Next</button>
+            </div>
+          </div>
           <div id="cards"></div>
         </section>
         <section id="alerts" hidden>
@@ -155,7 +165,7 @@
                 <div class="eyebrow">Phone preview</div>
                 <div id="a-bubble">
                   <img src="/mo-solo.png" width="52" height="52" alt="" />
-                  <div><strong>EdgeForager</strong><p id="a-text"></p></div>
+                  <p id="a-text"></p>
                 </div>
                 <small id="a-disclosure"></small>
               </article>

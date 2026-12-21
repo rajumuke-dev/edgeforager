@@ -120,7 +120,9 @@ Choose a command based on what you want to do next.
 | `./edgeforager run --asset-class crypto --live` | Override the saved markets for one dedicated Base scan |
 | `./edgeforager dashboard --terminal` | Read ranked findings over SSH |
 
-Open **Findings** to inspect each verdict and its evidence. A `REVIEW` verdict means an idea merits investigation. The score ranks candidates and does not predict returns.
+Open [**Findings → For review**](http://127.0.0.1:18895/#/reviews) to see all saved `REVIEW` decisions, newest first, including historical replays. The badge counts decisions, so the same market can appear more than once. Select **Research mandate** to narrow either **Ranked findings** or **For review**. **No recorded mandate** includes older decisions without a mandate ID. The selection only changes what you see.
+
+Open **Ranked findings** to inspect each verdict and its evidence. A `REVIEW` verdict means an idea merits investigation. The score ranks candidates and does not predict returns.
 
 Select **View decision report** on any finding to see the saved snapshot, analyst recommendation, review checks and any later paper outcome. **Findings → Saved reports** lists recent decisions and completed studies. A decision link stays tied to that card even if another scan uses the same block.
 
@@ -152,6 +154,8 @@ Run `./edgeforager alerts status` to check the configuration without showing the
 Start `./edgeforager dashboard` and open [Settings → Alerts](http://127.0.0.1:18895/#/alerts). Choose **Immediate**, **Daily digest** or **Muted**. To save, run `./edgeforager alerts code` on the host and paste the single-use code into **Owner approval** within five minutes. Only people you trust should have access to the host account.
 
 ![Telegram delivery options and private reminder preview with an example profile](docs/telegram-alerts.png)
+
+The **Phone preview** shows an example without messaging your chat. Immediate stock and futures alerts include the quote time, move from the reference close and price levels to check on a fresh quote. Base alerts identify the route and the two blocks checked. Private reminders omit these details.
 
 Open **Findings** and select **Start research** if monitoring is off. **Settings → Alerts** shows delivery for each mandate. Every enabled mandate uses the paired chat. Pausing or changing a mandate prevents its pending findings from triggering immediate alerts. Immediate alerts require a fresh, validated finding and default to a minimum score of 70 with a one-hour cooldown per market. The daily digest checks the previous 24 hours on the first watch cycle after 08:00 UTC and skips empty days. **Send a private reminder only** hides market details and counts. Telegram still sees the destination and timing.
 

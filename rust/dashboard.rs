@@ -1,3 +1,4 @@
+mod filters;
 mod findings;
 mod reports;
 use crate::{read_json, research::validation, state};
@@ -278,7 +279,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
         .max_by_key(|c| txt(&c["created_utc"]))
         .map(|c| txt(&c["card_id"]));
     Ok(
-        json!({"activity":act,"lead":lead,"count":cards.len(),"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
+        json!({"activity":act,"lead":lead,"count":cards.len(),"filters":filters::counts(&state())?,"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
@@ -480,6 +481,10 @@ fn handler(
         ),
         "/api/validation" => Reply::dynamic(json_type, serde_json::to_vec(&validation::list()?)?),
         "/mo.json" => Reply::dynamic(json_type, serde_json::to_vec(&activity()?)?),
+        p if p.starts_with("/api/findings?") => Reply::dynamic(
+            json_type,
+            filters::page(&state(), &p["/api/findings?".len()..], limit)?,
+        ),
         "/api/summary" => Reply::dynamic(json_type, summary_bytes(limit)?),
         _ => return Err(HttpError::new(404, "Unknown route")),
     })
