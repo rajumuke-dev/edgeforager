@@ -43,7 +43,7 @@ pub(crate) struct Quote {
     fee: i128,
     carry: i128,
     half: bool,
-    mid: f64,
+    pub(super) mid: f64,
 }
 
 impl Quote {

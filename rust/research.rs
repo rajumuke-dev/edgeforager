@@ -2,6 +2,7 @@
 //! Agent output can propose a bounded rule. It cannot supply prices or orders.
 pub(crate) mod history;
 mod market;
+mod register;
 mod replay;
 mod study;
 pub(crate) mod validation;

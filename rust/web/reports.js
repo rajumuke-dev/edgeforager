@@ -598,8 +598,8 @@ const reports = (() => {
       const response = event(
         log,
         n.finished_utc,
-        name + " returned " + (test ? "a proposal" : "notes"),
-        test
+        name + " returned " + (n.rule_source === "host" ? "an interpretation" : test ? "a proposal" : "notes"),
+        test && n.rule_source !== "host"
           ? "Proposed “" + test.idea.name + "”."
           : summary.length > 215
             ? summary.slice(0, 212) + "…"
@@ -630,7 +630,7 @@ const reports = (() => {
       const locked = event(
         log,
         r.frozen_utc,
-        "Host froze the proposed rules",
+        r.plan ? "Host recorded the scheduled rule" : "Host froze the proposed rules",
         number(r.tests_requested) +
           (r.tests_requested === 1 ? " rule" : " rules") +
           " locked before any holdout test.",
@@ -668,6 +668,30 @@ const reports = (() => {
     if (data.question) add(detail, "p", data.question);
     if (data.trigger_card_id)
       add(detail, "a", "View the triggering decision →", "report-link").href = path(data.trigger_card_id);
+    if (r.plan?.evidence?.total) {
+      const plan = r.plan;
+      heading("Why this study ran");
+      add(detail, "p", human(plan.reason) + " · The host selected the test before asking the model to interpret it.");
+      const evidence = plan.evidence;
+      const stats = add(detail, "div", null, "report-metrics");
+      metric(stats, number(evidence.total.observed), "Observed");
+      metric(stats, number(evidence.total.missing), "Missing");
+      metric(stats, number(evidence.total.positive), "Positive again");
+      metric(stats, number(evidence.observed_utc_days), "Dates with outcomes");
+      for (const prior of Array.isArray(plan.recent) ? plan.recent : []) {
+        const c = prior?.counts;
+        if (!c) continue;
+        add(detail, "small", prior.rule + " · " + number(c.positive) + " positive again out of " +
+          number(c.observed) + " observed · " + number(c.missing) + " missing");
+      }
+      add(detail, "p", "These reviews can share entry blocks. Their counts cannot be added together.");
+      disclosure(detail, "Coverage and research history at the decision cutoff", plan);
+      for (const n of r.contributions) {
+        heading("Model interpretation");
+        notes(add(detail, "div", null, "analyst-notes"), n);
+        if (n.nomination) disclosure(detail, "Suggested follow-up, subject to coverage and novelty checks", n.nomination);
+      }
+    }
     heading("Data snapshot");
     const d = r.discovery;
     const stats = add(detail, "div", null, "report-metrics overview");

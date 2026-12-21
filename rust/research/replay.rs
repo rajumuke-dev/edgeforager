@@ -432,6 +432,16 @@ impl History {
         let news = news_archive(&crate::state().join("news.sqlite3"), end)?;
         Ok(Self { rows, news, end })
     }
+    // Share the exact eligibility window with the discovery coverage planner.
+    pub(super) fn follow_up(&self, row: &Observation, horizon: i64) -> Option<&Observation> {
+        let target = row.quote.t + horizon;
+        let i = self
+            .rows
+            .partition_point(|r| r.quote.t < target.max(row.seen + 1));
+        self.rows
+            .get(i)
+            .filter(|r| r.quote.t <= target + 15.min(horizon / 10))
+    }
     pub fn test(&self, idea: &Idea) -> Result<V> {
         let index = size_index(idea.size_weth)?;
         let horizon = idea.horizon_seconds;
@@ -454,14 +464,8 @@ impl History {
                 continue;
             }
             let selected = idea.news_terms.is_empty() || matches > 0;
-            let target = q.t + horizon;
-            let i = self
-                .rows
-                .partition_point(|r| r.quote.t < target.max(row.seen + 1));
             let outcome = self
-                .rows
-                .get(i)
-                .filter(|r| r.quote.t <= target + lag)
+                .follow_up(row, horizon)
                 .map(|later| (later.quote.t - q.t, later.quote.bps(route, index)));
             base.add(outcome);
             if active > 0 {
