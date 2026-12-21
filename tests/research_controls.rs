@@ -174,12 +174,21 @@ exit 1
         ))
     };
     wait_for(|| attempts() == 1);
+    let activity = || client.get(format!("{url}/mo.json")).send()?.json::<Value>();
+    assert_eq!(activity()?["collecting"], true);
+    assert_eq!(activity()?["scans"], 0);
+    let validation = fs::File::create(home.join("state/validation.lock"))?;
+    validation.lock()?;
+    assert_eq!(status()["validating"], true);
+    drop(validation);
+    assert_eq!(status()["validating"], false);
     assert_eq!(post("start", "enabled", token)?.status(), 400);
     assert_eq!(change("pause", "enabled")?["research"]["mode"], "paused");
     assert_eq!(post("stop", "enabled", token)?.status(), 400);
     fs::remove_file(&hold)?;
     wait_for(|| home.join("state/audit/watch_soak.json").exists());
     assert_eq!(status()["watching"], true);
+    assert_eq!(activity()?["collecting"], false);
     for args in [&["watch", "--cycles", "1"][..], &["swarm", "--once"]] {
         assert!(cli().args(args).output()?.status.success());
     }

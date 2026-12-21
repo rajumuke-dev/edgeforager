@@ -186,7 +186,7 @@ fn inventory(profile: &str) -> Vec<Account> {
     }
     out
 }
-fn ask(label: &str) -> Result<String> {
+pub(super) fn ask(label: &str) -> Result<String> {
     print!("{label} ");
     io::stdout().flush()?;
     let mut s = String::new();
@@ -196,7 +196,7 @@ fn ask(label: &str) -> Result<String> {
     );
     Ok(s.trim().into())
 }
-fn yes(label: &str) -> Result<bool> {
+pub(super) fn yes(label: &str) -> Result<bool> {
     Ok(matches!(
         ask(&format!("{label} [y/N]"))?.to_lowercase().as_str(),
         "yes" | "y"
@@ -254,6 +254,16 @@ fn self_id(a: &Account) -> Option<String> {
     if a.id != "default" {
         return None;
     }
+    owner(&a.profile)
+}
+pub(super) fn owner(profile: &str) -> Option<String> {
+    if !valid_profile(profile) {
+        return None;
+    }
+    let cfg = read_json(directory(profile).join("openclaw.json")).ok()?;
+    configured_owner(&cfg)
+}
+pub(super) fn configured_owner(cfg: &Value) -> Option<String> {
     fn singleton(v: &Value) -> Option<String> {
         let [entry] = rows(v) else {
             return None;
@@ -265,15 +275,26 @@ fn self_id(a: &Account) -> Option<String> {
         let id = entry.strip_prefix("telegram:").unwrap_or(&entry);
         (target("telegram", id) && !id.starts_with(['-', '0'])).then(|| id.into())
     }
-    let cfg = read_json(directory(&a.profile).join("openclaw.json")).ok()?;
+
     let owner = singleton(&cfg["commands"]["ownerAllowFrom"])?;
     let tg = &cfg["channels"]["telegram"];
+    let account = &tg["accounts"]["default"];
+    if tg["enabled"] == false
+        || account["enabled"] == false
+        || tg["dmPolicy"] != "allowlist"
+        || account.get("dmPolicy").is_some_and(|v| v != "allowlist")
+    {
+        return None;
+    }
     let effective = tg["accounts"]["default"]
         .get("allowFrom")
         .unwrap_or(&tg["allowFrom"]);
     (singleton(&tg["allowFrom"])? == owner && singleton(effective)? == owner).then_some(owner)
 }
 fn recipient(a: &Account) -> Result<Option<String>> {
+    if a.channel == "telegram" {
+        return Ok(Some(self_id(a).context("Telegram requires a single allowlisted owner. Use edgeforager alerts pair for a dedicated bot.")?));
+    }
     let mut options = vec![
         "Cancel".into(),
         "Enter target manually".into(),
@@ -289,11 +310,7 @@ fn recipient(a: &Account) -> Result<Option<String>> {
         0 => Ok(None),
         4 => Ok(own),
         1 => {
-            let id = ask(if a.channel == "telegram" {
-                "Numeric chat ID after /start (never a bot token)"
-            } else {
-                "Number with +country code or group JID"
-            })?;
+            let id = ask("Number with +country code or group JID")?;
             ensure!(target(&a.channel, &id), "Invalid target");
             Ok(Some(id))
         }
@@ -462,6 +479,10 @@ pub fn configure_alerts(existing: &Value) -> Result<Value> {
     n["target"] = json!(id);
     n["openclaw_profile"] = json!(acct.profile);
     n["scheduled_only"] = json!(reminder);
+    n["pairing"] = Value::Null;
+    if acct.channel != "telegram" && n["delivery"] == "daily" {
+        n["delivery"] = json!("instant");
+    }
     let n = notifications(&n)?;
     if yes("Send one setup test now?")? && acct.connected() {
         println!(

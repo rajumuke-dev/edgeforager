@@ -16,9 +16,9 @@
 
 [![Validation of a recorded Base hypothesis with the local validator and a separate worker](validation.png)](validation.png)
 
-Open **Validation** on the [dashboard](http://127.0.0.1:18895/#/validation). Enter a question, choose a UTC window and expand **Validation mandate**. A local OpenClaw agent in OpenShell C turns your question into a test and explains what could make the result misleading. Inspect the frozen rule to check that it captures your intent. **Save mandate** also changes the defaults for future studies and live Base reviews. Running a single test keeps edits local to that test.
+Open **Test an idea** on the [dashboard](http://127.0.0.1:18895/#/validation). Enter a question, choose a UTC window and expand **Validation mandate**. A local OpenClaw agent in OpenShell C turns your question into a test and explains what could make the result misleading. Inspect the frozen rule to check that it captures your intent. **Save mandate** also changes the defaults for future studies and live Base reviews. Running a single test keeps edits local to that test.
 
-A study with a reserved period submits its proposals automatically. In **Reports**, select **Validate this hypothesis** to send a saved study rule unchanged to the form. The recorded example also bypasses model interpretation. Both use a fresh OpenShell C for scoring.
+A study with a reserved period submits its proposals automatically. In **Findings → Saved reports**, select **Validate this hypothesis** to send a saved study rule unchanged to the form. The recorded example also bypasses model interpretation. Both use a fresh OpenShell C for scoring.
 
 ```bash
 ./edgeforager validate \

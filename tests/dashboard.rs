@@ -25,7 +25,9 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
     let home = dir.path();
     let cli = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_edgeforager"));
-        cmd.env("EDGEFORAGER_HOME", home).env("PATH", "");
+        cmd.env("HOME", home)
+            .env("EDGEFORAGER_HOME", home)
+            .env("PATH", "");
         cmd
     };
     assert!(
@@ -273,5 +275,61 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         settings
     );
     assert_eq!(fs::read(home.join("profile.json"))?, profile);
+    // Use synthetic OpenClaw preferences. PATH is empty and this test never
+    // contacts a bot. The dashboard token alone cannot change alert settings.
+    fs::create_dir_all(home.join(".openclaw"))?;
+    let config = home.join(".openclaw/openclaw.json");
+    fs::write(
+        &config,
+        r#"{"commands":{"ownerAllowFrom":["telegram:12345678"]},"channels":{"telegram":{"dmPolicy":"allowlist","allowFrom":["12345678"]}}}"#,
+    )?;
+    let mut p: Value = serde_json::from_slice(&profile)?;
+    p["notifications"] =
+        json!({"mode":"openclaw-channel","channel":"telegram","target":"12345678"});
+    fs::write(home.join("profile.json"), p.to_string())?;
+    let alerts = format!("{url}/api/alerts");
+    let status = || {
+        client
+            .get(&alerts)
+            .send()?
+            .error_for_status()?
+            .json::<Value>()
+    };
+    let current = status()?;
+    assert_eq!(current["authorized"], true);
+    assert!(!current.to_string().contains("12345678"));
+    let save_alerts = |payload: &Value| {
+        client
+            .post(&alerts)
+            .header("Origin", &url)
+            .header("X-EdgeForager", token)
+            .json(payload)
+            .send()
+    };
+    let mut change = json!({"delivery":"daily","private":true,"min_score":81,"cooldown_seconds":1200,
+        "revision":current["revision"],"code":"wrong"});
+    assert_eq!(save_alerts(&change)?.status(), 400);
+    let issue = || -> anyhow::Result<Value> {
+        let key = cli().args(["alerts", "code"]).output()?;
+        assert!(key.status.success());
+        Ok(json!(String::from_utf8(key.stdout)?.trim()))
+    };
+    change["code"] = issue()?;
+    let mut unsafe_change = change.clone();
+    unsafe_change["target"] = json!("98765432");
+    assert_eq!(save_alerts(&unsafe_change)?.status(), 400);
+    let saved = save_alerts(&change)?.error_for_status()?.json::<Value>()?;
+    assert_eq!(saved["delivery"], "daily");
+    change["revision"] = saved["revision"].clone();
+    assert_eq!(save_alerts(&change)?.status(), 400);
+    change["code"] = issue()?;
+    let file = home.join("alert-code.json");
+    let mut key: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    key["expires"] = json!(1);
+    fs::write(file, key.to_string())?;
+    assert_eq!(save_alerts(&change)?.status(), 400);
+    fs::remove_file(config)?;
+    assert_eq!(status()?["authorized"], false);
+    assert!(!cli().args(["alerts", "test"]).output()?.status.success());
     Ok(())
 }

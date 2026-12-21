@@ -301,7 +301,18 @@ fn news(rows: &[V], ac: &str, t: i64, live: bool, deadline: i64) -> Result<V> {
         json!({"available":!items.is_empty(),"posts":items,"quarantined_count":withheld,"source":sources,"untrusted":true}),
     )
 }
+// Keep each active request visible to the dashboard, including setup time.
+// Dropping a marker releases its lock even on an early error.
+fn collecting() -> Option<tempfile::NamedTempFile> {
+    let marker = tempfile::Builder::new()
+        .prefix("collect-")
+        .tempfile_in(crate::state().join("activity"))
+        .ok()?;
+    marker.as_file().lock().ok()?;
+    Some(marker)
+}
 pub fn live(p: &Plan, specialist: bool) -> Result<V> {
+    let _collecting = collecting();
     p.validate()?;
     capture(&Sandbox::create()?, p, specialist, None)
 }
@@ -569,6 +580,7 @@ fn trigger(bundle: &V, last: Option<i64>, clock: i64) -> Option<(u64, i64)> {
 impl Bursts {
     pub(crate) fn collect(&mut self, plan: &Plan, specialist: bool) -> Result<V> {
         plan.validate()?;
+        let _collecting = collecting();
         let sb = Sandbox::create()?;
         let bundle = capture(&sb, plan, specialist, None)?;
         self.observe(sb, &bundle);
@@ -600,6 +612,7 @@ impl Drop for Bursts {
 }
 
 fn sample_event(sb: Sandbox, block: u64, t: i64) -> Result<()> {
+    let _collecting = collecting();
     // Reuse one public-only sandbox for the short burst. Fetch actual heads,
     // never backdate a late sample or replay missed slots in a tight loop.
     let plan = Plan::base_only(None);

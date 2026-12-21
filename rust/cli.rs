@@ -27,6 +27,9 @@ enum Cmd {
     /// Set up a local profile, private mandate, model and optional notifications
     #[command(alias = "init")]
     Setup(Box<Setup>),
+    /// Pair Telegram, manage private alert preferences or send a test
+    #[command(subcommand)]
+    Alerts(decisions::telegram::AlertCommand),
     /// Show or edit the public collection plan
     Collection(Collection),
     /// Fetch and archive public data without running an analyst
@@ -279,6 +282,12 @@ fn setup(mut a: Setup) -> Result<()> {
         p["notifications"] = decisions::notifications(
             &json!({"mode":if channel=="local"{"local"}else{"openclaw-channel"},"channel":channel,"account":a.account,"target":a.target,"openclaw_profile":a.openclaw_profile,"scheduled_only":!a.send_opportunities}),
         )?;
+        if p["notifications"]["channel"] == "telegram" {
+            ensure!(
+                decisions::telegram::authorized(&p["notifications"]),
+                "Telegram needs the single allowlisted OpenClaw owner. Use edgeforager alerts pair for a dedicated bot."
+            );
+        }
     } else if !a.non_interactive {
         p["notifications"] = decisions::configure_alerts(&p["notifications"])?;
     }
@@ -401,6 +410,7 @@ pub fn run() -> Result<()> {
     };
     match args.command {
         Cmd::Setup(a) => setup(*a)?,
+        Cmd::Alerts(a) => decisions::telegram::command(a)?,
         Cmd::Collection(c) | Cmd::Config(Config::Collection(c)) => c.run()?,
         Cmd::Collect {
             asset_class,

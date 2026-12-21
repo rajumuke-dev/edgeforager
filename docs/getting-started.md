@@ -50,7 +50,7 @@ export EDGEFORAGER_HOME="$HOME/.edgeforager-demo"
 ./edgeforager dashboard
 ```
 
-Open [the dashboard](http://127.0.0.1:18895/), then select **Collection**. Choose markets and instruments, enter any public search terms and review the public request preview before saving. Saving does not contact the feeds. Use **Private instructions** after profile setup for the analyst’s research question. A provider can observe requested symbols, keywords, IP address and timing.
+Open [the dashboard](http://127.0.0.1:18895/), then select **Settings → Data feeds**. Choose markets and instruments, enter any public search terms and review the public request preview before saving. Saving does not contact the feeds. Use **Settings → Private instructions** after profile setup for the analyst’s research question. A provider can observe requested symbols, keywords, IP address and timing.
 
 The CLI edits the same `collection.json` file. Run these commands in a second terminal to save a plan and inspect it locally.
 
@@ -82,6 +82,9 @@ An active watcher reloads collection settings between cycles. **Restart the watc
 The Base pair, pools and both WETH quote sizes are fixed. Dedicated live `crypto` scans recheck the original route and size after the decision, at least a minute after the first quote and within five minutes. Combined scans rank the general market instruments. [Collection continues during analysis](operations.md#collection-during-analysis). Public price gaps can trigger up to five extra observations. A finite live Base command can stay open for nearly five minutes after the last primary capture to finish scheduled checks. The [local history tool](operations.md#searching-local-history) lets the live researcher look for prior evidence privately.
 
 ### Research controls
+
+Check the status badge at the top right of any tab. **Running** shows the current task, including collection, scan analysis, historical research or an idea test. **Monitoring** means the watcher or schedule is on between scans. **Paused** and **Stopped** describe the research controls. An independent idea test can still run while research is paused. **Status unavailable** means the dashboard could not refresh its status. Click the badge to open **Activity** and check collections and feed errors.
+
 
 Open **Findings** on the dashboard for the same data directory as the workers. Pause and stop persist across reloads and dashboard restarts.
 

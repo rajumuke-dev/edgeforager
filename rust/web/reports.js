@@ -536,11 +536,13 @@ const reports = (() => {
       "Notification",
       !d
         ? "No delivery record is available."
-        : ["pending", "unconfirmed"].includes(d.reason)
-          ? "Delivery " + d.reason
-          : d.sent === true
-            ? "Sent"
-            : yes(d.sent, "Sent", "Not sent") + " · " + human(d.reason),
+        : d.reason === "digest-queued"
+          ? "Queued for the daily digest"
+          : ["pending", "unconfirmed"].includes(d.reason)
+            ? "Delivery " + d.reason
+            : d.sent === true
+              ? "Sent"
+              : yes(d.sent, "Sent", "Not sent") + " · " + human(d.reason),
     );
     draw(log);
     for (const r of relatedStudies(data))
@@ -869,7 +871,7 @@ const reports = (() => {
           : "Decisions and completed studies will appear here.";
         return;
       }
-      status.textContent = "Recent decisions and completed studies, newest first.";
+      status.textContent = "Review the evidence behind a finding or see what a saved study discovered.";
       if (force || selected !== target) detail.textContent = "Loading report…";
       const report = saved || (await request("/api/reports/" + encodeURIComponent(target)));
       if (seq !== version) return;

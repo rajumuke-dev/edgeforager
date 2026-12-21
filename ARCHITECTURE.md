@@ -39,7 +39,7 @@ With a local model, the researcher can ask another OpenClaw agent to check a spe
 
 ## 3. Check the idea in OpenShell C
 
-If you type a question in **Validation**, an [OpenClaw agent](rust/analyst.rs) in C turns it into a test. For “Did the price gap last a minute?”, it specifies which prices to compare, how much to buy and how long to wait. It cannot see the prices reserved for scoring. EdgeForager saves the test and closes that workspace.
+If you type a question in **Test an idea**, an [OpenClaw agent](rust/analyst.rs) in C turns it into a test. For “Did the price gap last a minute?”, it specifies which prices to compare, how much to buy and how long to wait. It cannot see the prices reserved for scoring. EdgeForager saves the test and closes that workspace.
 
 Scans and saved rules already have a test, so they skip the design step. In every case, a [separate program](rust/research/validation.rs) in a fresh OpenShell C workspace checks the original evidence against your rules. The agent cannot grade its own idea.
 
@@ -47,7 +47,7 @@ For eligible price gaps on Base, the program also checks earlier examples. It co
 
 **Where does the answer go?** [EdgeForager](rust/decisions.rs) repeats the checks and saves a research card in **Findings** on the [local dashboard](http://127.0.0.1:18895/#/findings). You can open **View decision report** to see the evidence and why an idea was accepted for review or rejected. A later observation can show whether the price difference remained. A missing observation stays unknown.
 
-Tests you run from **Validation** or **Validate this hypothesis** in a saved report appear in **Validation history**. A [study](rust/research/study.rs) that sets aside data for testing also includes the result in its report. New data can add [follow-up results after 1, 7 and 30 days](docs/validation.md#storage-and-follow-up).
+Tests you run from **Test an idea** or **Validate this hypothesis** in a saved report appear in **Validation history**. A [study](rust/research/study.rs) that sets aside data for testing also includes the result in its report. New data can add [follow-up results after 1, 7 and 30 days](docs/validation.md#storage-and-follow-up).
 
 The diagram uses [recorded prices from 5 December 2026](docs/base-calibration.md#a-real-example). After estimated costs, the first comparison showed a gain of 0.0586 USDC. A minute later it showed a loss of 0.1208 USDC. The illustration rounds those amounts to cents using $1 per USDC. No trade took place.
 
@@ -79,6 +79,12 @@ The broker records each successful request with its session and latency. Tool re
 EdgeForager stores snapshots in `state/staged`, news revisions in SQLite, cards in `state/cards`, decision traces in `state/traces` and the [validation history](rust/research/validation/runs.rs) in `state/validations`. Decision traces persist after the original snapshots expire. The local dashboard lists reports at `GET /api/reports` and serves individual reports at `GET /api/reports/{id}`. It joins records by card ID and checks snapshot and session identity. It links later paper outcomes when available. A missing record stays unknown.
 
 Study reports contain the discovery file hashes and each researcher's start, finish, available board files, calls and response. Runtime data stays out of the peer board. The dashboard sorts events by UTC time and splits the timeline into lanes only for recorded overlapping session intervals. The intervals include sandbox setup and tool use. Tools are timestamped when the broker sees their results. The dashboard preserves the order of older untimed entries without assigning synthetic times.
+
+### Telegram delivery
+
+The host checks a single owner destination before dispatch. An existing OpenClaw account uses its configured Telegram sender. With a [dedicated bot](rust/decisions/telegram.rs), the host makes HTTPS POST requests to `api.telegram.org` for `getMe`, `getWebhookInfo` and `sendMessage`. The token stays in an owner-only file outside the agents’ workspaces. Pairing sends a one-time code. Automatic messages use fixed templates. Telegram sees the recipient and timing, plus any market facts or counts the owner enables. The dashboard never accepts a bot token or a destination.
+
+The digest groups qualifying markets by a hash of the notification settings, the daily window and a hashed market identifier in `state/alerts.sqlite3`. Digest processing drops windows older than the last complete day. The delivery ledger reserves a send before making a network request to avoid duplicate messages after interruptions.
 
 ### What the tests cover
 

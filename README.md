@@ -15,11 +15,20 @@ Meet [Mo](docs/mascot.md), your market scout. Choose your data feeds, then give 
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Research cards appear on the local dashboard.
 
-[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
+[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [Telegram alerts](#set-up-telegram-alerts) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
 
-[![EdgeForager local dashboard with tabs for findings, data collection, private instructions and activity](docs/dashboard.png)](docs/dashboard.png)
+[![Example archive finding in the local dashboard with Findings, Test an idea, Settings and Activity](docs/dashboard.png)](docs/dashboard.png)
 
 [Reports and hackathon evidence](docs/reports/README.md) · [Muse vs Inkling](docs/reports/2026-12-21-muse-vs-inkling.md) · [Mobile dashboard](docs/dashboard-mobile.png) · [Collection settings](docs/collection.png) · [Rust verification results](docs/rust-verification.md)
+
+The dashboard has four tabs.
+
+| Tab | Use it to |
+|---|---|
+| [Findings](http://127.0.0.1:18895/#/findings) | Review ranked findings or open [saved reports](http://127.0.0.1:18895/#/reports) for supporting evidence. |
+| [Test an idea](http://127.0.0.1:18895/#/validation) | Try a hypothesis against saved quotes and inspect previous tests. |
+| [Settings](http://127.0.0.1:18895/#/collection) | Choose data feeds, give the analyst private instructions or configure [Telegram alerts](#set-up-telegram-alerts). |
+| [Activity](http://127.0.0.1:18895/#/system) | Check scan progress, feed errors, available models and system resources. |
 
 View [research history and coverage](docs/research-vault.md#research-register-and-experiment-selection) with `./edgeforager swarm --register`. Automatic studies run when an eligible question has enough evidence. Public collection continues while the model waits.
 
@@ -47,7 +56,7 @@ See the [recorded study](docs/base-calibration.md#a-real-example) for assumption
 
 ## Validate an idea
 
-Type a question into **Validation** and an OpenClaw agent in OpenShell C turns it into a test. You can also select **Validate this hypothesis** in a study report to reuse a saved rule. A separate program runs the test on saved prices in a fresh OpenShell workspace. Set your horizon, venue, minimum quoted size, payoff target and friction assumptions under **Validation mandate**. A saved mandate also applies to future live Base reviews.
+Type a question into **Test an idea** and an OpenClaw agent in OpenShell C turns it into a test. You can also select **Validate this hypothesis** in a study report to reuse a saved rule. A separate program runs the test on saved prices in a fresh OpenShell workspace. Set your horizon, venue, minimum quoted size, payoff target and friction assumptions under **Validation mandate**. A saved mandate also applies to future live Base reviews.
 
 The historical verifier currently measures Base WETH/USDC quote persistence. For the [recorded four-week sample](docs/validation.md#what-the-recorded-data-showed), nine of 14 positive small quotes passed the dislocation filter. None of those nine stayed positive for one minute. The default ten-outcome minimum kept the result at **insufficient evidence**.
 
@@ -55,7 +64,7 @@ The historical verifier currently measures Base WETH/USDC quote persistence. For
 
 ## Choose what to collect
 
-Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18895/). Select **Collection**, choose markets and feeds, review the **Public request preview** and click **Save collection**. After local setup, open **Findings** and select **Start research** when you're ready.
+Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18895/). Select **Settings → Data feeds**, choose markets and feeds, review the **Public request preview** and click **Save collection**. After local setup, open **Findings** and select **Start research** when you're ready.
 
 **Pause research** lets the current scan or study finish and blocks new work until you select **Resume research**. **Stop** also requests cancellation. Once cleanup finishes, **Restart research** starts a fresh scan with the saved settings. Findings and reports stay available throughout. See [research controls](docs/getting-started.md#research-controls) for schedule and CLI behavior.
 
@@ -80,7 +89,7 @@ The CLI controls the same settings. This example saves a stock and futures watch
 
 The [public schedule](docs/operations.md#collection-during-analysis) continues during analysis. A price gap on Base can trigger up to five additional observations of both sizes. The local live analyst can [search prior evidence](docs/operations.md#searching-local-history) without making an external request.
 
-**Providers can see the instruments, search terms and timing.** Keep holdings, risk limits and research questions out of public topics. After setup, use **Private instructions** for a question such as “Does the price move in AMD increase the semiconductor exposure I already have?” The analyst receives those instructions. The collector only receives the public plan.
+**Providers can see the instruments, search terms and timing.** Keep holdings, risk limits and research questions out of public topics. After setup, use **Settings → Private instructions** for a question such as “Does the price move in AMD increase the semiconductor exposure I already have?” The analyst receives those instructions. The collector only receives the public plan.
 
 See [collection controls and overrides](docs/getting-started.md#collection-controls) for venue filters, retention and scheduling.
 
@@ -106,7 +115,7 @@ Choose a command based on what you want to do next.
 
 Open **Findings** to inspect each verdict and its evidence. A `REVIEW` verdict means an idea merits investigation. The score ranks candidates and does not predict returns.
 
-Select **View decision report** on any finding to see the saved snapshot, analyst recommendation, review checks and any later paper outcome. **Reports** lists recent decisions and completed studies. A decision link stays tied to that card even if another scan uses the same block.
+Select **View decision report** on any finding to see the saved snapshot, analyst recommendation, review checks and any later paper outcome. **Findings → Saved reports** lists recent decisions and completed studies. A decision link stays tied to that card even if another scan uses the same block.
 
 The run timeline follows the recorded UTC timestamps. When two researcher sessions overlap, their activity appears side by side for that interval. It returns to one column as soon as a single session remains. A dash means the event time was unavailable. The existing research scheduler still runs workers sequentially.
 
@@ -114,13 +123,38 @@ Reports are private. Study tool arguments and results can contain research text.
 
 **Bedrock sends prompts and tool results, including private data they contain, to AWS.** Hosted inference requires a Bedrock model and an explicit `--bedrock-region` on each run or watch. AWS charges can apply. Local scans have no automatic cloud fallback.
 
+## Set up Telegram alerts
+
+Alerts are optional. Create a profile with `./edgeforager setup` first. Choose **Local only** during initial setup if you plan to pair a new bot. Use one of the following options for a single private Telegram chat.
+
+### Pair a dedicated bot
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather). Send `/newbot` and follow the prompts. Keep the token private.
+2. Send `/setjoingroups` to BotFather, select the new bot and disable group invitations. Open your new bot in a private chat and tap **Start**. Leave the bot disconnected from webhooks and other clients.
+3. On the Linux host, run `./edgeforager alerts pair` in a terminal with `systemd-ask-password` installed. EdgeForager uses the single configured OpenClaw Telegram owner when available. Otherwise, enter your numeric Telegram user ID. Enter the token only at the hidden prompt.
+4. Enter the eight-digit code from the bot in the same terminal within five minutes. Pairing replaces the previous alert destination and selects private reminders. The bot sends alerts and ignores replies.
+
+### Use an existing OpenClaw bot
+
+Run `./edgeforager setup --alerts-only` and select the existing Telegram connection. The default account must use `dmPolicy: "allowlist"`. The sole Telegram sender in `channels.telegram.allowFrom` must match the sole owner in `commands.ownerAllowFrom`. Any default-account override must agree. Group destinations are blocked. The shared bot keeps its existing command permissions.
+
+### Verify delivery and choose when to receive alerts
+
+Run `./edgeforager alerts status` to check the configuration without showing the chat ID. Run `./edgeforager alerts test` to **send one real test message**. Check the private chat on your phone. If delivery fails, confirm you tapped **Start** on the correct bot and check the [Telegram setup requirements](docs/operations.md#private-telegram-alerts).
+
+Start `./edgeforager dashboard` and open [Settings → Alerts](http://127.0.0.1:18895/#/alerts). Choose **Immediate**, **Daily digest** or **Muted**. To save, run `./edgeforager alerts code` on the host and paste the single-use code into **Owner approval** within five minutes. Only people you trust should have access to the host account.
+
+![Telegram delivery options and private reminder preview with an example profile](docs/telegram-alerts.png)
+
+Open **Findings** and select **Start research** if monitoring is off. Immediate alerts require a fresh, validated finding and default to a minimum score of 70 with a one-hour cooldown per market. The daily digest checks the previous 24 hours on the first watch cycle after 08:00 UTC and skips empty days. **Send a private reminder only** hides market details and counts. Telegram still sees the destination and timing.
+
 ## How EdgeForager works
 
 **OpenClaw** runs the agents that investigate ideas and design tests. **NVIDIA OpenShell** gives each step a separate workspace and controls what it can reach. Only the collector can contact data providers.
 
 [![OpenShell A collects data. In B an OpenClaw agent explores the idea. In C OpenClaw can design a test for a typed question and a separate program checks the numbers. Scan results appear as research cards on the dashboard.](docs/architecture.png)](docs/architecture.svg)
 
-For a scan, open **Findings** on the local dashboard. Each research card links to the evidence behind the answer. For a question you enter directly in **Validation**, see **Validation history**.
+For a scan, open **Findings** on the local dashboard. Each research card links to the evidence behind the answer. For a question you enter directly in **Test an idea**, see **Validation history**.
 
 [Follow the data through the three steps](ARCHITECTURE.md) · [See when OpenClaw designs a test](ARCHITECTURE.md#3-check-the-idea-in-openshell-c)
 
@@ -131,6 +165,7 @@ Run the offline checks from the repository root.
 ```bash
 cargo fmt --all -- --check
 cargo test --locked --all-targets
+node --test tests/*.test.cjs
 ./edgeforager --help
 ```
 

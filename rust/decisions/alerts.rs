@@ -20,7 +20,7 @@ pub(super) fn valid_profile(s: &str) -> bool {
 }
 pub(super) fn target(channel: &str, s: &str) -> bool {
     let pat = match channel {
-        "telegram" => r"^-?[0-9]{5,20}$",
+        "telegram" => r"^[1-9][0-9]{4,15}$",
         "whatsapp" => r"^(?:\+[1-9][0-9]{7,14}|[0-9]{5,24}(?:-[0-9]{5,16})?@g\.us)$",
         _ => return false,
     };
@@ -28,7 +28,7 @@ pub(super) fn target(channel: &str, s: &str) -> bool {
 }
 pub fn notifications(config: &Value) -> Result<Value> {
     let mut n = json!({"mode":"local","channel":"","target":"","account":"default","scheduled_only":true,
-        "openclaw_profile":null,"min_score":70.,"cooldown_seconds":3600,"max_age_seconds":1200});
+        "delivery":"instant","pairing":null,"openclaw_profile":null,"min_score":70.,"cooldown_seconds":3600,"max_age_seconds":1200});
     if config.is_null() {
         return Ok(n);
     }
@@ -52,7 +52,10 @@ pub fn notifications(config: &Value) -> Result<Value> {
         });
     }
     ensure!(
-        n["mode"] == "openclaw-channel"
+        (n["mode"] == "openclaw-channel"
+            || (n["mode"] == "telegram-bot" && n["channel"] == "telegram"))
+            && matches!(strval(&n["delivery"]), "instant" | "daily" | "muted")
+            && (n["delivery"] != "daily" || n["channel"] == "telegram")
             && n["openclaw_profile"].as_str().is_some_and(valid_profile)
             && target(strval(&n["channel"]), strval(&n["target"]))
             && valid_account(strval(&n["account"]))
@@ -105,10 +108,19 @@ fn receipt(status: bool, out: &Value, channel: &str) -> &'static str {
     }
 }
 pub(super) fn send(n: &Value, message: &str) -> &'static str {
-    if n["mode"] != "openclaw-channel" || notifications(n).is_err() {
+    send_before(n, message, None)
+}
+fn send_before(n: &Value, message: &str, expires_at: Option<i64>) -> &'static str {
+    if n["mode"] == "local" || notifications(n).is_err() {
         return "invalid-config";
     }
     let ch = strval(&n["channel"]);
+    if ch == "telegram" && !telegram::authorized(n) {
+        return "unauthorized";
+    }
+    if n["mode"] == "telegram-bot" {
+        return telegram::send(n, message, expires_at);
+    }
     match channels::run(
         strval(&n["openclaw_profile"]),
         &[
@@ -199,6 +211,70 @@ fn dispatch(
         params![status, until, key, observed],
     )?;
     Ok(status)
+}
+
+// Group eligible observations into 08:00 UTC windows. Store only opaque topic
+// keys, never quotes or free text. A new route or policy starts a fresh bucket.
+fn window(t: i64) -> i64 {
+    (t - 8 * 3600).div_euclid(86400)
+}
+fn enqueue(path: &Path, n: &Value, topic: &str, t: i64) -> Result<&'static str> {
+    let db = Connection::open(path)?;
+    db.execute("CREATE TABLE IF NOT EXISTS digest (route TEXT, period INTEGER, topic TEXT, PRIMARY KEY(route,period,topic))",[])?;
+    db.execute(
+        "INSERT OR IGNORE INTO digest VALUES(?,?,?)",
+        params![
+            crate::digest(n.to_string()),
+            window(t),
+            crate::digest(topic)
+        ],
+    )?;
+    Ok("digest-queued")
+}
+fn flush(
+    path: &Path,
+    n: &Value,
+    t: i64,
+    deliver: impl FnOnce(&str) -> &'static str,
+) -> Result<&'static str> {
+    if !path.exists() {
+        return Ok("empty");
+    }
+    let db = Connection::open(path)?;
+    if !db.table_exists(None, "digest")? {
+        return Ok("empty");
+    }
+    let period = window(t) - 1;
+    db.execute("DELETE FROM digest WHERE period < ?", [period])?;
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM digest WHERE route=? AND period=?",
+        params![crate::digest(n.to_string()), period],
+        |r| r.get(0),
+    )?;
+    if count == 0 {
+        return Ok("empty");
+    }
+    let message = if n["scheduled_only"] == true {
+        "EdgeForager · Daily digest\nCheck your local research dashboard.".to_owned()
+    } else {
+        format!(
+            "EdgeForager · Daily digest\nMarkets worth reviewing in the 24 hours ending at 08:00 UTC: {count}. Check the local dashboard for details. These are historical observations."
+        )
+    };
+    let mut daily = n.clone();
+    daily["cooldown_seconds"] = json!(60);
+    dispatch(path, &daily, "daily-digest", period, false, None, || {
+        deliver(&message)
+    })
+}
+pub fn digest_due() -> Result<()> {
+    let n = notifications(&crate::profile()?["notifications"])?;
+    if n["delivery"] == "daily" && telegram::authorized(&n) {
+        flush(&state().join("alerts.sqlite3"), &n, now(), |text| {
+            send(&n, text)
+        })?;
+    }
+    Ok(())
 }
 
 struct Recheck {
@@ -338,7 +414,7 @@ pub fn demo_preview(card: &Value) -> Result<String> {
 }
 
 fn reason(card: &Value, n: &Value, check: Option<&Recheck>, demo: bool) -> &'static str {
-    if n["mode"] != "openclaw-channel" {
+    if n["mode"] == "local" || n["delivery"] == "muted" {
         return "disabled";
     }
     if demo && n["scheduled_only"] == true {
@@ -400,19 +476,27 @@ fn reason(card: &Value, n: &Value, check: Option<&Recheck>, demo: bool) -> &'sta
     {
         return "stale-quote";
     }
+    if n["channel"] == "telegram" && !telegram::authorized(n) {
+        return "unauthorized";
+    }
+    if !demo && n["delivery"] == "daily" {
+        return enqueue(&state().join("alerts.sqlite3"), n, &topic, now())
+            .unwrap_or("state-unavailable");
+    }
     let message = if n["scheduled_only"] == true {
         "EdgeForager · Check your local research dashboard.".to_owned()
     } else {
         render(&date, &text, demo)
     };
+    let expires_at = (!demo).then(|| observed.saturating_add(max_age));
     dispatch(
         &state().join("alerts.sqlite3"),
         n,
         &topic,
         observed,
         demo,
-        (!demo).then(|| observed.saturating_add(max_age)),
-        || send(n, &message),
+        expires_at,
+        || send_before(n, &message, expires_at),
     )
     .unwrap_or("state-unavailable")
 }
@@ -561,6 +645,44 @@ mod tests {
         card["source_mode"] = json!("archive");
         assert_eq!(reason(&card, &n, None, false), "wrong-source");
         assert_eq!(reason(&card, &n, None, true), "demo-disabled");
+        Ok(())
+    }
+    #[test]
+    fn digest_window_and_privacy() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("alerts.sqlite3");
+        let mut n = notifications(&json!({"mode":"openclaw-channel","channel":"telegram",
+            "target":"123456","delivery":"daily","scheduled_only":false}))?;
+        let t = 86400 + 8 * 3600;
+        for topic in ["NVDA", "NVDA", "AMD"] {
+            enqueue(&path, &n, topic, t - 1)?;
+        }
+        assert_eq!(flush(&path, &n, t - 1, |_| panic!())?, "empty");
+        let mut other = n.clone();
+        other["target"] = json!("456789");
+        assert_eq!(flush(&path, &other, t, |_| panic!())?, "empty");
+        assert_eq!(
+            flush(&path, &n, t, |s| {
+                assert!(s.contains(": 2.") && !s.contains("NVDA"));
+                "sent"
+            })?,
+            "sent"
+        );
+        assert_eq!(flush(&path, &n, t + 1, |_| panic!())?, "duplicate");
+        let path = dir.path().join("private.sqlite3");
+        n["scheduled_only"] = json!(true);
+        enqueue(&path, &n, "NVDA", t)?;
+        assert_eq!(
+            flush(&path, &n, t + 86400, |s| {
+                assert_eq!(
+                    s,
+                    "EdgeForager · Daily digest\nCheck your local research dashboard."
+                );
+                "sent"
+            })?,
+            "sent"
+        );
+        assert_eq!(flush(&path, &n, t + 172800, |_| panic!())?, "empty");
         Ok(())
     }
     #[test]
