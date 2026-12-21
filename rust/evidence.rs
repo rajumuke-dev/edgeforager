@@ -350,6 +350,25 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             _ => {}
         }
     }
+    // The benchmark can be individually fresh but too far from the stock
+    // quote to support the comparison requested by the mandate.
+    if n.extras.iter().any(|k| k == "tech-index") {
+        let index = &extra["tech-index"]["data"];
+        for row in rows.iter().filter(|r| r["asset_class"] == "stocks") {
+            if let Some(symbol) = row["symbol"].as_str()
+                && symbol != "QQQ"
+                && n.stocks.iter().any(|s| s == symbol)
+                && crate::research::relative_move(row, index).is_none()
+            {
+                add(
+                    &mut n.missing,
+                    &format!(
+                        "No aligned USD return comparison for {symbol} and QQQ within 5 minutes on the same UTC day"
+                    ),
+                );
+            }
+        }
+    }
     let mut tail_markets = std::collections::HashSet::<String>::new();
     if n.events {
         if n.event_ids.is_empty() {
@@ -429,11 +448,12 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
         } else if matches!(key.as_str(), "curve" | "receipts") {
             d["block"].is_u64() && d["block"] == b["raw_quotes"]["b"]
         } else if key.ends_with("yield") {
-            recent_date(&d["ten_year_percent"][0][0], 7)
+            recent_date(&d["ten_year_percent"][0][0], 7, ref_now)
         } else if matches!(key.as_str(), "cpi" | "jobs") {
             recent_date(
                 &json!(format!("{}-01", d["monthly"][0][0].as_str().unwrap_or(""))),
                 75,
+                ref_now,
             )
         } else {
             fresh_at(&d["observed_ts"], 3600, ref_now)
@@ -490,10 +510,13 @@ fn fresh_at(t: &V, limit: i64, ref_now: i64) -> bool {
     t.as_i64()
         .is_some_and(|t| t > 0 && (0..=limit).contains(&(ref_now - t)))
 }
-fn recent_date(d: &V, days: i64) -> bool {
+fn recent_date(d: &V, days: i64, ref_now: i64) -> bool {
+    let Some(capture) = chrono::DateTime::from_timestamp(ref_now, 0) else {
+        return false;
+    };
     d.as_str()
         .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
-        .is_some_and(|t| (0..=days).contains(&(chrono::Utc::now().date_naive() - t).num_days()))
+        .is_some_and(|t| (0..=days).contains(&(capture.date_naive() - t).num_days()))
 }
 
 fn news_items(b: &V) -> impl Iterator<Item = &V> {
@@ -582,21 +605,10 @@ pub fn summary(b: &V) -> V {
         } else if key == "tech-index" {
             let mut benchmark = d.clone();
             for row in b["instruments"].as_array().into_iter().flatten() {
-                if row["asset_class"] == "stocks"
-                    && row["currency"] == "USD"
-                    && d["currency"] == "USD"
-                    && let (Some(symbol), Some(t), Some(u), Some(stock), Some(index)) = (
-                        row["symbol"].as_str(),
-                        row["observed_ts"].as_i64(),
-                        d["observed_ts"].as_i64(),
-                        row["change_pct"].as_f64(),
-                        d["change_pct"].as_f64(),
-                    )
-                    && t.div_euclid(86400) == u.div_euclid(86400)
-                    && t.abs_diff(u) <= 300
+                if let Some(symbol) = row["symbol"].as_str()
+                    && let Some(diff) = crate::research::relative_move(row, d)
                 {
-                    benchmark["stock_minus_index_percentage_points"][symbol] =
-                        json!(((stock - index) * 1000.).round() / 1000.);
+                    benchmark["stock_minus_index_percentage_points"][symbol] = json!(diff);
                 }
             }
             benchmark
@@ -702,7 +714,7 @@ mod tests {
         let b = json!({"instruments":[
             {"asset_class":"stocks","currency":"USD","symbol":"ONE","change_pct":2.4,"observed_ts":1000},
             {"asset_class":"stocks","currency":"USD","symbol":"TWO","change_pct":0.8,"observed_ts":2000}],
-            "supplement":{"tech-index":{"data":{"currency":"USD","change_pct":1.1,"observed_ts":1100}}}});
+            "supplement":{"tech-index":{"data":{"symbol":"QQQ","currency":"USD","change_pct":1.1,"observed_ts":1100}}}});
         assert_eq!(
             summary(&b)["tech-index"]["value"]["stock_minus_index_percentage_points"],
             json!({"ONE":1.3})
@@ -854,6 +866,29 @@ mod tests {
             .clone();
         assert!(qqq_gaps.is_empty(), "unexpected QQQ gaps: {qqq_gaps:?}");
     }
+    #[test]
+    fn macro_dates_are_relative_to_the_capture() {
+        let capture = 1_796_431_500; // 2026-12-05 UTC
+        assert!(recent_date(&json!("2026-11-28"), 7, capture));
+        assert!(!recent_date(&json!("2026-11-27"), 7, capture));
+        assert!(!recent_date(&json!("2026-12-06"), 7, capture));
+        assert!(recent_date(&json!("2026-10-01"), 75, capture));
+    }
+
+    #[test]
+    fn fresh_but_unaligned_quotes_cannot_satisfy_a_benchmark_mandate() {
+        let q = "Compare NVDA with the QQQ tech benchmark";
+        let mut b = json!({"first_seen_utc":"2026-12-05T00:45:00Z",
+            "instruments":[{"asset_class":"stocks","symbol":"NVDA","price":100,"currency":"USD","change_pct":2,"observed_ts":1796431500}],
+            "supplement":{"tech-index":{"data":{"symbol":"QQQ","price":200,"currency":"USD","change_pct":0.5,"observed_ts":1796431199}}}});
+        let gaps = |b: &V| audit(q, b, &V::Null)["missing"].clone();
+        assert!(gaps(&b)[0].as_str().unwrap().contains("NVDA and QQQ"));
+        b["supplement"]["tech-index"]["data"]["observed_ts"] = json!(1796431200);
+        assert_eq!(gaps(&b), json!([]));
+        b["instruments"][0]["currency"] = json!("EUR");
+        assert_ne!(gaps(&b), json!([]));
+    }
+
     #[test]
     fn headlines_include_fed_and_markets() {
         let b = json!({"social_feed":{"posts":[

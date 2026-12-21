@@ -14,4 +14,4 @@ pub use panel::{ScorePanel, score_panel};
 pub use replay::{BacktestArgs, backtest};
 pub use study::{ResearchArgs, SwarmArgs, research, swarm};
 
-pub(crate) use market::Quote;
+pub(crate) use market::{Quote, relative_move};

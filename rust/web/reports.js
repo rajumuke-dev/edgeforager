@@ -365,7 +365,9 @@ const reports = (() => {
       add(
         box,
         "small",
-        news + " · Network status " + yes(s.status_available, "available", "unavailable").toLowerCase(),
+        news +
+          (s.cached_headlines ? " · " + number(s.cached_headlines) + " cached headlines" : "") +
+          (c.asset_class === "crypto" ? " · Network status " + yes(s.status_available, "available", "unavailable").toLowerCase() : ""),
       );
       if (s.feed_errors?.length) add(box, "p", "Collection issues · " + s.feed_errors.join(" · "));
     }
@@ -401,6 +403,11 @@ const reports = (() => {
     if (n.route) add(detail, "p", pool(n.route.buy_pool) + " → " + pool(n.route.sell_pool), "route");
     add(detail, "small", "Analyst recommendation · " + (c.model_verdict || "Unavailable"));
     add(detail, "p", c.analyst_summary || "No analyst summary was recorded.", "takeaway");
+    for (const gap of a.evidence_gaps || []) add(detail, "p", "Evidence gap · " + gap);
+    if (data.comparisons?.length) {
+      heading("Recorded comparisons");
+      for (const line of data.comparisons) add(detail, "p", line);
+    }
     snapshot(data);
     const log = timeline(),
       trace = e?.trace;

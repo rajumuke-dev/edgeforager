@@ -56,6 +56,7 @@
   gap: 28px;
   margin: 18px 0;
 }
+.recorded-comparisons h3,
 .finding-body h3,
 .edge-chart figcaption {
   font-size: 15px;
@@ -65,6 +66,17 @@
 .finding-body p {
   margin: 5px 0 0;
   max-width: 52ch;
+}
+.recorded-comparisons {
+  border-left: 2px solid var(--accent);
+  margin: 0 0 16px;
+  padding-left: 14px;
+  overflow-wrap: anywhere;
+}
+.recorded-comparisons p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .edge-chart {
   margin: 0;

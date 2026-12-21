@@ -1,3 +1,4 @@
+mod comparison;
 mod filters;
 mod findings;
 mod reports;
@@ -278,9 +279,10 @@ fn summary(limit: usize, act: V) -> Result<V> {
     }
     rank(&mut cards, limit);
     let staged = state().join("staged");
+    let history = filters::History::default();
     let mut html = cards
         .iter()
-        .map(|card| findings::render(card, &staged))
+        .map(|card| findings::render(card, &staged, &history))
         .collect::<String>();
     let p = if home().join("profile.json").exists() {
         profile()?
