@@ -472,6 +472,7 @@ pub fn alpha(bundle: &V, fit: &V, portfolio: &V, r: &V, oms: &V) -> Result<V> {
 fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<V> {
     let max = val(p, "max_position_usd", 2500.)?;
     let style = r["style"].as_str().unwrap_or("balanced");
+    let tech = &bundle["supplement"]["tech-index"]["data"];
     let mut candidates = vec![];
     for row in bundle["instruments"].as_array().into_iter().flatten() {
         let symbol = row["symbol"].as_str().context("Missing symbol")?;
@@ -481,6 +482,25 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
             .unwrap_or("multi-asset");
         let price = optional(&row["price"]);
         let change = optional(&row["change_pct"]);
+        let relative_change = if ac == "stocks"
+            && let (Some(t), Some(u), Some(idx)) = (
+                row["observed_ts"].as_i64(),
+                tech["observed_ts"].as_i64(),
+                tech["change_pct"].as_f64(),
+            )
+            && t.div_euclid(86400) == u.div_euclid(86400)
+            && t.abs_diff(u) <= 300
+        {
+            Some(round(change - idx, 3))
+        } else {
+            None
+        };
+        let effective_change = relative_change.unwrap_or(change);
+        let horizon = if matches!(ac, "stocks" | "commodities") {
+            3600
+        } else {
+            60
+        };
         let (gross, cost, direction, liquidity, pos) = if ac == "prediction-markets" {
             let liq = optional(&row["liquidity_usd"]);
             let volume = optional(&row["volume_usd"]);
@@ -511,7 +531,7 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
                 .unwrap_or(default);
             ensure!(cost >= 0., "Invalid spread cost");
             let mean = style == "mean_reversion" || r["prefer_mean_reversion"] == true;
-            let direction = match (mean, change > 0., change < 0.) {
+            let direction = match (mean, effective_change > 0., effective_change < 0.) {
                 (true, true, _) => "MEAN_REVERSION_SHORT",
                 (true, _, true) => "MEAN_REVERSION_LONG",
                 (false, true, _) => "MOMENTUM_LONG",
@@ -519,7 +539,7 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
                 _ => "FLAT",
             };
             (
-                round((change.abs() * 15.).min(120.), 2),
+                round((effective_change.abs() * 15.).min(120.), 2),
                 cost,
                 direction,
                 if matches!(ac, "commodities" | "stocks") {
@@ -553,17 +573,24 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
             r,
             50.,
         )?;
-        candidates.push(json!({"symbol":symbol,"name":row["name"].as_str().unwrap_or(symbol),
+        let mut item = json!({"symbol":symbol,"name":row["name"].as_str().unwrap_or(symbol),
             "asset_class":ac,"venue":row["venue"],"currency":row["currency"],"market_id":row["market_id"],
-            "outcome_id":row["outcome_id"],"observed_ts":row["observed_ts"],"settlement_horizon_seconds":60,
+            "outcome_id":row["outcome_id"],"observed_ts":row["observed_ts"],"settlement_horizon_seconds":horizon,
             "price":price,"change_pct":change,"range_5d_pos":round(pos,3),"direction":direction,
             "gross_edge_bps":gross,"modeled_cost_bps":cost,"expected_edge_bps":net,
             "edge_to_cost_ratio":ratio,"suggested_notional_usd":notional,"expected_pnl_usd":round(notional*(net/10000.),2),
-            "alpha_score":score,"conviction_tier":tier}));
+            "alpha_score":score,"conviction_tier":tier});
+        if let Some(rel) = relative_change {
+            item["relative_change_pct"] = json!(rel);
+        }
+        candidates.push(item);
     }
     candidates.sort_by(|a, b| {
-        optional(&b["alpha_score"])
-            .total_cmp(&optional(&a["alpha_score"]))
+        let a_watch = a["direction"] == "EVENT_WATCH";
+        let b_watch = b["direction"] == "EVENT_WATCH";
+        a_watch
+            .cmp(&b_watch)
+            .then_with(|| optional(&b["alpha_score"]).total_cmp(&optional(&a["alpha_score"])))
             .then_with(|| {
                 optional(&b["expected_edge_bps"]).total_cmp(&optional(&a["expected_edge_bps"]))
             })
@@ -730,5 +757,42 @@ mod tests {
         assert_eq!(m["ranked_universe"][0]["symbol"], "NVDA");
         assert_eq!(m["modeled_cost_bps"], 4.);
         assert_eq!(m["ranked_universe"][1]["suggested_notional_usd"], 0.);
+    }
+    #[test]
+    fn mixed_commodities_and_events_rank_tradeable_first_and_stocks_use_tech_relative() {
+        let now_ts = 1796431500;
+        let b = json!({
+            "asset_class": "all",
+            "source_mode": "live-openshell-a",
+            "first_seen_utc": "2026-12-05T00:45:02Z",
+            "instruments": [
+                {"asset_class":"prediction-markets","symbol":"POLY-770451-3215010","name":"Tail","price":0.0055,"liquidity_usd":300000,"volume_usd":3000000},
+                {"asset_class":"commodities","symbol":"GC=F","name":"GC=F","price":3640.0,"change_pct":-1.2,"observed_ts":now_ts}
+            ]
+        });
+        let p = json!({"max_position_usd": 2500.});
+        let f = fit(&b, &p).unwrap();
+        let m = alpha(&b, &f, &p, &json!({"style":"balanced"}), &V::Null).unwrap();
+        assert_eq!(m["ranked_universe"][0]["symbol"], "GC=F");
+        assert_eq!(m["evidence_incomplete"], false);
+        assert_eq!(m["direction"], "MOMENTUM_SHORT");
+        assert_eq!(m["ranked_universe"][0]["settlement_horizon_seconds"], 3600);
+
+        let sb = json!({
+            "asset_class": "stocks",
+            "source_mode": "live-openshell-a",
+            "first_seen_utc": "2026-12-05T00:45:02Z",
+            "instruments": [
+                {"asset_class":"stocks","symbol":"ORCL","name":"ORCL","price":122.0,"change_pct":2.0,"observed_ts":now_ts}
+            ],
+            "supplement": {
+                "tech-index": {"data": {"symbol": "QQQ", "change_pct": 0.5, "observed_ts": now_ts}}
+            }
+        });
+        let sf = fit(&sb, &p).unwrap();
+        let sm = alpha(&sb, &sf, &p, &json!({"style":"balanced"}), &V::Null).unwrap();
+        assert_eq!(sm["ranked_universe"][0]["relative_change_pct"], 1.5);
+        assert_eq!(sm["direction"], "MOMENTUM_LONG");
+        assert_eq!(sm["gross_edge_bps"], 22.5);
     }
 }
