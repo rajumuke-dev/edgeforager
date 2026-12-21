@@ -34,7 +34,10 @@ impl Mandate {
         p["mandate_name"] = json!(self.name);
         p
     }
-    fn shared_schedule(&mut self, main: &Settings) {
+    fn shared_retention(&mut self, main: &Settings) {
+        self.settings.retention_days = main.retention_days;
+    }
+    fn inherit_schedule(&mut self, main: &Settings) {
         self.settings.interval = main.interval;
         self.settings.news_interval = main.news_interval;
         self.settings.retention_days = main.retention_days;
@@ -56,7 +59,7 @@ fn entries(p: &V, main: Settings) -> Result<Vec<Mandate>> {
         vec![]
     };
     for m in &mut extra {
-        m.shared_schedule(&main);
+        m.shared_retention(&main);
         m.settings.validate()?;
     }
     extra.insert(
@@ -155,7 +158,7 @@ pub fn save(data: &V) -> Result<V> {
                     let mut plan = crate::evidence::suggest(q, &empty, &V::Null)?;
                     list[index].settings = serde_json::from_value(plan["settings"].take())?;
                     let shared = list[0].settings.clone();
-                    list[index].shared_schedule(&shared);
+                    list[index].inherit_schedule(&shared);
                 }
             }
             list[index].name = name.to_owned();
@@ -172,10 +175,8 @@ pub fn save(data: &V) -> Result<V> {
             if index > 0 {
                 let root = &list[0].settings;
                 ensure!(
-                    s.interval == root.interval
-                        && s.news_interval == root.news_interval
-                        && s.retention_days == root.retention_days,
-                    "Change the shared schedule and retention on the default mandate."
+                    s.retention_days == root.retention_days,
+                    "Change public history retention on the default mandate."
                 );
             }
             list[index].settings = s;

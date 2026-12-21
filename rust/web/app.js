@@ -262,10 +262,12 @@ function chooseMandate(m) {
   titleField.value = m.name;
   privateForm.querySelector("button").disabled = !currentModel;
   const shared = m.id !== "default";
-  for (const key of ["interval", "news_interval", "retention_days"]) form.elements[key].readOnly = shared;
+  form.elements.interval.readOnly = false;
+  form.elements.news_interval.readOnly = false;
+  form.elements.retention_days.readOnly = shared;
   $("schedule-note").textContent = shared ?
-    "Schedule and retention are shared. Edit them in " + roster[0].name + "." :
-    "Schedule and history retention apply to every mandate.";
+    "Scan and news intervals apply to this mandate. History retention is shared in " + roster[0].name + "." :
+    "Scan and news intervals apply to this mandate. History retention applies to every mandate.";
   fill(m.settings);
   drawMandates();
   const active = $("mandate-list").querySelector('[aria-pressed="true"]');
