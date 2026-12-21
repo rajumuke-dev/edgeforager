@@ -16,7 +16,10 @@ out=target/ec2
 mkdir -p "$out"
 archive="$out/EdgeForager-Ubuntu-x86_64.tar"
 git archive --format=tar --prefix=edgeforager/ -o "$archive" HEAD
-tar --append --file="$archive" --transform='s,^,edgeforager/,' target/release/edgeforager
+# git archive uses the commit timestamp. A cached build may predate a docs-only
+# commit and would otherwise make the launcher try to rebuild on the EC2 host.
+tar --append --file="$archive" --mtime="@$(git show -s --format=%ct HEAD)" \
+  --transform='s,^,edgeforager/,' target/release/edgeforager
 gzip -f "$archive"
 (
   cd "$out"
