@@ -203,6 +203,154 @@ fn run() -> Result<()> {
         &serde_json::to_vec(&raw)?,
     )
 }
+const MAX_SOCIAL_POSTS: usize = 20;
+const MAX_EXCERPT_CHARS: usize = 180;
+const MAX_BOOK_LEVELS: usize = 3;
+const MAX_RECENT_TRADES: usize = 4;
+
+fn trim_chars(text: &str, max: usize) -> String {
+    let mut chars = text.chars();
+    let head: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        format!("{head}...")
+    } else {
+        head
+    }
+}
+
+fn compact_social(feed: &V) -> V {
+    let Some(obj) = feed.as_object() else {
+        return feed.clone();
+    };
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        if k != "posts" {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    let mut by_platform: std::collections::BTreeMap<&str, Vec<&V>> =
+        std::collections::BTreeMap::new();
+    let mut total = 0usize;
+    for p in obj
+        .get("posts")
+        .and_then(V::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|p| p["quarantined"] != true)
+    {
+        total += 1;
+        let key = p["platform"].as_str().unwrap_or("");
+        by_platform.entry(key).or_default().push(p);
+    }
+    for group in by_platform.values_mut() {
+        group.sort_by_key(|p| {
+            let noise = p["triage"]["relevance"].as_str() == Some("noise");
+            let ts = p["published_ts"]
+                .as_i64()
+                .or_else(|| p["created_utc"].as_i64())
+                .or_else(|| p["first_seen_ts"].as_i64())
+                .unwrap_or(0);
+            (noise, std::cmp::Reverse(ts))
+        });
+    }
+    let mut selected: Vec<&V> = Vec::with_capacity(MAX_SOCIAL_POSTS.min(total));
+    let mut queues: Vec<std::collections::VecDeque<&V>> = by_platform
+        .into_values()
+        .map(std::collections::VecDeque::from)
+        .collect();
+    while selected.len() < MAX_SOCIAL_POSTS {
+        let mut progressed = false;
+        for q in &mut queues {
+            if let Some(p) = q.pop_front() {
+                selected.push(p);
+                progressed = true;
+                if selected.len() == MAX_SOCIAL_POSTS {
+                    break;
+                }
+            }
+        }
+        if !progressed {
+            break;
+        }
+    }
+    let omitted = total.saturating_sub(selected.len());
+    let compact: Vec<V> = selected
+        .into_iter()
+        .map(|p| {
+            let mut item = serde_json::Map::new();
+            for key in ["id", "platform", "source", "title", "first_seen_ts"] {
+                if let Some(val) = p.get(key)
+                    && !val.is_null()
+                {
+                    item.insert(key.into(), val.clone());
+                }
+            }
+            if let Some(ts) = p.get("published_ts").filter(|v| !v.is_null()) {
+                item.insert("published_ts".into(), ts.clone());
+            } else if let Some(ts) = p.get("created_utc").filter(|v| !v.is_null()) {
+                item.insert("created_utc".into(), ts.clone());
+            }
+            if let Some(excerpt) = p["excerpt"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                item.insert(
+                    "excerpt".into(),
+                    json!(trim_chars(excerpt, MAX_EXCERPT_CHARS)),
+                );
+            }
+            if let Some(rel) = p["triage"]["relevance"].as_str() {
+                item.insert("relevance".into(), json!(rel));
+            }
+            if let Some(sent) = p["triage"]["sentiment"].as_str() {
+                item.insert("sentiment".into(), json!(sent));
+            }
+            V::Object(item)
+        })
+        .collect();
+    out.insert("posts".into(), V::Array(compact));
+    out.insert("total_posts".into(), json!(total));
+    if omitted > 0 {
+        out.insert("omitted_posts".into(), json!(omitted));
+    }
+    V::Object(out)
+}
+
+fn compact_supplement(sup: &V) -> V {
+    let Some(obj) = sup.as_object() else {
+        return sup.clone();
+    };
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        let mut entry = v.clone();
+        if k.starts_with("book_")
+            && let Some(data) = entry.get_mut("data").and_then(V::as_object_mut)
+        {
+            for (side, count_key) in [("bids", "bid_levels"), ("asks", "ask_levels")] {
+                if let Some(levels) = data.get_mut(side).and_then(V::as_array_mut) {
+                    let len = levels.len();
+                    if len > MAX_BOOK_LEVELS {
+                        levels.truncate(MAX_BOOK_LEVELS);
+                        data.insert(count_key.into(), json!(len));
+                    }
+                }
+            }
+        } else if k.starts_with("trades_")
+            && let Some(data) = entry.get_mut("data").and_then(V::as_object_mut)
+            && let Some(recent) = data.get_mut("recent").and_then(V::as_array_mut)
+        {
+            let len = recent.len();
+            if len > MAX_RECENT_TRADES {
+                recent.truncate(MAX_RECENT_TRADES);
+                data.insert("trade_count".into(), json!(len));
+            }
+        }
+        out.insert(k.clone(), entry);
+    }
+    V::Object(out)
+}
+
 fn tools(args: &[String]) -> Result<()> {
     if args.first().is_some_and(|s| s == "history") {
         println!(
@@ -225,7 +373,7 @@ fn tools(args: &[String]) -> Result<()> {
             "read_edge_rules" => staged("edge_rules")?,
             "read_oms" => staged("private_oms")?,
             "recall_lessons" => staged("lessons")?,
-            "read_supplement" => snap["supplement"].clone(),
+            "read_supplement" => compact_supplement(&snap["supplement"]),
             "market_overview" => {
                 json!({"snapshot_id":snap["snapshot_id"],"asset_class":snap["asset_class"],"block_or_ts":snap["block"],"observed_utc":snap["observed_utc"],"instruments":snap["instruments"],"feed_errors":snap["feed_errors"],"coverage":crate::evidence::summary(&snap),"untrusted_headlines":crate::evidence::headlines(&snap),"basis_checks":snap["reference_comparisons"],"first_seen_utc":snap["first_seen_utc"],"dex_calc":snap["deterministic_calc"]})
             }
@@ -251,7 +399,7 @@ fn tools(args: &[String]) -> Result<()> {
                 json!({"cutoff_block":snap["block"],"count":recent.len(),"settled_records":&recent[recent.len().saturating_sub(10)..]})
             }
             "read_status" => snap["status_feed"].clone(),
-            "read_social" => snap["social_feed"].clone(),
+            "read_social" => compact_social(&snap["social_feed"]),
             "triage" => staged("triage")?,
             "--limits" => limits()?,
             "--help" => json!([
@@ -329,5 +477,114 @@ pub fn worker(args: &[String]) -> Result<()> {
             Ok(())
         }
         _ => bail!("Unknown guest operation"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_social_filters_quarantined_caps_posts_and_trims_excerpts() {
+        let mut posts = Vec::new();
+        for i in 0..25 {
+            posts.push(json!({
+                "id": format!("post-{i}"),
+                "platform": "fed",
+                "source": "www.federalreserve.gov",
+                "title": format!("Title {i}"),
+                "published_ts": 1000 + i,
+                "first_seen_ts": 2000 + i,
+                "excerpt": "x".repeat(240),
+                "content_sha256": "deadbeef",
+                "quarantined": false,
+                "untrusted": true,
+                "version": 1,
+                "triage": {"backend": "test", "relevance": "signal", "sentiment": "neutral", "prompt_injection_prob": 0.01}
+            }));
+        }
+        posts.push(json!({
+            "id": "bad",
+            "platform": "fed",
+            "title": "Blocked",
+            "published_ts": 9999,
+            "quarantined": true
+        }));
+        let out = compact_social(&json!({"posts": posts, "feed_errors": []}));
+        assert_eq!(out["total_posts"], 25);
+        assert_eq!(out["omitted_posts"], 5);
+        let kept = out["posts"].as_array().unwrap();
+        assert_eq!(kept.len(), MAX_SOCIAL_POSTS);
+        // Newest non-quarantined first, quarantined dropped.
+        assert_eq!(kept[0]["id"], "post-24");
+        assert!(kept[0].get("content_sha256").is_none());
+        assert!(kept[0].get("triage").is_none());
+        assert_eq!(kept[0]["relevance"], "signal");
+        assert_eq!(kept[0]["sentiment"], "neutral");
+        assert_eq!(
+            kept[0]["excerpt"].as_str().unwrap().chars().count(),
+            MAX_EXCERPT_CHARS + 3
+        );
+    }
+
+    #[test]
+    fn compact_social_balances_platforms_so_noisy_feeds_cannot_crowd_out_primary() {
+        let mut posts = Vec::new();
+        for i in 0..25 {
+            posts.push(json!({
+                "id": format!("cnbc-{i}"),
+                "platform": "markets",
+                "title": format!("CNBC {i}"),
+                "published_ts": 5000 + i,
+                "quarantined": false,
+                "triage": {"relevance": "noise"}
+            }));
+        }
+        posts.push(json!({
+            "id": "fed-1",
+            "platform": "fed",
+            "title": "FOMC Statement",
+            "published_ts": 1000,
+            "quarantined": false,
+            "triage": {"relevance": "signal"}
+        }));
+        let out = compact_social(&json!({"posts": posts}));
+        let kept = out["posts"].as_array().unwrap();
+        assert_eq!(kept.len(), MAX_SOCIAL_POSTS);
+        assert!(kept.iter().any(|p| p["id"] == "fed-1"));
+    }
+
+    #[test]
+    fn compact_supplement_caps_books_and_trades_while_keeping_macro() {
+        let levels: Vec<V> = (0..10)
+            .map(|i| json!([0.5 - i as f64 * 0.01, 100.0]))
+            .collect();
+        let trades: Vec<V> = (0..10)
+            .map(|i| json!({"outcome": 1, "price": 0.5, "size": 10.0, "ts": 100 + i}))
+            .collect();
+        let sup = json!({
+            "book_1_0": {"data": {"bids": levels, "asks": levels}},
+            "trades_1": {"data": {"recent": trades}},
+            "nominal_yield": {"data": {"latest": 4.25}},
+            "XAU": {"data": {"price": 2650.0}}
+        });
+        let out = compact_supplement(&sup);
+        assert_eq!(
+            out["book_1_0"]["data"]["bids"].as_array().unwrap().len(),
+            MAX_BOOK_LEVELS
+        );
+        assert_eq!(
+            out["book_1_0"]["data"]["asks"].as_array().unwrap().len(),
+            MAX_BOOK_LEVELS
+        );
+        assert_eq!(out["book_1_0"]["data"]["bid_levels"], 10);
+        assert_eq!(out["book_1_0"]["data"]["ask_levels"], 10);
+        assert_eq!(
+            out["trades_1"]["data"]["recent"].as_array().unwrap().len(),
+            MAX_RECENT_TRADES
+        );
+        assert_eq!(out["trades_1"]["data"]["trade_count"], 10);
+        assert_eq!(out["nominal_yield"]["data"]["latest"], 4.25);
+        assert_eq!(out["XAU"]["data"]["price"], 2650.0);
     }
 }

@@ -141,10 +141,23 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
     let mut metals = previous.clone();
     metals["markets"] = json!(["commodities"]);
     metals["commodities"] = json!(["SI=F"]);
+    metals["interval"] = json!(1800);
+    metals["news_interval"] = json!(3600);
     let saved =
         change(json!({"action":"feeds","id":id,"revision":renamed["revision"],"settings":metals}))?
             .error_for_status()?
             .json::<Value>()?;
+    assert_eq!(saved["settings"]["interval"], 1800);
+    assert_eq!(saved["settings"]["news_interval"], 3600);
+    let mut bad_retention = metals.clone();
+    bad_retention["retention_days"] = json!(7);
+    assert!(
+        !change(
+            json!({"action":"feeds","id":id,"revision":saved["revision"],"settings":bad_retention})
+        )?
+        .status()
+        .is_success()
+    );
     assert!(
         !change(json!({"action":"enable","id":id,"revision":renamed["revision"],"enabled":true}))?
             .status()
