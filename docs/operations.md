@@ -181,6 +181,8 @@ Inspect **Activity**, the card's **Evidence and checks**, and the [sender](../ru
 
 Check **Activity** for each enabled mandate’s last result and last valid card. A completed scan may legitimately report insufficient evidence. Validation failures and execution failures are separate. The local run log lives in `state/audit/mandate_runs.jsonl`. It records the mandate ID and revision, capture, status, card ID if any and completion time. It omits prompts and raw provider errors. The latest invocation summary in `state/audit/watch_soak.json` can be replaced by a later invocation.
 
+On DGX Spark the watcher checks cooling headroom before each local decision model turn, including the first one after a timer wake. It can wait about a minute before the normal admission check. A temperature stop appears in Activity as **Temperature limit reached**. The watcher leaves that attempt failed and keeps the existing safety limits.
+
 For mixed futures and event feeds, contract volume alone cannot qualify a future. Delayed metal prices need a spot observation within 60 seconds of their timestamp. An interval longer than the feed delay can leave gaps. Check the reported time difference before interpreting the comparison.
 
 An explicit alternative such as “or diverges at least 1.5 pp from QQQ” can qualify a stock using aligned quotes. The private minimum still applies. For CoreWeave and Oracle mandates asking for same-session news corroboration, a review requires a screened headline from the issuer or naming the issuer or ticker on the quote's UTC date, no later than the quote. This conservative check does not establish causation. A prior-day disclosure or an industry story without the issuer can still provide background.
