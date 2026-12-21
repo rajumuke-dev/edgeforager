@@ -109,9 +109,9 @@ fn summary(data: &[Value]) -> Result<Value> {
             .or_insert_with(|| json!({"wins":0,"trades":0,"pnl_usd":0.}));
         if pnl > 0. {
             wins += 1;
-            row["wins"] = json!(row["wins"].as_u64().unwrap() + 1);
+            row["wins"] = json!(row["wins"].as_u64().unwrap_or(0) + 1);
         }
-        row["trades"] = json!(row["trades"].as_u64().unwrap() + 1);
+        row["trades"] = json!(row["trades"].as_u64().unwrap_or(0) + 1);
         total += pnl;
         let subtotal = number(&row["pnl_usd"]).context("Trade P&L overflow")? + pnl;
         ensure!(

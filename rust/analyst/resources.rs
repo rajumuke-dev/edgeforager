@@ -182,7 +182,7 @@ pub(super) struct Guard {
     thread: Option<thread::JoinHandle<()>>,
 }
 fn unload(child: &Mutex<Option<Child>>) {
-    if let Some(mut p) = child.lock().unwrap().take() {
+    if let Some(mut p) = child.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = p.kill();
         let _ = p.wait();
     }
@@ -210,7 +210,7 @@ impl Guard {
                         running_alarm(&initial)
                     };
                     if why.is_some() {
-                        *alarm.lock().unwrap() = why;
+                        *alarm.lock().unwrap_or_else(|e| e.into_inner()) = why;
                         unload(&model);
                         break;
                     }
@@ -224,15 +224,20 @@ impl Guard {
         })
     }
     pub fn attach(&self, p: Child) -> Result<()> {
-        *self.child.lock().unwrap() = Some(p);
+        *self.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
         self.check()
     }
     pub fn check(&self) -> Result<()> {
         ensure!(!crate::stopping(), "Model session interrupted");
-        if let Some(why) = *self.trip.lock().unwrap() {
+        if let Some(why) = *self.trip.lock().unwrap_or_else(|e| e.into_inner()) {
             anyhow::bail!(why);
         }
-        if let Some(p) = self.child.lock().unwrap().as_mut() {
+        if let Some(p) = self
+            .child
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
             ensure!(p.try_wait()?.is_none(), "Managed llama-server stopped");
         }
         Ok(())

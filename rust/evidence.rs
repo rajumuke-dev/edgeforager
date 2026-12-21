@@ -68,16 +68,26 @@ fn infer(q: &str, hints: &V) -> Needs {
             add(&mut n.stocks, symbol)
         }
     }
-    for c in Regex::new(r"(?i)\bevent(?:[ _-]?id)?[ #:=-]+([0-9]{1,18})\b")
-        .unwrap()
-        .captures_iter(q)
-    {
+    static EVENT_ID_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?i)\bevent(?:[ _-]?id)?[ #:=-]+([0-9]{1,18})\b").unwrap()
+    });
+    static SYMBOL_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?:\$|(?i:\b(?:ticker|symbol)[: ]+))([A-Za-z][A-Za-z0-9.=-]{0,23})\b|\b([A-Z]{1,6}=F|[A-Z]{2,6}-USD|AAPL|SPY|NVDA|QQQ|MSFT|TSLA|XLE)\b").unwrap()
+    });
+    for c in EVENT_ID_RE.captures_iter(q) {
         add(&mut n.event_ids, &c[1])
     }
-    for c in Regex::new(r"(?:\$|(?i:\b(?:ticker|symbol)[: ]+))([A-Za-z][A-Za-z0-9.=-]{0,23})\b|\b([A-Z]{1,6}=F|[A-Z]{2,6}-USD|AAPL|SPY|NVDA|QQQ|MSFT|TSLA|XLE)\b").unwrap().captures_iter(q){
-        let sym=c.get(1).or_else(||c.get(2)).unwrap().as_str().to_ascii_uppercase();
-        let sym=sym.trim_end_matches('.');
-        if sym.ends_with("=F"){add(&mut n.commodities,sym)}else{add(&mut n.stocks,sym)}
+    for c in SYMBOL_RE.captures_iter(q) {
+        let Some(matched) = c.get(1).or_else(|| c.get(2)) else {
+            continue;
+        };
+        let sym = matched.as_str().to_ascii_uppercase();
+        let sym = sym.trim_end_matches('.');
+        if sym.ends_with("=F") {
+            add(&mut n.commodities, sym)
+        } else {
+            add(&mut n.stocks, sym)
+        }
     }
     // A managed local model can expand aliases, but cannot set search terms,
     // arbitrary endpoints, event identifiers or collection preferences.
@@ -825,8 +835,11 @@ mod tests {
                 "tech-index": {"data": {"symbol": "QQQ", "price": 678.0, "observed_ts": cap - 2}}
             }
         });
-        let qqq_gaps = audit("Compare ORCL against QQQ tech benchmark", &qqq_bundle, &V::Null)
-            ["missing"]
+        let qqq_gaps = audit(
+            "Compare ORCL against QQQ tech benchmark",
+            &qqq_bundle,
+            &V::Null,
+        )["missing"]
             .as_array()
             .unwrap()
             .clone();

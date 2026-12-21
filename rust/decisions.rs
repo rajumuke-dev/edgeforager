@@ -199,14 +199,20 @@ pub use memory::{MemoryArgs, memory, memory_md, recall, scan_recall, settle, set
 pub use settings::{ConnectArgs, EdgeArgs, connect, default_rules, edge, oms, rules};
 
 fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
-    let pattern = Regex::new(r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$")?;
-    ensure!(pattern.is_match(strategy), "Invalid strategy identifier");
+    static STRATEGY_RE: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$").unwrap());
+    static SNAPSHOT_RE: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,139}$").unwrap());
+    ensure!(
+        STRATEGY_RE.is_match(strategy),
+        "Invalid strategy identifier"
+    );
     let bundle = &input["bundle"];
     let snapshot = bundle["snapshot_id"]
         .as_str()
         .context("Missing snapshot ID")?;
     ensure!(
-        Regex::new(r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,139}$")?.is_match(snapshot),
+        SNAPSHOT_RE.is_match(snapshot),
         "Invalid snapshot identifier"
     );
     let fit = &input["fit"];
@@ -216,10 +222,9 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
     let mut result = assess(bundle, fit, &parsed, metrics);
     let matched = turn["decision_checks"] == result;
     if !matched {
-        result["flags"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!("Sandbox checks do not match the original evidence."));
+        if let Some(flags) = result["flags"].as_array_mut() {
+            flags.push(json!("Sandbox checks do not match the original evidence."));
+        }
         if result["verdict"] == "REVIEW" {
             result["verdict"] = json!("REJECT");
         }
@@ -234,9 +239,11 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
         let status = turn["validation"]["report"]["status"]
             .as_str()
             .unwrap_or("MISSING");
-        result["flags"].as_array_mut().unwrap().push(json!(format!(
-            "Independent Base replay did not pass ({status})."
-        )));
+        if let Some(flags) = result["flags"].as_array_mut() {
+            flags.push(json!(format!(
+                "Independent Base replay did not pass ({status})."
+            )));
+        }
         result["verdict"] = json!(if status == "INSUFFICIENT_EVIDENCE" {
             "INSUFFICIENT_EVIDENCE"
         } else {

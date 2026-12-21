@@ -67,7 +67,7 @@ impl Feed {
     }
     fn begin(&self, number: u64) -> bool {
         if let Some(timer) = &self.timer {
-            let mut latest = timer.lock().unwrap();
+            let mut latest = timer.lock().unwrap_or_else(|e| e.into_inner());
             if latest.is_none() {
                 return false;
             }
@@ -79,7 +79,7 @@ impl Feed {
         let Some(timer) = &self.timer else {
             return false;
         };
-        let mut latest = timer.lock().unwrap();
+        let mut latest = timer.lock().unwrap_or_else(|e| e.into_inner());
         if *latest != Some(number) {
             return false;
         }
@@ -89,12 +89,12 @@ impl Feed {
     pub fn draining(&self) -> bool {
         self.timer
             .as_ref()
-            .is_some_and(|t| t.lock().unwrap().is_none())
+            .is_some_and(|t| t.lock().unwrap_or_else(|e| e.into_inner()).is_none())
     }
     // Keep each question's turn in the current round, but take its newest
     // unstarted capture exactly once. Other questions can share that capture.
     pub fn newer(&self, m: &Mandate) -> Option<(u64, Plan, V)> {
-        let mut pending = self.pending.lock().unwrap();
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let sample = pending.as_mut()?;
         for o in &mut sample.observations {
             if let Some(i) = o.mandates.iter().position(|other| {
@@ -110,10 +110,10 @@ impl Feed {
         None
     }
     fn publish(&self, sample: Sample) {
-        *self.pending.lock().unwrap() = Some(sample);
+        *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(sample);
     }
     fn record(&self, bundle: &V) {
-        let mut heads = self.heads.lock().unwrap();
+        let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
         if heads.len() == 32 {
             heads.pop_front();
         }
@@ -122,7 +122,7 @@ impl Feed {
     fn eligible(&self, start: i64, decision: i64, block: u64, clock: i64) -> Option<V> {
         self.heads
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|v| {
                 let raw = &v["raw_quotes"];

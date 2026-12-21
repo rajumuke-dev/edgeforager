@@ -223,12 +223,13 @@ fn masked(id: &str) -> String {
     format!("ending in {}", &s[s.len().saturating_sub(4)..])
 }
 fn whatsapp(s: &str) -> Option<String> {
+    static WHATSAPP_JID: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^([1-9][0-9]{7,14})(?::[0-9]+)?@s\.whatsapp\.net$").unwrap()
+    });
     if s.starts_with('+') && target("whatsapp", s) {
         return Some(s.into());
     }
-    let caps = Regex::new(r"^([1-9][0-9]{7,14})(?::[0-9]+)?@s\.whatsapp\.net$")
-        .ok()?
-        .captures(s)?;
+    let caps = WHATSAPP_JID.captures(s)?;
     Some(format!("+{}", &caps[1]))
 }
 fn self_id(a: &Account) -> Option<String> {

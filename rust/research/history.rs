@@ -3,7 +3,8 @@
 use super::{market::round, replay::quote_history};
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
-use rusqlite::{Connection, OpenFlags};
+#[cfg(test)]
+use rusqlite::Connection;
 use serde_json::{Value as V, json};
 use std::{fs, path::Path};
 
@@ -37,7 +38,7 @@ fn news(path: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
     if !path.try_exists()? {
         return Ok(vec![]);
     }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let db = crate::db_open_readonly(path)?;
     // Select the last known version *before* screening, so that a withdrawal
     // cannot resurrect an earlier headline.
     let mut stmt = db.prepare(
@@ -141,15 +142,16 @@ pub(crate) fn build(b: &V, outcomes: &V) -> Result<V> {
         .context("Missing observation cutoff")?
         .min(timestamp(&b["first_seen_utc"]).context("Missing import cutoff")?);
     let asset = b["asset_class"].as_str().context("Missing market")?;
-    let mut view = json!({"before":end,"outcomes":[]});
+    let mut settled_outcomes = Vec::new();
     for r in outcomes.as_array().into_iter().flatten() {
         if let Some(t) = timestamp(&r["settled_utc"]).filter(|t| *t < end) {
             let mut row = r.clone();
             row["ts"] = json!(t);
             row["source"] = json!("settlements");
-            view["outcomes"].as_array_mut().unwrap().push(row);
+            settled_outcomes.push(row);
         }
     }
+    let mut view = json!({"before":end,"outcomes":settled_outcomes});
     let mut add = |name: &str, result: Result<Vec<V>>| match result {
         Ok(mut rows) => {
             rows.sort_by_key(|v| std::cmp::Reverse(v["ts"].as_i64()));

@@ -213,28 +213,36 @@ fn archive_news(db: &mut Connection, ac: &str, items: &mut [V]) -> Result<()> {
         |r| r.get(0),
     )?;
     ensure!(last <= arrival, "Clock moved backwards during news capture");
-    for item in items {
-        let source = item["source"].as_str().context("Missing news source")?;
-        let id = item["id"].as_str().context("Missing news ID")?;
-        let prev:Option<(i64,i64,String)>=tx.query_row("SELECT version,seen,payload FROM news WHERE asset=? AND source=? AND item=? ORDER BY version DESC LIMIT 1",params![ac,source,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
-        let (ver, seen) = if let Some((v, s, data)) = prev
-            && serde_json::from_str::<V>(&data)? == *item
-        {
-            (v, s)
-        } else {
-            tx.execute(
-                "INSERT INTO news(asset,source,item,seen,payload) VALUES(?,?,?,?,?)",
-                params![ac, source, id, arrival, item.to_string()],
-            )?;
-            let v = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT OR REPLACE INTO rust_news(version,seen) VALUES(?,?)",
-                params![v, arrival],
-            )?;
-            (v, arrival)
-        };
-        item["version"] = json!(ver);
-        item["first_seen_ts"] = json!(seen);
+    {
+        let mut select = tx.prepare(
+            "SELECT version,seen,payload FROM news WHERE asset=? AND source=? AND item=? ORDER BY version DESC LIMIT 1",
+        )?;
+        let mut insert_news =
+            tx.prepare("INSERT INTO news(asset,source,item,seen,payload) VALUES(?,?,?,?,?)")?;
+        let mut insert_rust =
+            tx.prepare("INSERT OR REPLACE INTO rust_news(version,seen) VALUES(?,?)")?;
+        for item in items {
+            let source = item["source"].as_str().context("Missing news source")?;
+            let id = item["id"].as_str().context("Missing news ID")?;
+            let prev: Option<(i64, i64, String)> = select
+                .query_row(params![ac, source, id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .optional()?;
+            let serialized = item.to_string();
+            let (ver, seen) = if let Some((v, s, data)) = prev
+                && (data == serialized || serde_json::from_str::<V>(&data)? == *item)
+            {
+                (v, s)
+            } else {
+                insert_news.execute(params![ac, source, id, arrival, serialized])?;
+                let v = tx.last_insert_rowid();
+                insert_rust.execute(params![v, arrival])?;
+                (v, arrival)
+            };
+            item["version"] = json!(ver);
+            item["first_seen_ts"] = json!(seen);
+        }
     }
     tx.commit()?;
     Ok(())
@@ -284,7 +292,7 @@ fn news(rows: &[V], ac: &str, t: i64, live: bool, deadline: i64) -> Result<V> {
     let mut items: Vec<_> = map.into_values().collect();
     if !items.is_empty() {
         archive_news(
-            &mut Connection::open(state().join("news.sqlite3"))?,
+            &mut crate::db_open(state().join("news.sqlite3"))?,
             ac,
             &mut items,
         )?;
@@ -437,8 +445,8 @@ fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) 
                 );
                 if let Some(post) = social["posts"]
                     .as_array()
-                    .unwrap()
-                    .iter()
+                    .into_iter()
+                    .flatten()
                     .find(|v| v["id"] == sym.to_lowercase())
                 {
                     row["name"] = post["title"].clone()
@@ -609,12 +617,15 @@ pub fn expire(days: u64) -> Result<()> {
         return Ok(());
     }
     let cutoff = now() - days as i64 * 86400;
-    let pattern = Regex::new(
-        r"^(stocks|commodities|crypto|prediction-markets|all)-rust-\d+-[0-9a-f]{12}\.json$",
-    )?;
+    static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^(stocks|commodities|crypto|prediction-markets|all)-rust-\d+-[0-9a-f]{12}\.json$",
+        )
+        .unwrap()
+    });
     for entry in fs::read_dir(state().join("staged"))? {
         let entry = entry?;
-        if pattern.is_match(&entry.file_name().to_string_lossy())
+        if PATTERN.is_match(&entry.file_name().to_string_lossy())
             && entry.file_type()?.is_file()
             && entry
                 .metadata()?
@@ -627,7 +638,7 @@ pub fn expire(days: u64) -> Result<()> {
     }
     let path = state().join("news.sqlite3");
     if path.exists() {
-        let mut db = Connection::open(path)?;
+        let mut db = crate::db_open(path)?;
         let tx = db.transaction()?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS rust_news(version INTEGER PRIMARY KEY, seen INTEGER NOT NULL);")?;
         tx.execute("DELETE FROM news AS n WHERE version IN (SELECT version FROM rust_news WHERE seen<?) AND NOT EXISTS (SELECT 1 FROM news old WHERE old.source=n.source AND old.item=n.item AND old.asset=n.asset AND old.version NOT IN (SELECT version FROM rust_news))",[cutoff])?;

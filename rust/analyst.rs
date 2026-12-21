@@ -183,12 +183,13 @@ impl Study {
         }
         sb.stage(&inputs)?;
         let mut staged_boards = vec![];
-        let boards = regex::Regex::new(r"^board-[0-9]+-[0-9]+\.json$")?;
+        static BOARDS: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new(r"^board-[0-9]+-[0-9]+\.json$").unwrap());
         for item in fs::read_dir(dir)? {
             let item = item?;
             let name = item.file_name();
             let name = name.to_string_lossy();
-            if boards.is_match(&name) && item.file_type()?.is_file() {
+            if BOARDS.is_match(&name) && item.file_type()?.is_file() {
                 sb.upload(&item.path(), &format!("{WORKSPACE}/{name}"))?;
                 staged_boards.push(name.into_owned());
             }
@@ -333,9 +334,15 @@ fn analyze_with(manager: &Model, input: &V, live_decision: bool, verify: bool) -
         ""
     };
     let domain_guidance = match asset {
-        "crypto" => "Spot proxies have basis risk. Block failures and RPC response time do not measure fills. Distinguish spot spreads, sized quotes before gas and modeled net values.",
-        "stocks" => "Compare target stocks against the tech benchmark (tech-index stock_minus_index_percentage_points) on same-session returns. Inspect untrusted_headlines and coverage (Treasury yields, dollar, downloads) in market_overview, and call read_social or read_supplement if needed to corroborate dated disclosures before returning REVIEW. Separate borrowing and refinancing risks from demand growth. Do not mention gas or DEX routes.",
-        _ => "Compare futures moves against Polymarket outcome books, recent trades, macro yields/dollar, BLS releases, and dated Fed or market headlines (untrusted_headlines or read_social). Spot proxies (XAU/XAG) have basis risk relative to futures. Metadata updates are not trade times. Treat co-movement as exploratory. Do not mention gas or DEX routes.",
+        "crypto" => {
+            "Spot proxies have basis risk. Block failures and RPC response time do not measure fills. Distinguish spot spreads, sized quotes before gas and modeled net values."
+        }
+        "stocks" => {
+            "Compare target stocks against the tech benchmark (tech-index stock_minus_index_percentage_points) on same-session returns. Inspect untrusted_headlines and coverage (Treasury yields, dollar, downloads) in market_overview, and call read_social or read_supplement if needed to corroborate dated disclosures before returning REVIEW. Separate borrowing and refinancing risks from demand growth. Do not mention gas or DEX routes."
+        }
+        _ => {
+            "Compare futures moves against Polymarket outcome books, recent trades, macro yields/dollar, BLS releases, and dated Fed or market headlines (untrusted_headlines or read_social). Spot proxies (XAU/XAG) have basis risk relative to futures. Metadata updates are not trade times. Treat co-movement as exploratory. Do not mention gas or DEX routes."
+        }
     };
     let method = if input["verification"] == true && bundle["source_mode"] == "pinned-openshell-a" {
         // A pinned block has no corresponding live news or status snapshot.

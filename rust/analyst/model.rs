@@ -22,11 +22,13 @@ fn expand(path: &str) -> PathBuf {
     }
 }
 fn parts(path: &Path) -> Result<Vec<PathBuf>> {
+    static SHARD_RE: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"^(.+)-00001-of-([0-9]{5})\.gguf$").unwrap());
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .context("Invalid model path")?;
-    let Some(m) = Regex::new(r"^(.+)-00001-of-([0-9]{5})\.gguf$")?.captures(name) else {
+    let Some(m) = SHARD_RE.captures(name) else {
         return Ok(vec![path.to_path_buf()]);
     };
     let total = m[2].parse::<usize>()?;
@@ -36,8 +38,10 @@ fn parts(path: &Path) -> Result<Vec<PathBuf>> {
         .collect())
 }
 fn local_origin(url: &str) -> Result<String> {
-    let re = Regex::new(r"^http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})/?$")?;
-    let port = re
+    static LOCAL_ORIGIN_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})/?$").unwrap()
+    });
+    let port = LOCAL_ORIGIN_RE
         .captures(url)
         .and_then(|c| c[1].parse::<u16>().ok())
         .filter(|&p| p > 0)
@@ -65,7 +69,11 @@ fn catalog() -> Result<V> {
                         .all(|k| item[k].as_str().is_some_and(|s| !s.trim().is_empty())),
                 "Invalid or duplicate local endpoint"
             );
-            let url = local_origin(item["base_url"].as_str().unwrap())?;
+            let url = local_origin(
+                item["base_url"]
+                    .as_str()
+                    .context("Missing local model base_url")?,
+            )?;
             models[id] = item.clone();
             models[id]["base_url"] = json!(url);
         }
@@ -90,7 +98,11 @@ fn catalog() -> Result<V> {
 }
 pub fn models() -> Result<V> {
     let mut all = catalog()?;
-    for item in all.as_object_mut().unwrap().values_mut() {
+    for item in all
+        .as_object_mut()
+        .context("Expected a model catalog")?
+        .values_mut()
+    {
         let map = item.as_object_mut().context("Invalid model")?;
         map.retain(|k, _| {
             matches!(
@@ -135,10 +147,9 @@ pub fn model_reserve_bytes(spec: &V) -> Result<u64> {
     Ok(total)
 }
 fn region_ok(region: &str) -> bool {
-    !region.starts_with("cn-")
-        && Regex::new("^[a-z]{2}-[a-z]+-[1-9][0-9]?$")
-            .unwrap()
-            .is_match(region)
+    static REGION_RE: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new("^[a-z]{2}-[a-z]+-[1-9][0-9]?$").unwrap());
+    !region.starts_with("cn-") && REGION_RE.is_match(region)
 }
 fn selected(model: &str, region: Option<&str>) -> Result<V> {
     let mut spec = catalog()?[model].take();
@@ -192,15 +203,41 @@ pub(super) fn direct() -> Result<Client> {
         .connect_timeout(Duration::from_secs(5))
         .build()?)
 }
-// Resolve credentials afresh for each billable request. The AWS CLI is used only
-// for its credential chain; prompts never appear in argv or the environment.
-fn bedrock(client: &Client, region: &str, body: &[u8]) -> Result<RequestBuilder> {
-    use aws_credential_types::Credentials;
-    use aws_sigv4::{
-        http_request::{SignableBody, SignableRequest, SigningSettings, sign},
-        sign::v4,
-    };
-    ensure!(region_ok(region), "Invalid Bedrock region");
+struct CachedAwsCreds {
+    env_key: [Option<String>; 6],
+    access_key: String,
+    secret_key: String,
+    session_token: Option<String>,
+    expires_at: Instant,
+}
+fn aws_env_key() -> [Option<String>; 6] {
+    [
+        env::var("AWS_PROFILE").ok(),
+        env::var("AWS_ACCESS_KEY_ID").ok(),
+        env::var("AWS_SECRET_ACCESS_KEY").ok(),
+        env::var("AWS_SESSION_TOKEN").ok(),
+        env::var("AWS_CONFIG_FILE").ok(),
+        env::var("AWS_SHARED_CREDENTIALS_FILE").ok(),
+    ]
+}
+fn aws_credentials() -> Result<aws_credential_types::Credentials> {
+    static CACHE: std::sync::Mutex<Option<CachedAwsCreds>> = std::sync::Mutex::new(None);
+    let env_key = aws_env_key();
+    {
+        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = guard.as_ref()
+            && c.env_key == env_key
+            && Instant::now() < c.expires_at
+        {
+            return Ok(aws_credential_types::Credentials::new(
+                c.access_key.clone(),
+                c.secret_key.clone(),
+                c.session_token.clone(),
+                None,
+                "AWS CLI",
+            ));
+        }
+    }
     let output = Command::new("timeout")
         .args([
             "15",
@@ -223,14 +260,46 @@ fn bedrock(client: &Client, region: &str, body: &[u8]) -> Result<RequestBuilder>
         .ok()
         .context("Invalid AWS credentials")?;
     let get = |k: &str| keys[k].as_str().context("Missing AWS credentials");
-    let id = Credentials::new(
-        get("AccessKeyId")?,
-        get("SecretAccessKey")?,
-        keys["SessionToken"].as_str().map(String::from),
+    let access_key = get("AccessKeyId")?.to_owned();
+    let secret_key = get("SecretAccessKey")?.to_owned();
+    let session_token = keys["SessionToken"].as_str().map(String::from);
+    let ttl = keys["Expiration"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|exp| {
+            let secs = exp
+                .timestamp()
+                .saturating_sub(chrono::Utc::now().timestamp())
+                .saturating_sub(60);
+            Duration::from_secs(secs.clamp(0, 300) as u64)
+        })
+        .unwrap_or(Duration::from_secs(120));
+    if !ttl.is_zero() {
+        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(CachedAwsCreds {
+            env_key,
+            access_key: access_key.clone(),
+            secret_key: secret_key.clone(),
+            session_token: session_token.clone(),
+            expires_at: Instant::now() + ttl,
+        });
+    }
+    Ok(aws_credential_types::Credentials::new(
+        access_key,
+        secret_key,
+        session_token,
         None,
         "AWS CLI",
-    )
-    .into();
+    ))
+}
+// Cache AWS CLI credentials briefly until near expiration (max 5 min),
+// invalidated on env changes; prompts never appear in argv or the environment.
+fn bedrock(client: &Client, region: &str, body: &[u8]) -> Result<RequestBuilder> {
+    use aws_sigv4::{
+        http_request::{SignableBody, SignableRequest, SigningSettings, sign},
+        sign::v4,
+    };
+    ensure!(region_ok(region), "Invalid Bedrock region");
+    let id = aws_credentials()?.into();
     let url = format!("https://bedrock-runtime.{region}.amazonaws.com/openai/v1/chat/completions");
     let params = v4::SigningParams::builder()
         .identity(&id)
