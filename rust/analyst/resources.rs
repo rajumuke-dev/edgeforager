@@ -63,7 +63,7 @@ fn memory() -> Option<(u64, u64)> {
 }
 pub(crate) const TEMPERATURE_LIMIT: &str = "Temperature reached the application limit";
 
-fn reason(sample: &V, reserve: u64, start: bool) -> Option<&'static str> {
+pub(super) fn reason(sample: &V, reserve: u64, start: bool) -> Option<&'static str> {
     if sample["supported"] != true {
         return None;
     }

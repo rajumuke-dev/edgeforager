@@ -4,6 +4,8 @@ With the [prebuilt Ubuntu x86_64 package](ec2-developer.md#first-login-on-a-fres
 
 For source builds use Linux with Bash, GNU coreutils, a C compiler, CMake, binutils and a current stable Rust toolchain. The locked dependencies require Rust 1.94.1 or later. The launcher checks the Cargo bin directory, including the default `~/.cargo/bin`. On a machine with rustup installed, use `rustup update stable` to update the toolchain.
 
+Use [native GPU setup](linux-gpu.md) to verify an installed local model and open the dashboard in one command. This mode runs a synthetic inference check.
+
 ## Public quotes without setup
 
 On a host with a connected OpenShell gateway, run `./install.sh --check --preview` to check prerequisites and `./install.sh --preview` to fetch public quotes and serve the dashboard. A current release build in the checkout skips the build tools. This path skips the wizard, profile creation, command link, OpenClaw and AWS checks. It saves public snapshots under the configured data directory. See [EC2 developer access](ec2-developer.md) for the SSH tunnel and host requirements.

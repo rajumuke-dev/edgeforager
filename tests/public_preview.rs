@@ -79,6 +79,11 @@ esac
             Some(2)
         );
     }
+    for incompatible in ["--ergo", "--bedrock", "--replay", "--developer"] {
+        assert_eq!(start(&["--gpu", incompatible])?.wait()?.code(), Some(2));
+    }
+    assert!(!start(&["--check", "--gpu=--verify"])?.wait()?.success());
+    assert!(!root.join(".edgeforager").exists());
     assert!(!root.join("attempts").exists());
     assert!(!start(&["--preview=0"])?.wait()?.success());
     let _server = Server(start(&[&format!("--preview={port}")])?);
@@ -142,5 +147,65 @@ esac
     fs::File::open(root.join("target/release/edgeforager"))?
         .set_modified(std::time::SystemTime::UNIX_EPOCH)?;
     assert!(!start(&["--check", "--preview"])?.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn gpu_check_is_local_and_read_only() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let server = root.join("llama-server");
+    let weights = root.join("my model.gguf");
+    let data = root.join("trial");
+    fs::write(&weights, b"GGUF")?;
+    fs::write(
+        &server,
+        r#"#!/bin/sh
+test "$*" = "--list-devices" || exit 2
+echo "Available devices:"
+echo "  $DEVICE: test"
+"#,
+    )?;
+    fs::set_permissions(&server, fs::Permissions::from_mode(0o700))?;
+    let check = |device: &str, model: &str| {
+        Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", root)
+            .env("EDGEFORAGER_HOME", &data)
+            .env("EDGEFORAGER_ROOT", std::env::current_dir()?)
+            .env("EDGEFORAGER_LLAMA_SERVER", &server)
+            .env("DEVICE", device)
+            .args(["models", "gpu", "--", model])
+            .output()
+    };
+    let path = weights.to_str().unwrap();
+    let cpu = check("CPU", path)?;
+    assert!(!cpu.status.success());
+    assert!(String::from_utf8(cpu.stderr)?.contains("no GPU"));
+    assert!(!check("CUDA0", "bedrock-ergo")?.status.success());
+    let gpu = check("CUDA0", path)?;
+    let diagnostics = String::from_utf8(gpu.stderr)?;
+    assert!(diagnostics.contains("CUDA0: test"));
+    // The device is simulated but the host's resource limits still apply on small CI runners.
+    if gpu.status.success() {
+        assert_eq!(gpu.stdout, b"local-gguf\n");
+    } else {
+        assert!(
+            diagnostics.contains("Not enough available memory")
+                || diagnostics.contains("Temperature reached the application limit")
+                || diagnostics.contains("DGX Spark GPU temperature unavailable"),
+            "{diagnostics}"
+        );
+    }
+    assert!(!data.exists());
+    assert_eq!(fs::read(&weights)?, b"GGUF");
+    fs::create_dir(&data)?;
+    let profile = data.join("profile.json");
+    let saved = br#"{"active_chat_model":"bedrock-ergo"}"#;
+    fs::write(&profile, saved)?;
+    assert!(!check("CUDA0", path)?.status.success());
+    assert_eq!(fs::read(profile)?, saved);
+    assert!(!data.join("gpu-model.json").exists());
     Ok(())
 }

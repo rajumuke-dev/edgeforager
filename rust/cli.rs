@@ -91,6 +91,13 @@ enum Cmd {
 #[derive(Subcommand)]
 enum Models {
     List,
+    /// Check a managed local GPU model, optionally validating streaming tool calls.
+    Gpu {
+        /// Catalog ID or path to a local GGUF file.
+        model: Option<String>,
+        #[arg(long)]
+        verify: bool,
+    },
     Use {
         model_id: String,
     },
@@ -418,6 +425,14 @@ fn setup(mut a: Setup) -> Result<()> {
 }
 pub fn run() -> Result<()> {
     let args = Cli::parse();
+    if let Cmd::Models(Models::Gpu {
+        model,
+        verify: false,
+    }) = &args.command
+    {
+        println!("{}", analyst::gpu_model(model.as_deref(), false)?);
+        return Ok(());
+    }
     for dir in ["staged", "cards", "memory", "audit", "activity"] {
         fs::create_dir_all(state().join(dir))?
     }
@@ -510,6 +525,9 @@ pub fn run() -> Result<()> {
         Cmd::Swarm(a) => research::swarm(a)?,
         Cmd::Verify(a) => verify::run(a)?,
         Cmd::Models(Models::List) => model_list()?,
+        Cmd::Models(Models::Gpu { model, verify }) => {
+            println!("{}", analyst::gpu_model(model.as_deref(), verify)?);
+        }
         Cmd::Models(Models::Use { model_id }) => {
             require_model(&model_id)?;
             let mut p = profile()?;

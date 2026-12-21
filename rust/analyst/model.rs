@@ -15,6 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod gpu;
+pub use gpu::gpu_model;
+
 fn expand(path: &str) -> PathBuf {
     match path.strip_prefix("~/") {
         Some(s) => env::home_dir().unwrap_or_default().join(s),
@@ -77,6 +80,12 @@ fn catalog() -> Result<V> {
             models[id] = item.clone();
             models[id]["base_url"] = json!(url);
         }
+    }
+    let gpu_path = home().join("gpu-model.json");
+    if gpu_path.try_exists()? {
+        let path = read_json(gpu_path)?;
+        ensure!(models.get(gpu::ID).is_none(), "Duplicate GPU model ID");
+        models[gpu::ID] = gpu::gguf_spec(Path::new(path.as_str().context("Expected a GGUF path")?));
     }
     for (id, m) in models.as_object_mut().context("Expected a model catalog")? {
         m["id"] = json!(id);
@@ -330,6 +339,23 @@ fn prepare_chat(spec: &V, data: &mut V) {
     }
 }
 
+fn llama_server() -> Result<PathBuf> {
+    if let Ok(value) = env::var("EDGEFORAGER_LLAMA_SERVER") {
+        return Ok(expand(&value));
+    }
+    let cfg = read_json(root().join("config/models.json"))?;
+    let path = expand(
+        cfg["llama_server_bin"]
+            .as_str()
+            .context("Missing llama-server path")?,
+    );
+    Ok(if path.is_file() {
+        path
+    } else {
+        "llama-server".into()
+    })
+}
+
 pub(super) struct Model {
     pub spec: V,
     client: Client,
@@ -359,7 +385,9 @@ impl Model {
     }
     pub fn new(id: &str, region: Option<&str>, study: bool) -> Result<Self> {
         ensure!(!crate::stopping(), "Inference cancelled");
-        let spec = selected(id, region)?;
+        Self::launch(selected(id, region)?, study)
+    }
+    fn launch(spec: V, study: bool) -> Result<Self> {
         let mut model = Self {
             spec,
             client: direct()?,
@@ -368,7 +396,7 @@ impl Model {
             guard: None,
             study,
         };
-        if region.is_some() {
+        if model.spec["backend"] == "bedrock" {
             ensure!(!study, "Research requires local inference");
             return Ok(model);
         }
@@ -386,21 +414,7 @@ impl Model {
                 spec["backend"] == "llama-server" && spec["installed"] == true,
                 "Expected installed llama-server model"
             );
-            let cfg = read_json(root().join("config/models.json"))?;
-            let configured = expand(
-                cfg["llama_server_bin"]
-                    .as_str()
-                    .context("Missing llama-server path")?,
-            );
-            let executable = env::var("EDGEFORAGER_LLAMA_SERVER")
-                .map(|s| expand(&s))
-                .unwrap_or_else(|_| {
-                    if configured.is_file() {
-                        configured
-                    } else {
-                        "llama-server".into()
-                    }
-                });
+            let executable = llama_server()?;
             // Reserve an unused loopback port until launch. Never attach to a
             // pre-existing service that happens to use a historical port.
             let reservation = std::net::TcpListener::bind(("127.0.0.1", 0))?;
@@ -633,11 +647,15 @@ pub(super) fn yield_to_scans(until: Instant) -> Result<()> {
 }
 pub fn probe(model: &str, region: &str) -> Result<V> {
     let client = Model::new(model, Some(region), false)?;
+    tool_probe(&client)?;
+    Ok(json!({"model_id":model,"region":region,"tool_call_verified":true}))
+}
+fn tool_probe(client: &Model) -> Result<()> {
     let body = json!({"messages":[{"role":"user","content":"Call the check tool once with value 42. Do not answer in prose."}],
  "tools":[{"type":"function","function":{"name":"check","description":"Check a number","parameters":{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}}}],
  "max_tokens":512,"stream":true});
     let (stream, bytes) = client.chat(body, Duration::from_secs(150))?;
-    ensure!(stream, "Expected Bedrock tool stream");
+    ensure!(stream, "Expected a streamed tool call");
     let (mut name, mut args) = (String::new(), String::new());
     for line in std::str::from_utf8(&bytes)?
         .lines()
@@ -660,9 +678,9 @@ pub fn probe(model: &str, region: &str) -> Result<V> {
     }
     ensure!(
         name == "check" && serde_json::from_str::<V>(&args).ok() == Some(json!({"value":42})),
-        "Unexpected Bedrock tool result"
+        "The model did not return the expected tool call"
     );
-    Ok(json!({"model_id":model,"region":region,"tool_call_verified":true}))
+    Ok(())
 }
 
 #[cfg(test)]
