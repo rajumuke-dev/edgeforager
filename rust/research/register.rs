@@ -128,11 +128,13 @@ fn remember(book: &mut BTreeMap<String, Memory>, r: &V, end: i64) {
                     Idea::parse(&entry["nomination"].to_string())
                         .ok()
                         .filter(supported)
-                } else {
+                } else if r["plan"].get("eligible_next").is_none() {
                     // Also recognize the initial automatic report format.
                     entry["text"]
                         .as_str()
                         .and_then(|s| nomination(s).ok().flatten())
+                } else {
+                    None
                 };
                 n.map(|n| (n.size_weth, n.horizon_seconds, n.min_net_bps == 1.))
             } else {
@@ -182,6 +184,7 @@ struct Sample {
     strong: Counts,
     weak: Counts,
     days: BTreeSet<i64>,
+    entry_days: BTreeSet<i64>,
     outcomes: Vec<(u64, u64, u64)>,
     both_sizes_positive: usize,
     clustered: usize,
@@ -192,7 +195,7 @@ struct Sample {
 impl Sample {
     fn describe(&self) -> V {
         json!({"total":self.total,"at_least_1bp":self.strong,"below_1bp":self.weak,
-            "observed_utc_days":self.days.len(),"also_positive_at_other_size_at_entry":self.both_sizes_positive,
+            "observed_utc_days":self.days.len(),"all_entry_utc_days":self.entry_days.len(),"also_positive_at_other_size_at_entry":self.both_sizes_positive,
             "entries_within_hour_of_previous_positive":self.clustered,
             "prior_15min_mid_change_samples":self.movement.len(),
             "mean_absolute_prior_mid_change_bps":(!self.movement.is_empty()).then(||round(self.movement.iter().sum::<f64>()/self.movement.len() as f64,3))})
@@ -210,6 +213,7 @@ fn sample(history: &History, size: usize, horizon: i64) -> Sample {
         if entry <= 0. {
             continue;
         }
+        s.entry_days.insert(q.t / 86400);
         let outcome = history.follow_up(row, horizon).map(|later| {
             let bps = later.bps(route, size);
             if entry >= 1. {
@@ -240,6 +244,19 @@ pub(super) struct Plan {
     pub question: String,
     pub brief: V,
 }
+impl Plan {
+    pub fn allows(&self, idea: &Idea) -> bool {
+        supported(idea)
+            && self.brief["eligible_next"].as_array().is_some_and(|rows| {
+                rows.iter().any(|v| {
+                    v["size_weth"] == idea.size_weth
+                        && v["horizon_seconds"] == idea.horizon_seconds
+                        && (idea.min_net_bps == 0. || v["strong_group_available"] == true)
+                })
+            })
+    }
+}
+
 pub(super) struct Review {
     pub register: V,
     pub next: Option<Plan>,
@@ -363,8 +380,13 @@ pub(super) fn review(history: &History, root: &Path) -> Result<Review> {
         }
     }
     candidates.sort_by_key(|(new, _)| *new);
-    let mut next = candidates.into_iter().next().map(|(_, p)| p);
+    let mut candidates = candidates.into_iter();
+    let mut next = candidates.next().map(|(_, p)| p);
     if let Some(p) = &mut next {
+        p.brief["eligible_next"]=json!(candidates.map(|(_,c)|json!({
+            "size_weth":c.idea.size_weth,"horizon_seconds":c.idea.horizon_seconds,
+            "strong_group_available":c.brief["evidence"]["at_least_1bp"]["observed"].as_u64().unwrap_or_default()>=MIN_OBSERVED as u64
+        })).collect::<Vec<_>>());
         let mut recent: Vec<_> = book.iter().collect();
         let prefix = format!("{} WETH / 0 bp /", p.idea.size_weth);
         recent.sort_by_key(|(id, m)| (!id.starts_with(&prefix), std::cmp::Reverse(m.last_cutoff)));
@@ -509,6 +531,13 @@ mod tests {
         let mut h = series(5, &[1, 5, 15]);
         let first = review(&h, root.path()).unwrap().next.unwrap();
         let mut r = report(&h, &first);
+        assert!(!first.allows(&first.idea));
+        let mut next_idea = first.idea.clone();
+        next_idea.horizon_seconds = 15;
+        assert!(first.allows(&next_idea));
+        next_idea.horizon_seconds = 300;
+        assert!(!first.allows(&next_idea));
+        r["plan"].as_object_mut().unwrap().remove("eligible_next");
         r["contributions"][0]["text"] = json!(
             "UNTRUSTED\nIDEA: {\"name\":\"SECRET\",\"purpose\":\"SECRET\",\"min_net_bps\":0,\"horizon_seconds\":15}"
         );
