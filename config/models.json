@@ -24,6 +24,26 @@
       ],
       "notes": "Fast local NVFP4 reasoning model for Spark (~17 GB)."
     },
+    "muse-glimmer-1.5-30b": {
+      "role": "chat",
+      "backend": "llama-server",
+      "display_name": "Meta Muse Glimmer 1.5 30B (Q4_K_M)",
+      "alias": "Muse-Glimmer-1.5-30B",
+      "model_path": "~/Models/Chat/Muse-Glimmer-1.5-30B-Q4_K_M/Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+      "context_window": 20480,
+      "max_tokens": 2048,
+      "reasoning": true,
+      "extra_args": [
+        "--jinja",
+        "-ngl", "99",
+        "--parallel", "2",
+        "--reasoning", "on",
+        "--reasoning-effort", "low",
+        "--chat-template-kwargs", "{\"reasoning_effort\":\"low\"}",
+        "--cache-ram", "0"
+      ],
+      "notes": "Text-only local llama.cpp conversion of meta-models/Muse-Glimmer-1.5-30B."
+    },
     "qwen4-35b-a3b": {
       "role": "chat",
       "backend": "llama-server",

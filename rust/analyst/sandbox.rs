@@ -301,9 +301,12 @@ impl Sandbox {
         ensure!(
             tools
                 .iter()
-                .all(|v| v.as_str().is_some_and(|v| TOOLS.contains(&v)))
-                && tools.iter().any(|v| v == "read" || v == "exec"),
-            "OpenClaw tool check failed"
+                .all(|v| v.as_str().is_some_and(|v| TOOLS.contains(&v))),
+            "OpenClaw reported an unexpected tool in the {role} session"
+        );
+        ensure!(
+            tools.iter().any(|v| v == "read" || v == "exec"),
+            "OpenClaw recorded no evidence tool in the {role} session"
         );
         if role == "validator" {
             ensure!(
