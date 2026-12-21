@@ -1,9 +1,8 @@
 //! Time-bounded replay of public Base quotes and versioned public news.
 use super::market::{Quote, round, size_index};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use chrono::DateTime;
 use rayon::prelude::*;
-use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
 use std::{
@@ -140,6 +139,22 @@ const GRID: [&str; 4] = [
 ];
 const FOLLOW: [&str; 2] = ["earlier-follow.jsonl", "follow.jsonl"];
 
+#[derive(Deserialize)]
+struct RawQuote {
+    b: u64,
+    t: i64,
+    base: u64,
+    l1: u64,
+    #[serde(rename = "U1")]
+    u1: [u128; 5],
+    #[serde(rename = "U5")]
+    u5: [u128; 5],
+    #[serde(rename = "P1")]
+    p1: [u128; 5],
+    #[serde(rename = "P5")]
+    p5: [u128; 5],
+}
+
 fn observations(archive: &Path, staged: &Path, end: i64) -> Result<Vec<Observation>> {
     let mut rows = Rows::new();
     for name in GRID.into_iter().chain(FOLLOW) {
@@ -147,25 +162,36 @@ fn observations(archive: &Path, staged: &Path, end: i64) -> Result<Vec<Observati
         if !path.is_file() || path.is_symlink() {
             continue;
         }
-        for line in BufReader::new(File::open(path)?).lines() {
-            let line = line?;
-            if line.trim().is_empty() {
+        let follow = FOLLOW.contains(&name);
+        let mut reader = BufReader::new(File::open(path)?);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
                 continue;
             }
-            let raw: V = serde_json::from_str(&line)?;
-            let t = raw["t"]
-                .as_i64()
-                .filter(|&t| t > 0)
-                .context("Invalid Base observation time")?;
-            if t >= end {
+            let raw: RawQuote = serde_json::from_str(trimmed)?;
+            ensure!(raw.t > 0, "Invalid Base observation time");
+            if raw.t >= end {
                 continue;
             }
+            let quote = Quote::from_parts(
+                raw.b,
+                raw.t,
+                raw.base,
+                raw.l1,
+                [raw.u1, raw.u5, raw.p1, raw.p5],
+            )?;
             merge(
                 &mut rows,
                 Observation {
-                    quote: Quote::parse(&raw)?,
-                    seen: t,
-                    follow: FOLLOW.contains(&name),
+                    seen: quote.t,
+                    quote,
+                    follow,
                 },
             )?;
         }
@@ -200,7 +226,7 @@ fn news_archive(path: &Path, end: i64) -> Result<Vec<V>> {
     if !path.is_file() {
         return Ok(vec![]);
     }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let db = crate::db_open_readonly(path)?;
     let mut stmt = db.prepare(
         "SELECT version,seen,payload FROM news
         WHERE asset='crypto' AND seen>0 AND seen<? ORDER BY seen,version",
@@ -290,6 +316,9 @@ pub(super) fn windows(rows: &[Observation], news: &[V], idea: &Idea) -> Vec<(i64
     let Some(last) = rows.last().map(|r| r.quote.t) else {
         return vec![];
     };
+    if news.is_empty() {
+        return vec![(0, 0); n];
+    }
     type History<'a> = BTreeMap<(i64, i64), Option<&'a V>>;
     let mut stories: HashMap<(&str, &str), History> = HashMap::new();
     for row in news {
@@ -350,6 +379,16 @@ pub(super) fn windows(rows: &[Observation], news: &[V], idea: &Idea) -> Vec<(i64
             let (Some(title), Some(excerpt)) = (field("title"), field("excerpt")) else {
                 continue;
             };
+            if terms.is_empty() {
+                let non_empty = title.chars().take(1000).any(|c| !c.is_whitespace())
+                    || excerpt.chars().take(4000).any(|c| !c.is_whitespace());
+                if !non_empty {
+                    continue;
+                }
+                counts[start].0 += 1;
+                counts[stop].0 -= 1;
+                continue;
+            }
             let body: String = title
                 .chars()
                 .take(1000)
@@ -485,30 +524,36 @@ impl History {
             let edge = q.bps(route, index);
             // Separate unconditional coverage from any private filters and news.
             let spot = q.widest_spot();
-            if q.spot_bps(spot) > threshold {
+            let spot_above_thresh = q.spot_bps(spot) > threshold;
+            let gross_pos = q.gross_bps(route, index) > 0.;
+            let qualifies = !(edge < idea.min_net_bps || (edge == 0. && idea.min_net_bps == 0.));
+            let later = if spot_above_thresh || gross_pos || qualifies {
+                self.follow_up(row, horizon)
+            } else {
+                None
+            };
+            if spot_above_thresh {
                 spot_count += 1;
                 spot_sized += usize::from(q.gross_bps(spot, index) > 0.);
-                if let Some(later) = self.follow_up(row, horizon) {
+                if let Some(later) = later {
                     spot_seen += 1;
                     spot_above += usize::from(later.quote.spot_bps(spot) > threshold);
                 }
             }
-            if q.gross_bps(route, index) > 0. {
+            if gross_pos {
                 gross_count += 1;
-                if let Some(later) = self.follow_up(row, horizon) {
+                if let Some(later) = later {
                     gross_follow += 1;
                     gross_positive += usize::from(later.quote.gross_bps(route, index) > 0.);
                 }
             }
             net_count += usize::from(edge > 0.);
             stressed += usize::from(edge > 1.);
-            if edge < idea.min_net_bps || (edge == 0. && idea.min_net_bps == 0.) {
+            if !qualifies {
                 continue;
             }
             let selected = idea.news_terms.is_empty() || matches > 0;
-            let outcome = self
-                .follow_up(row, horizon)
-                .map(|later| (later.quote.t - q.t, later.quote.bps(route, index)));
+            let outcome = later.map(|later| (later.quote.t - q.t, later.quote.bps(route, index)));
             base.add(outcome);
             if active > 0 {
                 covered.add(outcome);

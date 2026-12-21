@@ -99,9 +99,22 @@ static STOP: AtomicBool = AtomicBool::new(false);
 fn stopping() -> bool {
     STOP.load(Ordering::Relaxed) || control::cancelled()
 }
+fn db_open(path: impl AsRef<Path>) -> Result<rusqlite::Connection> {
+    let db = rusqlite::Connection::open(path)?;
+    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+    Ok(db)
+}
+fn db_open_readonly(path: impl AsRef<Path>) -> Result<rusqlite::Connection> {
+    let db =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(db)
+}
 fn main() -> Result<()> {
     init_tls();
     // Each new profile directory, ledger and child inherits owner-only permissions.
+    // SAFETY: umask is a process-wide POSIX syscall with no memory preconditions; called once at startup before spawning threads.
     unsafe {
         libc::umask(0o077);
     }
@@ -134,4 +147,22 @@ fn init_tls() {
             .install_default()
             .expect("Install Rustls provider");
     });
+}
+#[cfg(test)]
+mod db_tests {
+    use super::*;
+    #[test]
+    fn db_open_enables_wal_and_busy_timeout() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("test.sqlite3");
+        let db = db_open(&path)?;
+        let mode: String = db.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+        let timeout: i64 = db.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
+        assert_eq!(timeout, 5000);
+        let ro = db_open_readonly(&path)?;
+        let ro_timeout: i64 = ro.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+        assert_eq!(ro_timeout, 5000);
+        Ok(())
+    }
 }

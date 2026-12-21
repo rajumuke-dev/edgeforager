@@ -1,6 +1,6 @@
 //! Opt-in outbound boundary. Only host-provided public facts reach a channel.
 use super::*;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 pub(super) fn valid_account(s: &str) -> bool {
@@ -19,12 +19,16 @@ pub(super) fn valid_profile(s: &str) -> bool {
             && !id.starts_with("edgeforager-audit-"))
 }
 pub(super) fn target(channel: &str, s: &str) -> bool {
-    let pat = match channel {
-        "telegram" => r"^[1-9][0-9]{4,15}$",
-        "whatsapp" => r"^(?:\+[1-9][0-9]{7,14}|[0-9]{5,24}(?:-[0-9]{5,16})?@g\.us)$",
-        _ => return false,
-    };
-    Regex::new(pat).unwrap().is_match(s)
+    static TELEGRAM: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"^[1-9][0-9]{4,15}$").unwrap());
+    static WHATSAPP: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^(?:\+[1-9][0-9]{7,14}|[0-9]{5,24}(?:-[0-9]{5,16})?@g\.us)$").unwrap()
+    });
+    match channel {
+        "telegram" => TELEGRAM.is_match(s),
+        "whatsapp" => WHATSAPP.is_match(s),
+        _ => false,
+    }
 }
 pub fn notifications(config: &Value) -> Result<Value> {
     let mut n = json!({"mode":"local","channel":"","target":"","account":"default","scheduled_only":true,
@@ -164,7 +168,7 @@ fn dispatch(
         json!(demo),
     ]);
     let key = hex::encode(Sha256::digest(id.as_bytes()));
-    let mut db = Connection::open(path)?;
+    let mut db = crate::db_open(path)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute("CREATE TABLE IF NOT EXISTS alerts (topic TEXT PRIMARY KEY, observed INTEGER, next_at INTEGER, status TEXT)",[])?;
     // Waiting for the write lock can consume the remaining quote lifetime.
@@ -219,7 +223,7 @@ fn window(t: i64) -> i64 {
     (t - 8 * 3600).div_euclid(86400)
 }
 fn enqueue(path: &Path, n: &Value, topic: &str, t: i64) -> Result<&'static str> {
-    let db = Connection::open(path)?;
+    let db = crate::db_open(path)?;
     db.execute("CREATE TABLE IF NOT EXISTS digest (route TEXT, period INTEGER, topic TEXT, PRIMARY KEY(route,period,topic))",[])?;
     db.execute(
         "INSERT OR IGNORE INTO digest VALUES(?,?,?)",
@@ -240,7 +244,7 @@ fn flush(
     if !path.exists() {
         return Ok("empty");
     }
-    let db = Connection::open(path)?;
+    let db = crate::db_open(path)?;
     if !db.table_exists(None, "digest")? {
         return Ok("empty");
     }

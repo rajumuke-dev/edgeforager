@@ -30,6 +30,7 @@ fn owner_file(name: &str) -> Result<Value> {
         .open(home().join(name))
         .context("Missing owner credentials")?;
     let meta = f.metadata()?;
+    // SAFETY: geteuid has no preconditions.
     ensure!(
         meta.is_file() && meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
         "Owner credentials must be private"
@@ -44,9 +45,10 @@ fn private_id(id: &str) -> bool {
 }
 
 fn token_valid(token: &str) -> bool {
-    Regex::new(r"^[1-9][0-9]{4,15}:[a-zA-Z0-9_-]{30,100}$")
-        .unwrap()
-        .is_match(token)
+    static TOKEN_RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"^[1-9][0-9]{4,15}:[a-zA-Z0-9_-]{30,100}$").unwrap()
+    });
+    TOKEN_RE.is_match(token)
 }
 
 fn credentials(n: &Value) -> Result<Value> {
@@ -76,15 +78,25 @@ pub(crate) fn authorized(n: &Value) -> bool {
         && channels::owner(strval(&n["openclaw_profile"])).as_deref() == Some(id)
 }
 
-// Never propagate a reqwest error. It may include the bot token in the URL.
-fn api(token: &str, method: &str, body: Value) -> Result<Value> {
-    ensure!(token_valid(token), "Invalid Telegram bot token");
-    let client = reqwest::blocking::Client::builder()
+fn telegram_client() -> Result<&'static reqwest::blocking::Client> {
+    static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    crate::init_tls();
+    let built = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| anyhow::anyhow!("Telegram client unavailable"))?;
+    Ok(CLIENT.get_or_init(|| built))
+}
+
+// Never propagate a reqwest error. It may include the bot token in the URL.
+fn api(token: &str, method: &str, body: Value) -> Result<Value> {
+    ensure!(token_valid(token), "Invalid Telegram bot token");
+    let client = telegram_client()?;
     let result = client.post(format!("https://api.telegram.org/bot{token}/{method}"))
         .json(&body).send().and_then(|r| r.error_for_status()?.json::<Value>())
         .map_err(|_|anyhow::anyhow!("Telegram request unsuccessful. Check the bot token and press Start in the private chat."))?;

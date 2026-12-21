@@ -59,11 +59,83 @@ use crate::{analyst, digest, home, now, plan::Settings, profile, save_json};
 use anyhow::Context;
 use serde_json::json;
 use std::{
+    borrow::Cow,
     fs,
     io::{Read, Seek, SeekFrom},
     path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
 };
 use tiny_http::{Header, Method, Request, Response, Server};
+
+static SUMMARY_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn cached_resources() -> Result<V> {
+    static CACHE: Mutex<Option<(Instant, V)>> = Mutex::new(None);
+    {
+        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, val)) = guard.as_ref()
+            && at.elapsed() < Duration::from_secs(3)
+        {
+            return Ok(val.clone());
+        }
+    }
+    let fresh = analyst::resources()?;
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), fresh.clone()));
+    Ok(fresh)
+}
+
+fn cached_models() -> Result<V> {
+    static CACHE: Mutex<Option<(Instant, V)>> = Mutex::new(None);
+    {
+        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, val)) = guard.as_ref()
+            && at.elapsed() < Duration::from_secs(3)
+        {
+            return Ok(val.clone());
+        }
+    }
+    let fresh = analyst::models()?;
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), fresh.clone()));
+    Ok(fresh)
+}
+
+fn summary_bytes(limit: usize) -> Result<Vec<u8>> {
+    struct Entry {
+        generation: u64,
+        activity_key: String,
+        limit: usize,
+        at: Instant,
+        bytes: Vec<u8>,
+    }
+    static CACHE: Mutex<Option<Entry>> = Mutex::new(None);
+    let generation = SUMMARY_GEN.load(Ordering::Acquire);
+    let act = activity()?;
+    let activity_key = serde_json::to_string(&act)?;
+    {
+        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = guard.as_ref()
+            && e.generation == generation
+            && e.activity_key == activity_key
+            && e.limit == limit
+            && e.at.elapsed() < Duration::from_secs(2)
+        {
+            return Ok(e.bytes.clone());
+        }
+    }
+    let bytes = serde_json::to_vec(&summary(limit, act)?)?;
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Entry {
+        generation,
+        activity_key,
+        limit,
+        at: Instant::now(),
+        bytes: bytes.clone(),
+    });
+    Ok(bytes)
+}
 fn latest(path: PathBuf) -> V {
     let Ok(mut file) = fs::File::open(path) else {
         return V::Null;
@@ -122,7 +194,7 @@ fn activity() -> Result<V> {
         "research":crate::control::status()?}),
     )
 }
-fn summary(limit: usize) -> Result<V> {
+fn summary(limit: usize, act: V) -> Result<V> {
     let mut cards = cards()?;
     let roster = crate::mandates::load()?;
     // A low-scoring or rejected finding can be absent from the ranked list.
@@ -183,8 +255,8 @@ fn summary(limit: usize) -> Result<V> {
     let swarm = read_json(state().join("audit/auto_swarm.json")).unwrap_or_default();
     let watch = read_json(state().join("audit/watch_soak.json")).unwrap_or_default();
     let mem = latest(state().join("memory/settlements.jsonl"));
-    let resources = analyst::resources()?;
-    let models = analyst::models()?;
+    let resources = cached_resources()?;
+    let models = cached_models()?;
     let models: Vec<_> = models
         .as_object()
         .into_iter()
@@ -206,7 +278,7 @@ fn summary(limit: usize) -> Result<V> {
         .max_by_key(|c| txt(&c["created_utc"]))
         .map(|c| txt(&c["card_id"]));
     Ok(
-        json!({"activity":activity()?,"lead":lead,"count":cards.len(),"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
+        json!({"activity":act,"lead":lead,"count":cards.len(),"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
@@ -258,12 +330,61 @@ fn update(path: &str, data: &V) -> Result<V> {
     }
     Ok(json!({"settings":settings,"plan":plan,"ts":now()}))
 }
+struct Reply {
+    mime: &'static str,
+    body: Cow<'static, [u8]>,
+    cache_control: &'static str,
+}
+impl Reply {
+    fn dynamic(mime: &'static str, body: Vec<u8>) -> Self {
+        Self {
+            mime,
+            body: Cow::Owned(body),
+            cache_control: "no-store",
+        }
+    }
+    fn asset(mime: &'static str, body: &'static [u8]) -> Self {
+        let cache_control = if mime.starts_with("font/") || mime.starts_with("image/") {
+            "private, max-age=300"
+        } else {
+            "no-store"
+        };
+        Self {
+            mime,
+            body: Cow::Borrowed(body),
+            cache_control,
+        }
+    }
+}
+struct HttpError {
+    status: u16,
+    message: String,
+}
+impl HttpError {
+    fn new(status: u16, msg: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: msg.into(),
+        }
+    }
+}
+impl From<anyhow::Error> for HttpError {
+    fn from(err: anyhow::Error) -> Self {
+        Self::new(400, err.to_string())
+    }
+}
+impl From<serde_json::Error> for HttpError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::new(400, err.to_string())
+    }
+}
+
 fn handler(
     req: &mut Request,
     port: u16,
     token: &str,
     limit: usize,
-) -> Result<(&'static str, Vec<u8>)> {
+) -> std::result::Result<Reply, HttpError> {
     let header = |name: &'static str| {
         req.headers()
             .iter()
@@ -272,40 +393,42 @@ fn handler(
             .unwrap_or("")
     };
     let host = header("Host");
-    ensure!(
-        host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}"),
-        "Invalid host"
-    );
+    if host != format!("127.0.0.1:{port}") && host != format!("localhost:{port}") {
+        return Err(HttpError::new(400, "Invalid host"));
+    }
     let path = req.url().to_string();
     let json_type = "application/json; charset=utf-8";
     if *req.method() == Method::Post {
-        ensure!(
-            matches!(
-                path.as_str(),
-                "/api/alerts"
-                    | "/api/collection"
-                    | "/api/preview"
-                    | "/api/evidence"
-                    | "/api/mandate"
-                    | "/api/mandates"
-                    | "/api/research"
-                    | "/api/validation"
-                    | "/api/validation/mandate"
-            ) && header("Origin") == format!("http://{host}")
-                && header("X-EdgeForager") == token
-                && header("Content-Type") == "application/json",
-            "Invalid local request"
-        );
-        ensure!(
-            req.body_length().is_some_and(|n| n <= 32768),
-            "Settings too large"
-        );
+        if !(matches!(
+            path.as_str(),
+            "/api/alerts"
+                | "/api/collection"
+                | "/api/preview"
+                | "/api/evidence"
+                | "/api/mandate"
+                | "/api/mandates"
+                | "/api/research"
+                | "/api/validation"
+                | "/api/validation/mandate"
+        ) && header("Origin") == format!("http://{host}")
+            && header("X-EdgeForager") == token
+            && header("Content-Type") == "application/json")
+        {
+            return Err(HttpError::new(400, "Invalid local request"));
+        }
+        if !req.body_length().is_some_and(|n| n <= 32768) {
+            return Err(HttpError::new(400, "Settings too large"));
+        }
         let data: V = serde_json::from_reader(req.as_reader().take(32769))?;
-        return Ok((json_type, serde_json::to_vec(&update(&path, &data)?)?));
+        let out = update(&path, &data)?;
+        SUMMARY_GEN.fetch_add(1, Ordering::Release);
+        return Ok(Reply::dynamic(json_type, serde_json::to_vec(&out)?));
     }
-    ensure!(*req.method() == Method::Get, "Invalid method");
+    if *req.method() != Method::Get {
+        return Err(HttpError::new(405, "Invalid method"));
+    }
     Ok(match path.as_str() {
-        "/" => (
+        "/" => Reply::dynamic(
             "text/html; charset=utf-8",
             include_str!("web/index.html")
                 .replace("{{TOKEN}}", token)
@@ -313,99 +436,109 @@ fn handler(
                 .replace("{{MO}}", include_str!("../src/assets/mo.svg"))
                 .into_bytes(),
         ),
-        "/Inter.woff2" => ("font/woff2", include_bytes!("web/Inter.woff2").to_vec()),
-        "/Mono.woff2" => ("font/woff2", include_bytes!("web/Mono.woff2").to_vec()),
-        "/Source.woff2" => ("font/woff2", include_bytes!("web/Source.woff2").to_vec()),
-        "/mo-solo.png" => (
-            "image/png",
-            include_bytes!("../src/assets/mo-solo.png").to_vec(),
-        ),
-        "/style.css" => (
+        "/Inter.woff2" => Reply::asset("font/woff2", include_bytes!("web/Inter.woff2")),
+        "/Mono.woff2" => Reply::asset("font/woff2", include_bytes!("web/Mono.woff2")),
+        "/Source.woff2" => Reply::asset("font/woff2", include_bytes!("web/Source.woff2")),
+        "/mo-solo.png" => Reply::asset("image/png", include_bytes!("../src/assets/mo-solo.png")),
+        "/style.css" => Reply::asset(
             "text/css",
             concat!(
                 include_str!("web/style.css"),
                 "\n",
                 include_str!("web/findings.css")
             )
-            .as_bytes()
-            .to_vec(),
+            .as_bytes(),
         ),
-        "/validation.js" => (
-            "text/javascript",
-            include_bytes!("web/validation.js").to_vec(),
-        ),
-        "/research-status.js" => (
-            "text/javascript",
-            include_bytes!("web/research-status.js").to_vec(),
-        ),
-        "/app.js" => ("text/javascript", include_bytes!("web/app.js").to_vec()),
-        "/timeline.js" => (
-            "text/javascript",
-            include_bytes!("web/timeline.js").to_vec(),
-        ),
-        "/reports.js" => ("text/javascript", include_bytes!("web/reports.js").to_vec()),
-        p if p == "/api/reports" || p.starts_with("/api/reports/") => {
-            (json_type, reports::response(p)?)
+        "/validation.js" => Reply::asset("text/javascript", include_bytes!("web/validation.js")),
+        "/research-status.js" => {
+            Reply::asset("text/javascript", include_bytes!("web/research-status.js"))
         }
-        "/logo.svg" => (
+        "/app.js" => Reply::asset("text/javascript", include_bytes!("web/app.js")),
+        "/timeline.js" => Reply::asset("text/javascript", include_bytes!("web/timeline.js")),
+        "/reports.js" => Reply::asset("text/javascript", include_bytes!("web/reports.js")),
+        p if p == "/api/reports" || p.starts_with("/api/reports/") => {
+            Reply::dynamic(json_type, reports::response(p)?)
+        }
+        "/logo.svg" => Reply::asset(
             "image/svg+xml",
-            include_bytes!("../src/assets/logo-dark.svg").to_vec(),
+            include_bytes!("../src/assets/logo-dark.svg"),
         ),
-        "/favicon.svg" => (
-            "image/svg+xml",
-            include_bytes!("../src/assets/favicon.svg").to_vec(),
-        ),
-        "/favicon-32.png" | "/favicon.ico" => (
-            "image/png",
-            include_bytes!("../src/assets/favicon-32.png").to_vec(),
-        ),
-        "/favicon-180.png" => (
-            "image/png",
-            include_bytes!("../src/assets/favicon-180.png").to_vec(),
-        ),
-        "/mo.js" => (
-            "text/javascript",
-            include_bytes!("../src/assets/mo.js").to_vec(),
-        ),
-        "/mo.png" => ("image/png", include_bytes!("../src/assets/mo.png").to_vec()),
-        "/api/alerts" => (
+        "/favicon.svg" => {
+            Reply::asset("image/svg+xml", include_bytes!("../src/assets/favicon.svg"))
+        }
+        "/favicon-32.png" | "/favicon.ico" => {
+            Reply::asset("image/png", include_bytes!("../src/assets/favicon-32.png"))
+        }
+        "/favicon-180.png" => {
+            Reply::asset("image/png", include_bytes!("../src/assets/favicon-180.png"))
+        }
+        "/mo.js" => Reply::asset("text/javascript", include_bytes!("../src/assets/mo.js")),
+        "/mo.png" => Reply::asset("image/png", include_bytes!("../src/assets/mo.png")),
+        "/api/alerts" => Reply::dynamic(
             json_type,
             serde_json::to_vec(&crate::decisions::telegram::summary()?)?,
         ),
-        "/api/validation" => (json_type, serde_json::to_vec(&validation::list()?)?),
-        "/mo.json" => (json_type, serde_json::to_vec(&activity()?)?),
-        "/api/summary" => (json_type, serde_json::to_vec(&summary(limit)?)?),
-        _ => anyhow::bail!("Unknown route"),
+        "/api/validation" => Reply::dynamic(json_type, serde_json::to_vec(&validation::list()?)?),
+        "/mo.json" => Reply::dynamic(json_type, serde_json::to_vec(&activity()?)?),
+        "/api/summary" => Reply::dynamic(json_type, summary_bytes(limit)?),
+        _ => return Err(HttpError::new(404, "Unknown route")),
     })
+}
+fn respond(mut req: Request, port: u16, token: &str, limit: usize) {
+    let (status, reply) = match handler(&mut req, port, token, limit) {
+        Ok(reply) => (200u16, reply),
+        Err(err) => (
+            err.status,
+            Reply::dynamic(
+                "application/json",
+                serde_json::to_vec(&json!({"error": err.message})).unwrap_or_default(),
+            ),
+        ),
+    };
+    let mut r = match reply.body {
+        Cow::Borrowed(slice) => Response::from_data(slice),
+        Cow::Owned(vec) => Response::from_data(vec),
+    }
+    .with_status_code(status);
+    for (key, val) in [
+        ("Content-Type", reply.mime),
+        ("Cache-Control", reply.cache_control),
+        ("X-Content-Type-Options", "nosniff"),
+        (
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'",
+        ),
+        ("Referrer-Policy", "no-referrer"),
+    ] {
+        if let Ok(h) = Header::from_bytes(key, val) {
+            r.add_header(h);
+        }
+    }
+    let _ = req.respond(r);
 }
 fn serve(port: u16, limit: usize) -> Result<()> {
     ensure!(port > 0, "Choose a nonzero dashboard port");
-    let server = Server::http(("127.0.0.1", port)).map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    let token = uuid::Uuid::new_v4().simple().to_string();
+    let server =
+        Arc::new(Server::http(("127.0.0.1", port)).map_err(|e| anyhow::anyhow!(e.to_string()))?);
+    let token = Arc::new(uuid::Uuid::new_v4().simple().to_string());
     println!("EdgeForager dashboard · http://127.0.0.1:{port}/");
-    for mut req in server.incoming_requests() {
-        let (status, mime, data) = match handler(&mut req, port, &token, limit) {
-            Ok((mime, data)) => (200, mime, data),
-            Err(err) => (
-                400,
-                "application/json",
-                serde_json::to_vec(&json!({"error":err.to_string()}))?,
-            ),
-        };
-        let mut r = Response::from_data(data).with_status_code(status);
-        for (key, val) in [
-            ("Content-Type", mime),
-            ("Cache-Control", "no-store"),
-            ("X-Content-Type-Options", "nosniff"),
-            (
-                "Content-Security-Policy",
-                "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'",
-            ),
-            ("Referrer-Policy", "no-referrer"),
-        ] {
-            r.add_header(Header::from_bytes(key, val).unwrap());
-        }
-        let _ = req.respond(r);
+    let workers = 4;
+    let mut handles = Vec::with_capacity(workers);
+    for i in 0..workers {
+        let server = Arc::clone(&server);
+        let token = Arc::clone(&token);
+        handles.push(
+            std::thread::Builder::new()
+                .name(format!("dashboard-{i}"))
+                .spawn(move || {
+                    for req in server.incoming_requests() {
+                        respond(req, port, &token, limit);
+                    }
+                })?,
+        );
+    }
+    for handle in handles {
+        let _ = handle.join();
     }
     Ok(())
 }

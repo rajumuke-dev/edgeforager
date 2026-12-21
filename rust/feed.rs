@@ -11,7 +11,7 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde_json::{Value as V, json};
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
+    net::{TcpStream, ToSocketAddrs},
     sync::Arc,
     time::Duration,
 };
@@ -53,13 +53,30 @@ fn request(host: &str, path: &str, body: Option<String>) -> Vec<u8> {
 pub fn base_request(block: Option<u64>) -> Vec<u8> {
     request(BASE, "/", Some(base::body(block)))
 }
+fn connect_with_timeout(host: &str, port: u16, timeout: Duration) -> Result<TcpStream> {
+    let deadline = std::time::Instant::now() + timeout;
+    let mut last_err = None;
+    for addr in (host, port).to_socket_addrs()? {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match TcpStream::connect_timeout(&addr, remaining) {
+            Ok(stream) => return Ok(stream),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    Err(last_err
+        .map(anyhow::Error::from)
+        .unwrap_or_else(|| anyhow::anyhow!("Timed out connecting to {host}:{port}")))
+}
 fn exchange(
     config: &Arc<ClientConfig>,
     host: &'static str,
     req: &[u8],
     written: &mut Vec<u8>,
 ) -> Result<Vec<u8>> {
-    let socket = TcpStream::connect((host, 443))?;
+    let socket = connect_with_timeout(host, 443, Duration::from_secs(10))?;
     let timeout = Some(Duration::from_secs(15));
     socket.set_read_timeout(timeout)?;
     socket.set_write_timeout(timeout)?;
@@ -93,18 +110,22 @@ fn exchange(
             .map(|h| h.value)
     };
     let mut out = vec![];
-    if header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case(b"chunked")) {
+    if header("transfer-encoding")
+        .and_then(|v| std::str::from_utf8(v).ok())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("chunked"))
+    {
         chunked_transfer::Decoder::new(input)
             .take(MAX as u64 + 1)
             .read_to_end(&mut out)?;
         ensure!(out.len() <= MAX, "Oversized HTTP body");
-    } else {
-        let len =
-            std::str::from_utf8(header("content-length").context("Missing response length")?)?
-                .parse::<usize>()?;
+    } else if let Some(raw_len) = header("content-length") {
+        let len = std::str::from_utf8(raw_len)?.trim().parse::<usize>()?;
         ensure!(len <= MAX, "Oversized HTTP body");
         out.resize(len, 0);
         input.read_exact(&mut out)?;
+    } else {
+        input.take(MAX as u64 + 1).read_to_end(&mut out)?;
+        ensure!(out.len() <= MAX, "Oversized HTTP body");
     }
     Ok(out)
 }
@@ -119,8 +140,8 @@ fn encode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 impl Job<'_> {
-    fn endpoint(&self, p: &Plan) -> (&'static str, String) {
-        match self {
+    fn endpoint(&self, p: &Plan) -> Result<(&'static str, String)> {
+        Ok(match self {
             Self::Price(_, sym) => (
                 "query1.finance.yahoo.com",
                 format!("/v8/finance/chart/{}?range=5d&interval=1d", encode(sym)),
@@ -145,12 +166,18 @@ impl Job<'_> {
             ),
             Self::Status => ("status.base.org", "/api/v2/summary.json".into()),
             Self::Rss(id) => {
-                let (host, path) = RSS.iter().find(|r| r.0 == *id).unwrap().1[8..]
-                    .split_once('/')
-                    .unwrap();
+                let url = RSS
+                    .iter()
+                    .find(|r| r.0 == *id)
+                    .map(|r| r.1)
+                    .with_context(|| format!("Unknown RSS feed {id}"))?;
+                let (host, path) = url
+                    .strip_prefix("https://")
+                    .and_then(|s| s.split_once('/'))
+                    .with_context(|| format!("Invalid RSS URL for {id}"))?;
                 (host, format!("/{path}"))
             }
-        }
+        })
     }
 }
 fn array(v: &V) -> Option<Vec<V>> {
@@ -260,7 +287,10 @@ fn events(v: &V, p: &Plan, prices: &mut Vec<V>, posts: &mut Vec<V>) -> Result<()
                 skipped += 1;
                 continue;
             };
-            let symbol = row["symbol"].as_str().unwrap();
+            let Some(symbol) = row["symbol"].as_str() else {
+                skipped += 1;
+                continue;
+            };
             if !found.insert(symbol.to_owned()) {
                 skipped += 1;
                 continue;
@@ -540,11 +570,15 @@ pub fn worker(p: &Plan, id: &str) -> Result<V> {
         .install(|| {
             jobs.par_iter()
                 .map(|j| {
-                    let (host, path) = j.endpoint(p);
                     let mut written = vec![];
-                    let response =
-                        exchange(&config, host, &request(host, &path, None), &mut written);
-                    (host, written, response)
+                    match j.endpoint(p) {
+                        Ok((host, path)) => {
+                            let response =
+                                exchange(&config, host, &request(host, &path, None), &mut written);
+                            (host, written, response)
+                        }
+                        Err(err) => ("unknown", written, Err(err)),
+                    }
                 })
                 .collect()
         });
@@ -711,5 +745,10 @@ mod tests {
     fn path() {
         assert_eq!(encode("NG=F"), "NG%3DF");
         assert_eq!(encode("oil & gas"), "oil+%26+gas")
+    }
+    #[test]
+    fn unknown_rss_endpoint_returns_error() {
+        let plan = Plan::base_only(None);
+        assert!(Job::Rss("nonexistent-feed").endpoint(&plan).is_err());
     }
 }

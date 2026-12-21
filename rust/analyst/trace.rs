@@ -110,7 +110,9 @@ impl Trace {
     // Each OpenAI-compatible request repeats history. Record tool exchanges
     // once, when the result first reaches the model, scoped to its session.
     pub fn observe(&mut self, chat: &V, session: &str, study: bool) {
-        let messages = chat["messages"].as_array().unwrap();
+        let Some(messages) = chat["messages"].as_array() else {
+            return;
+        };
         let mut calls = HashMap::new();
         let mut tools = vec![];
         for msg in messages {

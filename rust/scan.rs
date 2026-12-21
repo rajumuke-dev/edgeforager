@@ -61,10 +61,10 @@ fn model(p: &V) -> Result<&str> {
         .context("Missing chat model")
 }
 fn checks(p: &V, plan: &Plan, strategy: &str) -> Result<()> {
-    ensure!(
-        regex::Regex::new("^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$")?.is_match(strategy),
-        "Invalid strategy"
-    );
+    static STRATEGY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new("^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,79}$").unwrap()
+    });
+    ensure!(STRATEGY.is_match(strategy), "Invalid strategy");
     if plan.asset() == "crypto" {
         ensure!(
             matches!(

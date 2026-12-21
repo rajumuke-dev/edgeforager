@@ -46,3 +46,5 @@ chunked_transfer = "1"
 roxmltree = "0.21"
 [profile.release]
 strip = true
+lto = "thin"
+codegen-units = 1

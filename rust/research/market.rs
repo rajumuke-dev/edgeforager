@@ -16,7 +16,18 @@ pub(super) fn size_index(size: f64) -> Result<usize> {
 // Formatting rounds the binary value directly to the indicated decimal place.
 // Multiplying by a power of ten before rounding can change half-way results.
 pub(super) fn round(x: f64, places: usize) -> f64 {
-    format!("{x:.places$}").parse().expect("decimal")
+    use std::io::Write;
+    let mut buf = [0u8; 64];
+    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+    if write!(cursor, "{x:.places$}").is_ok() {
+        let len = cursor.position() as usize;
+        if let Ok(s) = std::str::from_utf8(&buf[..len])
+            && let Ok(v) = s.parse()
+        {
+            return v;
+        }
+    }
+    format!("{x:.places$}").parse().unwrap_or(x)
 }
 
 fn number(n: &V) -> Result<f64> {
@@ -47,34 +58,15 @@ pub(crate) struct Quote {
 }
 
 impl Quote {
-    pub fn parse(raw: &V) -> Result<Self> {
-        let b = raw["b"]
-            .as_u64()
-            .filter(|b| *b > 0)
-            .context("Invalid block number")?;
-        let t = raw["t"]
-            .as_i64()
-            .filter(|t| (1..=253402300799).contains(t))
-            .context("Invalid block time")?;
-        let base = raw["base"].as_u64().context("Invalid Base gas price")?;
-        let l1 = raw["l1"].as_u64().context("Invalid L1 cost")?;
-        let mut pools = [[0; 5]; 4];
-        for (i, key) in POOLS.iter().enumerate() {
-            let items = raw[key]
-                .as_array()
-                .filter(|a| a.len() == 5)
-                .context("Missing pool quotes")?;
-            for (j, v) in items.iter().enumerate() {
-                // No float conversion of sqrtPriceX96 or token quantities.
-                let n = v
-                    .as_number()
-                    .and_then(|v| v.as_u128())
-                    .context("Expected a positive pool integer")?;
+    pub fn from_parts(b: u64, t: i64, base: u64, l1: u64, pools: [[u128; 5]; 4]) -> Result<Self> {
+        ensure!(b > 0, "Invalid block number");
+        ensure!((1..=253402300799).contains(&t), "Invalid block time");
+        for row in &pools {
+            for (j, &n) in row.iter().enumerate() {
                 ensure!(
                     n > 0 && (j == 0 || n <= u64::MAX as u128),
                     "Pool quote out of range"
                 );
-                pools[i][j] = n;
             }
         }
         // For the two middle sqrtPriceX96 values x,y, median ETH/USD equals
@@ -103,6 +95,34 @@ impl Quote {
             half,
             mid,
         })
+    }
+    pub fn parse(raw: &V) -> Result<Self> {
+        let b = raw["b"]
+            .as_u64()
+            .filter(|b| *b > 0)
+            .context("Invalid block number")?;
+        let t = raw["t"]
+            .as_i64()
+            .filter(|t| (1..=253402300799).contains(t))
+            .context("Invalid block time")?;
+        let base = raw["base"].as_u64().context("Invalid Base gas price")?;
+        let l1 = raw["l1"].as_u64().context("Invalid L1 cost")?;
+        let mut pools = [[0; 5]; 4];
+        for (i, key) in POOLS.iter().enumerate() {
+            let items = raw[key]
+                .as_array()
+                .filter(|a| a.len() == 5)
+                .context("Missing pool quotes")?;
+            for (j, v) in items.iter().enumerate() {
+                // No float conversion of sqrtPriceX96 or token quantities.
+                let n = v
+                    .as_number()
+                    .and_then(|v| v.as_u128())
+                    .context("Expected a positive pool integer")?;
+                pools[i][j] = n;
+            }
+        }
+        Self::from_parts(b, t, base, l1, pools)
     }
     pub fn raw(&self) -> V {
         let mut raw = json!({"b":self.b,"t":self.t,"base":self.base,"l1":self.l1});
@@ -636,8 +656,8 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
         result["edge_style"] = json!(style);
         result["instrument"] = json!(format!(
             "{} ({})",
-            best["symbol"].as_str().unwrap(),
-            best["name"].as_str().unwrap()
+            best["symbol"].as_str().unwrap_or(""),
+            best["name"].as_str().unwrap_or("")
         ));
         result["ranked_universe"] = V::Array(candidates);
     }
@@ -794,5 +814,19 @@ mod tests {
         assert_eq!(sm["ranked_universe"][0]["relative_change_pct"], 1.5);
         assert_eq!(sm["direction"], "MOMENTUM_LONG");
         assert_eq!(sm["gross_edge_bps"], 22.5);
+    }
+
+    #[test]
+    fn round_matches_decimal_formatting() {
+        for (val, places) in [
+            (0.0, 2),
+            (-0.005, 2),
+            (1.005, 2),
+            (12345.6789012, 6),
+            (-987654.321, 3),
+        ] {
+            let expected: f64 = format!("{val:.places$}").parse().unwrap();
+            assert_eq!(round(val, places), expected);
+        }
     }
 }

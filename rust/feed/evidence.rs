@@ -17,7 +17,7 @@ enum Source<'a> {
     Receipts(u64),
 }
 impl Source<'_> {
-    fn request(&self) -> (&'static str, String, Option<String>) {
+    fn request(&self) -> Result<(&'static str, String, Option<String>)> {
         let (host, path) = match self {
             Self::Downloads => ("huggingface.co","/api/models?pipeline_tag=text-generation&sort=downloads&direction=-1&limit=8&expand=downloads".into()),
             Self::TechIndex => ("query1.finance.yahoo.com","/v8/finance/chart/QQQ?range=5d&interval=1d".into()),
@@ -38,11 +38,15 @@ impl Source<'_> {
             ),
             Self::Metal(s) => ("api.gold-api.com", format!("/price/{s}")),
             Self::Book(m, i) => {
-                let token = m["outcomes"][*i]["token"].as_str().unwrap();
+                let token = m["outcomes"][*i]["token"]
+                    .as_str()
+                    .context("Missing Polymarket outcome token")?;
                 ("clob.polymarket.com", format!("/book?token_id={token}"))
             }
             Self::Tape(m) => {
-                let id = m["condition_id"].as_str().unwrap();
+                let id = m["condition_id"]
+                    .as_str()
+                    .context("Missing Polymarket condition ID")?;
                 (
                     "data-api.polymarket.com",
                     format!("/v2/trades?conditionId={id}&limit=10"),
@@ -60,16 +64,16 @@ impl Source<'_> {
                 )
             }
             Self::Curve(q) => {
-                let body = base::curve_body(q["b"].as_u64().unwrap());
-                return (BASE, "/".into(), Some(body));
+                let body = base::curve_body(q["b"].as_u64().context("Missing Base block")?);
+                return Ok((BASE, "/".into(), Some(body)));
             }
             Self::Receipts(b) => {
                 let body = json!({"jsonrpc":"2.0","method":"eth_getBlockReceipts",
                     "id":1,"params":[format!("0x{b:x}")]});
-                return (BASE, "/".into(), Some(body.to_string()));
+                return Ok((BASE, "/".into(), Some(body.to_string())));
             }
         };
-        (host, path, None)
+        Ok((host, path, None))
     }
     fn key(&self) -> String {
         match self {
@@ -81,8 +85,12 @@ impl Source<'_> {
             Self::Yield(false) => "nominal_yield",
             Self::Dollar => "dollar",
             Self::Metal(s) => s,
-            Self::Book(m, i) => return format!("book_{}_{i}", m["market_id"].as_str().unwrap()),
-            Self::Tape(m) => return format!("trades_{}", m["market_id"].as_str().unwrap()),
+            Self::Book(m, i) => {
+                return format!("book_{}_{i}", m["market_id"].as_str().unwrap_or("unknown"));
+            }
+            Self::Tape(m) => {
+                return format!("trades_{}", m["market_id"].as_str().unwrap_or("unknown"));
+            }
             Self::Coinbase(true) => "ETH_USD_book",
             Self::Coinbase(false) => "ETH_USD_trades",
             Self::Curve(_) => "curve",
@@ -372,10 +380,15 @@ fn run(
         .install(|| {
             jobs.par_iter()
                 .map(|job| {
-                    let (host, path, body) = job.request();
                     let mut buf = vec![];
                     let start = Instant::now();
-                    let data = exchange(config, host, &request(host, &path, body), &mut buf);
+                    let (host, data) = match job.request() {
+                        Ok((host, path, body)) => (
+                            host,
+                            exchange(config, host, &request(host, &path, body), &mut buf),
+                        ),
+                        Err(err) => ("unknown", Err(err)),
+                    };
                     let (ms, received) = (
                         start.elapsed().as_millis(),
                         chrono::Utc::now().timestamp_millis(),
