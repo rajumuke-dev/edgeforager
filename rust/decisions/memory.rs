@@ -101,7 +101,25 @@ pub fn scan_recall(bundle: &Value, strategy: &str) -> Result<(Value, Vec<Value>)
         .iter()
         .filter_map(|r| number(&r["prediction_error_bps"]))
         .collect();
-    let track = json!({"total_settled":selected.len(),"hits":count("HIT"),"false_positives":count("FALSE_POSITIVE"),
+    let in_scope: Vec<_> = all
+        .iter()
+        .filter(|r| {
+            let name = strval(&r["strategy_id"]);
+            !name.is_empty()
+                && (if strategy.is_empty() {
+                    production(name)
+                } else {
+                    name == strategy
+                })
+                && r["source_mode"] == bundle["source_mode"]
+                && (bundle["asset_class"] == "all" || bundle["asset_class"] == r["asset_class"])
+        })
+        .collect();
+    let ineligible_rejects = in_scope
+        .iter()
+        .filter(|r| r["outcome_class"] == "INELIGIBLE")
+        .count();
+    let track = json!({"total_settled":selected.len(),"all_settled_count":in_scope.len(),"ineligible_rejects":ineligible_rejects,"hits":count("HIT"),"false_positives":count("FALSE_POSITIVE"),
         "correct_rejects":count("CORRECT_REJECT"),"missed_opportunities":count("MISSED_OPPORTUNITY"),
         "avg_prediction_error_bps":round2(errors.iter().sum::<f64>()/errors.len().max(1) as f64)});
     let trim = |r: &Value, lesson: bool| {

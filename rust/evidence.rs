@@ -311,6 +311,7 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             "A live snapshot lacks a scored, time-ordered comparison for the requested forecast. Verify it on a historical panel.",
         );
     }
+    let ref_now = reference_now(b);
     let rows = b["instruments"]
         .as_array()
         .map(Vec::as_slice)
@@ -318,9 +319,19 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
     let extra = &b["supplement"];
     let mut keys = vec![];
     for sym in n.stocks.iter().chain(&n.commodities) {
-        if !rows.iter().any(|r| {
-            r["symbol"] == *sym && r["price"].is_number() && fresh(&r["observed_ts"], 3600)
-        }) {
+        let in_rows = rows.iter().any(|r| {
+            r["symbol"] == *sym
+                && r["price"].is_number()
+                && fresh_at(&r["observed_ts"], 3600, ref_now)
+        });
+        let eth_book_ok = sym == "ETH-USD"
+            && extra["ETH_USD_book"]["data"]["two_sided"] == true
+            && fresh_at(&extra["ETH_USD_book"]["data"]["observed_ts"], 3600, ref_now);
+        let qqq_index_ok = sym == "QQQ"
+            && extra["tech-index"]["data"]["symbol"] == "QQQ"
+            && extra["tech-index"]["data"]["price"].is_number()
+            && fresh_at(&extra["tech-index"]["data"]["observed_ts"], 3600, ref_now);
+        if !in_rows && !eth_book_ok && !qqq_index_ok {
             add(&mut n.missing, &format!("Missing or stale price for {sym}"))
         }
         match sym.as_str() {
@@ -329,6 +340,7 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             _ => {}
         }
     }
+    let mut tail_markets = std::collections::HashSet::<String>::new();
     if n.events {
         if n.event_ids.is_empty() {
             add(
@@ -341,6 +353,11 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             for r in rows.iter().filter(|r| r["event_id"] == *id) {
                 if let Some(mid) = r["market_id"].as_str() {
                     found = true;
+                    if let Some(p) = r["price"].as_f64()
+                        && (p <= 0.02 || p >= 0.98)
+                    {
+                        tail_markets.insert(mid.to_owned());
+                    }
                     for key in [
                         format!("book_{mid}_0"),
                         format!("book_{mid}_1"),
@@ -356,7 +373,7 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
         }
     }
     if n.base {
-        if !fresh(&b["raw_quotes"]["t"], 60) {
+        if !fresh_at(&b["raw_quotes"]["t"], 60, ref_now) {
             add(&mut n.missing, "Missing or stale Base quotes")
         }
         for key in ["curve", "receipts", "ETH_USD_book", "ETH_USD_trades"] {
@@ -385,16 +402,20 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             d["counts"].as_object().is_some_and(|a| !a.is_empty())
                 && extra[&key]["received_ms"]
                     .as_i64()
-                    .is_some_and(|t| fresh(&json!(t / 1000), 3600))
+                    .is_some_and(|t| fresh_at(&json!(t / 1000), 3600, ref_now))
         } else if key.starts_with("book_") {
             d["two_sided"] == true
                 && d["observed_ms"]
                     .as_i64()
-                    .is_some_and(|t| fresh(&json!(t / 1000), 3600))
+                    .is_some_and(|t| fresh_at(&json!(t / 1000), 3600, ref_now))
         } else if key.contains("trades") {
+            let limit = key
+                .strip_prefix("trades_")
+                .filter(|mid| tail_markets.contains(*mid))
+                .map_or(3600, |_| 86400);
             d["recent"]
                 .as_array()
-                .is_some_and(|a| a.iter().any(|r| fresh(&r["ts"], 3600)))
+                .is_some_and(|a| a.iter().any(|r| fresh_at(&r["ts"], limit, ref_now)))
         } else if matches!(key.as_str(), "curve" | "receipts") {
             d["block"].is_u64() && d["block"] == b["raw_quotes"]["b"]
         } else if key.ends_with("yield") {
@@ -405,7 +426,8 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
                 75,
             )
         } else {
-            fresh(&d["observed_ts"], 3600) && (key != "ETH_USD_book" || d["two_sided"] == true)
+            fresh_at(&d["observed_ts"], 3600, ref_now)
+                && (key != "ETH_USD_book" || d["two_sided"] == true)
         };
         let comparison = if key == "ETH_USD_book" {
             "WETH_USDC_vs_ETH_USD"
@@ -430,13 +452,14 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             a.iter().any(|p| {
                 p["platform"] == *id
                     && p["quarantined"] == false
-                    && fresh(
+                    && fresh_at(
                         &p["published_ts"],
                         if matches!(id.as_str(), "coreweave" | "oracle") {
                             45 * 86400
                         } else {
                             7 * 86400
                         },
+                        ref_now,
                     )
             })
         }) {
@@ -448,9 +471,16 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
     }
     json!(n)
 }
-fn fresh(t: &V, limit: i64) -> bool {
+fn reference_now(b: &V) -> i64 {
+    b["first_seen_utc"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|t| t.timestamp())
+        .unwrap_or_else(crate::now)
+}
+fn fresh_at(t: &V, limit: i64, ref_now: i64) -> bool {
     t.as_i64()
-        .is_some_and(|t| t > 0 && (0..=limit).contains(&(crate::now() - t)))
+        .is_some_and(|t| t > 0 && (0..=limit).contains(&(ref_now - t)))
 }
 fn recent_date(d: &V, days: i64) -> bool {
     d.as_str()
@@ -478,6 +508,8 @@ pub fn headlines(b: &V) -> V {
                     | "coreweave"
                     | "oracle"
                     | "lab-usage"
+                    | "fed"
+                    | "markets"
             )
         {
             selected.entry(id).or_default().push(p);
@@ -486,7 +518,11 @@ pub fn headlines(b: &V) -> V {
     let mut out = json!({});
     for (id, mut posts) in selected {
         posts.sort_by_key(|p| std::cmp::Reverse(p["published_ts"].as_i64()));
-        let limit = if id == "lab-usage" { 6 } else { 2 };
+        let limit = match id {
+            "lab-usage" => 6,
+            "fed" | "markets" => 4,
+            _ => 2,
+        };
         out[id] = V::Array(
             posts
                 .iter()
@@ -728,5 +764,82 @@ mod tests {
         assert_eq!(v["XAU"]["basis_bps"], 100.);
         assert_eq!(v["XAU"]["within_60s"], false);
         assert_eq!(v["XAU"]["executable"], false);
+    }
+    #[test]
+    fn audit_uses_capture_time_accepts_eth_book_and_relaxes_tail_trades() {
+        let cap = crate::now() - 200;
+        let seen = chrono::DateTime::from_timestamp(cap, 0)
+            .unwrap()
+            .to_rfc3339();
+        let base_bundle = json!({
+            "first_seen_utc": seen,
+            "raw_quotes": {"b": 100, "t": cap - 3},
+            "instruments": [],
+            "supplement": {
+                "curve": {"data": {"block": 100}},
+                "receipts": {"data": {"block": 100}},
+                "ETH_USD_book": {"data": {"two_sided": true, "observed_ts": cap - 2}},
+                "ETH_USD_trades": {"data": {"recent": [{"ts": cap - 2}]}}
+            }
+        });
+        let base_gaps = audit(
+            "Assess Base WETH/USDC DEX discrepancy",
+            &base_bundle,
+            &json!({"symbols": ["ETH-USD"]}),
+        )["missing"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert!(base_gaps.is_empty(), "unexpected gaps: {base_gaps:?}");
+
+        let tail_bundle = json!({
+            "first_seen_utc": seen,
+            "instruments": [
+                {"event_id": "22", "market_id": "42", "price": 0.005},
+                {"event_id": "22", "market_id": "43", "price": 0.50}
+            ],
+            "supplement": {
+                "book_42_0": {"data": {"two_sided": true, "observed_ms": (cap - 5) * 1000}},
+                "book_42_1": {"data": {"two_sided": true, "observed_ms": (cap - 5) * 1000}},
+                "trades_42": {"data": {"recent": [{"ts": cap - 7200}]}},
+                "book_43_0": {"data": {"two_sided": true, "observed_ms": (cap - 5) * 1000}},
+                "book_43_1": {"data": {"two_sided": true, "observed_ms": (cap - 5) * 1000}},
+                "trades_43": {"data": {"recent": [{"ts": cap - 7200}]}}
+            }
+        });
+        let poly_gaps = audit("Polymarket event 22", &tail_bundle, &V::Null)["missing"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(
+            poly_gaps,
+            vec![json!("Missing, stale or incomplete trades_43")]
+        );
+
+        let qqq_bundle = json!({
+            "first_seen_utc": seen,
+            "instruments": [
+                {"symbol": "ORCL", "price": 122.0, "observed_ts": cap - 2}
+            ],
+            "supplement": {
+                "tech-index": {"data": {"symbol": "QQQ", "price": 678.0, "observed_ts": cap - 2}}
+            }
+        });
+        let qqq_gaps = audit("Compare ORCL against QQQ tech benchmark", &qqq_bundle, &V::Null)
+            ["missing"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert!(qqq_gaps.is_empty(), "unexpected QQQ gaps: {qqq_gaps:?}");
+    }
+    #[test]
+    fn headlines_include_fed_and_markets() {
+        let b = json!({"social_feed":{"posts":[
+            {"title":"FOMC statement","platform":"fed","quarantined":false,"published_ts":10,"first_seen_ts":11},
+            {"title":"Oil moves","platform":"markets","quarantined":false,"published_ts":12,"first_seen_ts":13}
+        ]}});
+        let h = headlines(&b);
+        assert_eq!(h["fed"][0]["title"], "FOMC statement");
+        assert_eq!(h["markets"][0]["title"], "Oil moves");
     }
 }
