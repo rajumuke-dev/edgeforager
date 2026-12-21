@@ -32,6 +32,16 @@ The dashboard has four tabs.
 
 View [research history and coverage](docs/research-vault.md#research-register-and-experiment-selection) with `./edgeforager swarm --register`. Automatic studies run when an eligible question has enough evidence. Public collection continues while the model waits.
 
+## Start on a Linux GPU or DGX Spark
+
+With a GPU-enabled `llama-server` and an installed catalog model, run
+
+```bash
+./install.sh --gpu
+```
+
+For your own chat model, use `./install.sh --gpu="$HOME/Models/chat.gguf"` with the actual path. The installer verifies a local tool call and starts [Findings](http://127.0.0.1:18895/). Check the live quote and select **Start research**. See the [Linux GPU guide](docs/linux-gpu.md) for the Ubuntu package, gateway requirements and how to try a separate profile.
+
 ## First live snapshot on EC2
 
 **Need a new instance?** Use the [developer launch template](docs/ec2-launch.md) to start a dedicated, time-limited trial with Amazon Ergo and a private dashboard.

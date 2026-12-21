@@ -134,7 +134,7 @@ fn main() -> Result<()> {
     }
     if matches!(
         args.first().map(String::as_str),
-        Some("validate" | "run" | "watch" | "verify" | "collect" | "research" | "swarm")
+        Some("models" | "validate" | "run" | "watch" | "verify" | "collect" | "research" | "swarm")
     ) {
         ctrlc::set_handler(|| STOP.store(true, Ordering::Relaxed))?;
     }

@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
-# User-only setup on a dedicated Ubuntu EC2 host. Called by install.sh.
+# User-only native VM gateway for Linux installations. Called by install.sh.
 set -euo pipefail
 umask 077
 cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.."
-source /etc/os-release
-if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 || "$(uname -m)" != x86_64 || "$EUID" == 0 ]]; then
-  echo "Use a regular login on Ubuntu 24.04 x86_64 for --developer." >&2
-  exit 1
-fi
 export PATH="$HOME/.local/bin:$PATH"
 connected() {
   timeout 15 openshell status -o json 2>/dev/null | grep -Eq '"status"[[:space:]]*:[[:space:]]*"connected"'
@@ -15,11 +10,21 @@ connected() {
 if command -v openshell >/dev/null && connected; then
   exit 0
 fi
+source /etc/os-release
+if [[ "$ID" != ubuntu || "$VERSION_ID" != 24.04 || "$EUID" == 0 ]]; then
+  echo "Automatic OpenShell installation requires a regular Ubuntu 24.04 login. Otherwise connect an existing OpenShell gateway." >&2
+  exit 1
+fi
+case "$(uname -m)" in
+  x86_64) arch=amd64 digest=569556584c17f2a4e79a99ccf2ab0699a513819f640913b204715966ff1d7384 ;;
+  aarch64) arch=arm64 digest=9c16016e9d1857c99f09087af6bbf02424205b4e01cb6168a288ecaa810b489d ;;
+  *) echo 'Automatic gateway setup supports x86_64 and ARM64.' >&2; exit 1 ;;
+esac
 systemctl --user show-environment >/dev/null || { echo "Use a normal SSH login with a systemd user session." >&2; exit 1; }
 if [[ ! -c /dev/kvm || ! -w /dev/kvm ]] ||
    ! systemd-run --user --quiet --wait --pipe /usr/bin/test -w /dev/kvm; then
   if [[ ! -c /dev/kvm ]]; then
-    echo "Ask the host owner for an instance with nested virtualization enabled." >&2
+    echo "OpenShell needs KVM. Enable hardware virtualization on bare metal or nested virtualization on a supported VM." >&2
   elif id -nG "$(id -un)" | tr ' ' '\n' | grep -qx kvm; then
     echo "KVM membership is set, but your login or systemd session still lacks access." >&2
     echo "Close all sessions, including SSH tunnels, and log in again. See docs/ec2-developer.md." >&2
@@ -45,8 +50,8 @@ if [[ ! -x "$prefix/usr/bin/openshell" ]]; then
   temp=$(mktemp -d "$HOME/.local/opt/ef.XXXXXXXX")
   trap 'find "$temp" -depth -delete' EXIT
   curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
-    https://github.com/ai-openshell/openshell/releases/download/v0.1.12/openshell_0.1.12-1_amd64.deb -o "$temp/openshell.deb"
-  echo "569556584c17f2a4e79a99ccf2ab0699a513819f640913b204715966ff1d7384  $temp/openshell.deb" | sha256sum -c -
+    "https://github.com/ai-openshell/openshell/releases/download/v0.1.12/openshell_0.1.12-1_${arch}.deb" -o "$temp/openshell.deb"
+  echo "$digest  $temp/openshell.deb" | sha256sum -c -
   dpkg-deb -x "$temp/openshell.deb" "$temp/extracted"
   mv -T "$temp/extracted" "$prefix"
 fi

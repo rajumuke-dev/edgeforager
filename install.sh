@@ -1,28 +1,39 @@
 #!/usr/bin/env bash
-# Build in the checkout. Only --developer can start the user gateway.
+# Build in the checkout. --developer and --gpu may start the user gateway.
 set -euo pipefail
 umask 077
 root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+caller=$PWD
 cd "$root"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH"
+gpu=0 gpu_args=()
 check=0 developer=0 replay=0 bedrock=0 preview=0 port=18895
 model=bedrock-oss-20b
 for option in "$@"; do
   case "$option" in
     --check) check=1 ;;
     --developer) developer=1 preview=1 ;;
+    --gpu) gpu=1 preview=1 ;;
+    --gpu=?*)
+      gpu=1 preview=1
+      selected="${option#*=}"
+      if [[ "$selected" == *.gguf && "$selected" != /* && "$selected" != '~/'* ]]; then
+        selected="$caller/$selected"
+      fi
+      gpu_args=("$selected") ;;
     --replay) replay=1 ;;
     --bedrock) bedrock=1 ;;
     --ergo) bedrock=1 model=bedrock-ergo ;;
     --preview) preview=1 ;;
     --preview=*) preview=1 port="${option#*=}" ;;
     --help|-h)
-      echo 'Usage: ./install.sh [--check] [--replay | --bedrock | --ergo | --developer] [--preview[=PORT]]'
+      echo 'Usage: ./install.sh [--check] [--replay | --bedrock | --ergo | --developer | --gpu[=MODEL]] [--preview[=PORT]]'
       echo '  --check    Check build and runtime tools without building or installing.'
       echo '  --replay   Build for offline use. Skip OpenClaw, OpenShell and profile setup.'
       echo '  --bedrock  Check AWS CLI v2 and select GPT-OSS 20B for a new live profile.'
       echo '  --ergo     Select Amazon Ergo 1.0 (global Bedrock routing) for a new profile.'
       echo '  --developer  Set up OpenShell under your home on Ubuntu EC2, then preview. No sudo.'
+      echo '  --gpu      Verify a local GPU model and preview live quotes. Optional =MODEL_ID or =/path/to/chat.gguf.'
       echo '  --preview  Open public quotes without a wizard, AWS or an AI model. Optional =PORT.'
       exit 0 ;;
     *) echo "Unknown option $option. See ./install.sh --help" >&2; exit 2 ;;
@@ -31,6 +42,10 @@ done
 
 if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
   echo "Choose a dashboard port from 1 to 65535." >&2
+  exit 2
+fi
+if (( gpu && (bedrock || developer || replay) )); then
+  echo "--gpu uses a local model. Omit --ergo, --bedrock, --developer and --replay." >&2
   exit 2
 fi
 if (( developer && bedrock )); then
@@ -43,7 +58,9 @@ if (( replay && (bedrock || preview) )); then
 fi
 require_tool() {
   command -v "$1" >/dev/null || {
-    if [[ "$1" == openshell ]] && (( public_only )); then
+    if [[ "$1" == openshell ]] && (( gpu )); then
+      echo "OpenShell is missing. Run the same GPU command without --check for user installation on Ubuntu 24.04 with KVM. See docs/linux-gpu.md." >&2
+    elif [[ "$1" == openshell ]] && (( lightweight )); then
       echo "OpenShell is missing. On Ubuntu 24.04 x86_64 with KVM, run ./install.sh --developer to install it without sudo. See docs/ec2-developer.md." >&2
     else
       echo "Missing $1. See docs/rust-install.md." >&2
@@ -52,13 +69,17 @@ require_tool() {
   }
 }
 # Match the launcher freshness check so --check catches outdated builds too.
-public_only=0
-if (( preview && ! bedrock )); then public_only=1; fi
+lightweight=0
+if (( preview && ! bedrock )); then lightweight=1; fi
 binary=target/release/edgeforager
-if (( ! public_only )) || [[ ! -x "$binary" ]] ||
+needs_build=0
+if [[ ! -x "$binary" ]] ||
    [[ -n "$(find rust src/assets Cargo.toml Cargo.lock config/replay -type f -newer "$binary" -print -quit)" ]]; then
-  if (( public_only )) && ! command -v cargo >/dev/null; then
-    echo "This checkout needs a build. Use the prebuilt Linux x86_64 package or ask the host owner to build it. See docs/ec2-developer.md." >&2
+  needs_build=1
+fi
+if (( ! lightweight || needs_build )); then
+  if (( lightweight )) && ! command -v cargo >/dev/null; then
+    echo "This checkout needs a build. Use the prebuilt Ubuntu package for your architecture or ask the host owner to build it. See docs/ec2-developer.md." >&2
     exit 1
   fi
   for tool in cargo rustc cc ar cmake; do require_tool "$tool"; done
@@ -70,16 +91,28 @@ if (( ! public_only )) || [[ ! -x "$binary" ]] ||
   fi
   cargo --version
 fi
-if (( developer && ! check )); then
+if (( gpu )); then
+  if (( check && needs_build )); then
+    echo "GPU checks need a current CLI. Run ./install.sh --gpu to build or use a prebuilt package." >&2
+    exit 1
+  fi
+  # Fail before provisioning a gateway if the machine cannot run the model.
+  if ! report=$(./edgeforager models gpu -- "${gpu_args[@]}" 2>&1 >/dev/null); then
+    echo "$report" >&2
+    exit 1
+  fi
+  if (( check )); then echo "$report" >&2; fi
+fi
+if (( (developer || gpu) && ! check )); then
   ./deploy/ec2/developer.sh
 fi
 if (( ! replay )); then
   for tool in timeout openshell; do require_tool "$tool"; done
-  if (( ! public_only )); then
+  if (( ! lightweight )); then
     require_tool openclaw
     openclaw --version
   fi
-  if (( ! public_only )) && [[ ! -x /usr/bin/systemd-ask-password ]]; then
+  if (( ! lightweight )) && [[ ! -x /usr/bin/systemd-ask-password ]]; then
     echo "Optional Telegram pairing needs systemd-ask-password on this host." >&2
   fi
   openshell --version
@@ -103,7 +136,9 @@ if (( ! replay )); then
   fi
 fi
 if (( check )); then
-  if (( public_only )); then
+  if (( gpu )); then
+    echo "GPU and gateway detected. Start with ./install.sh --gpu using the same model option to verify a local tool call."
+  elif (( lightweight )); then
     echo "OpenShell connected. No AWS or model access needed. Start with ./install.sh --preview"
   else
     echo "Tool checks passed. Model files and inference were not tested."
@@ -111,12 +146,26 @@ if (( check )); then
   exit 0
 fi
 
+data="${EDGEFORAGER_HOME:-$HOME/.edgeforager}"
+if [[ "$data" == '~/'* ]]; then data="$HOME/${data:2}"; fi
 start_preview() {
   echo "Open http://127.0.0.1:$port/ on this host. Stop with Ctrl+C."
   echo "Over SSH, forward the dashboard port with -L 127.0.0.1:$port:127.0.0.1:$port"
   exec ./edgeforager dashboard --preview --port "$port"
 }
-if (( public_only )); then
+if (( gpu )); then
+  model=$(./edgeforager models gpu --verify -- "${gpu_args[@]}")
+  if [[ ! -e "$data/profile.json" && ! -L "$data/profile.json" ]]; then
+    feeds=()
+    if [[ ! -e "$data/collection.json" ]]; then
+      feeds=(--markets stocks --stocks NVDA --hacker-news false --rss "")
+    fi
+    ./edgeforager setup --non-interactive --model "$model" --no-decision-model "${feeds[@]}"
+  fi
+  echo "Local GPU model ready · $model. Select Start research on the dashboard when ready."
+  start_preview
+fi
+if (( lightweight )); then
   echo "Public preview · no profile setup, AWS sign-in or model requests."
   start_preview
 fi
@@ -133,12 +182,6 @@ else
 fi
 if (( ! replay )); then
   ./edgeforager models list
-  data="${EDGEFORAGER_HOME:-}"
-  if [[ -z "$data" ]]; then
-    data="$HOME/.edgeforager"
-  elif [[ "$data" == '~/'* ]]; then
-    data="$HOME/${data:2}"
-  fi
   if [[ -e "$data/profile.json" || -L "$data/profile.json" ]]; then
     echo "Existing profile preserved at $data/profile.json"
     if (( bedrock )); then echo "To change the saved model, run ./edgeforager models use $model"; fi
