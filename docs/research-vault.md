@@ -2,6 +2,8 @@
 
 Use the research vault to test a market hypothesis against past data. One OpenClaw lead chooses its methods, builds tools and checks its conclusions in a temporary sandbox. It can consult other local OpenClaw sessions when useful. The host tests proposed rules separately. Results stay local and cannot trigger alerts or change the live scanner.
 
+For a shareable example, see the [recorded model comparison](reports/2026-12-21-muse-vs-inkling.md). The [report index](reports/README.md) separates selected evidence from the private reports on your dashboard.
+
 ## Read a completed study
 
 Open [Reports](http://127.0.0.1:18895/#/reports) on the local dashboard. Filter by automatic or manual runs. The archive checks for new reports every 15 seconds while visible. Select a report to keep it open and bookmark its local link.

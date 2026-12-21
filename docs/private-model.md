@@ -2,6 +2,10 @@
 
 EdgeForager can launch an installed GGUF model with `llama-server` or connect to an OpenAI-compatible service you operate on the same machine. Both routes use the [Rust host transport](../rust/analyst/model.rs). OpenClaw runs inside OpenShell B. The host forwards its requests and keeps the endpoint key out of B.
 
+## Which model should I choose?
+
+We use Muse Glimmer 1.5 30B for research. It was more careful about drawing conclusions from a small sample. For quick checks, Inkling 2 Mini took about a third of the model time. [See the comparison](reports/2026-12-21-muse-vs-inkling.md) or [run it yourself](reports/README.md#repeat-the-comparison).
+
 ## Use a managed model
 
 Check the paths in [config/models.json](../config/models.json) and set `EDGEFORAGER_LLAMA_SERVER` if the server binary lives elsewhere. The installer leaves model weights untouched. The catalog checks every expected GGUF shard for a nonempty file. A successful startup also requires enough memory and cooling headroom.
