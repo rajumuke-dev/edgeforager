@@ -16,7 +16,7 @@ I'm entering **Workshop Wonders**. The recurring work is gathering quotes and ne
 
 ## How OpenClaw helps
 
-OpenClaw runs inside a dedicated NVIDIA OpenShell sandbox with its session database and tools. Inkling 2 Mini serves inference locally on the Spark. The tools let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
+OpenClaw runs inside a dedicated NVIDIA OpenShell sandbox with its session database and tools. I used Inkling 2 Mini for the original demo and now use Meta Muse Glimmer 1.5 30B for local research on the Spark. The tools let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
 
 In **OpenShell B**, an OpenClaw agent investigates my question and can ask other agents to check its reasoning. When I type a question directly into Validation, an OpenClaw agent in **OpenShell C** designs the test. Scans and saved rules already have a test. A separate program in a fresh C workspace checks the original evidence, costs and limits. EdgeForager repeats those checks before saving the result.
 
@@ -44,6 +44,14 @@ In an earlier demo with sandboxed tools and a host-side agent, both requests to 
 
 In the [local replay with one lead per scan inside B](docs/openshell-agent-2026-12-20.json), the smaller order received REVIEW and the larger one received REJECT. For each size the harness observed one OpenClaw process at the first inference request, checked the validation result and confirmed the sandbox disappeared. This replay used archived quotes and sent no messages.
 
+## What a second OpenClaw session caught
+
+In a silver study the market forecast got 18 of 28 calls right and simple price momentum got 17. The forecasts disagreed on only five dates. Muse counted three wins against two. A second OpenClaw session in a fresh, read-only OpenShell C sandbox challenged the analyst’s proposed success threshold. The analyst had given no reason why five extra wins in 60 dates would be enough.
+
+I compared three matched studies on the Spark. Both models reported all nine supplied counts correctly. I chose Muse for the way it explained uncertainty, accepting a median of 195 seconds of model time per study versus 61 seconds for Inkling. The market signal failed to beat momentum on any of the three historical holdouts.
+
+[Read the model comparison](https://github.com/weijianzhg/edgeforager/blob/main/docs/reports/2026-12-21-muse-vs-inkling.md) · [Download the two-page handout](https://github.com/weijianzhg/edgeforager/blob/main/output/pdf/edgeforager-muse-vs-inkling-2026-12-21.pdf) · [Browse the evidence](https://github.com/weijianzhg/edgeforager/tree/main/docs/reports). The repository links require access while the project is private.
+
 ## Demo video
 
 <!-- Insert the recording before publication. -->
@@ -63,7 +71,7 @@ The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is priva
 ```bash
 # From the repository root
 ./install.sh --check
-./edgeforager init --non-interactive --model inkling-2-mini
+./edgeforager setup --non-interactive --model inkling-2-mini
 ./edgeforager verify --suite demo
 ./edgeforager dashboard
 ```

@@ -1,0 +1,210 @@
+{
+  "date_utc": "2026-12-21",
+  "device": "NVIDIA DGX Spark",
+  "backend": "llama-server",
+  "runtime": "OpenClaw",
+  "unit": "ms",
+  "measurement": "Sum of local model requests for one analyst and one read-only reviewer per study. Each request includes inference and local transport. Excludes session setup and waiting for scan priority.",
+  "models": {
+    "inkling-2-mini": {
+      "variant": "Inkling 2 Mini (NVFP4)",
+      "gguf_sha256": "d4fcaf47c7f3efbbe057bcf2e516076b7a517017308284b2032c92851edfbd37",
+      "gguf_bytes": 17627963488,
+      "context_window": 20480,
+      "max_tokens": 2048,
+      "reasoning_effort": "low",
+      "median_ms": 61088
+    },
+    "muse-glimmer-1.5-30b": {
+      "variant": "Meta Muse Glimmer 1.5 30B (Q4_K_M)",
+      "gguf_sha256": "7988613394f6522e3124b5f1220f5b2e9d42ae7698df146415262d8ca6e20210",
+      "gguf_bytes": 16935301696,
+      "context_window": 20480,
+      "max_tokens": 2048,
+      "reasoning_effort": "low",
+      "median_ms": 194858
+    }
+  },
+  "studies": {
+    "gold": {
+      "files_sha256": {
+        "frozen.json": "14655f7ae70e9fb3956198fb2cd86afc7211969315c571bcddf8a70e7751e860",
+        "study.json": "fd5871e48d71aab358bc9bf3268f89581e2b998abfa91f59dc2eaea6514cd054",
+        "observations.json": "5cb57c2be23cbdf9f634ed37752d10492e1a940adc479485cc1c3f3ee78c8c7a"
+      },
+      "discovery": {
+        "dates": 38,
+        "missing": 7,
+        "ties": 2,
+        "observed": 29,
+        "signal_correct": 19,
+        "momentum_correct": 15,
+        "always_up_correct": 21,
+        "signal_alone_correct": 6,
+        "momentum_alone_correct": 2
+      },
+      "holdout": {
+        "dates": 18,
+        "missing": 1,
+        "ties": 0,
+        "observed": 17,
+        "signal_correct": 9,
+        "momentum_correct": 10,
+        "always_up_correct": 5,
+        "signal_alone_correct": 2,
+        "momentum_alone_correct": 3
+      },
+      "runs": {
+        "inkling-2-mini": {
+          "analyst_request_ms": [
+            6939,
+            22697
+          ],
+          "review_request_ms": [
+            4102,
+            27350
+          ],
+          "total_ms": 61088,
+          "headline_fractions_found": 3,
+          "separate_read_only_review": true,
+          "fallback_used": false
+        },
+        "muse-glimmer-1.5-30b": {
+          "analyst_request_ms": [
+            16841,
+            59565
+          ],
+          "review_request_ms": [
+            10216,
+            90903
+          ],
+          "total_ms": 177525,
+          "headline_fractions_found": 3,
+          "separate_read_only_review": true,
+          "fallback_used": false
+        }
+      }
+    },
+    "silver": {
+      "files_sha256": {
+        "frozen.json": "8d5a5e5ac3ff318a080e40f2affaa2ab47c7de69f5adcd33b8aff33d4c57e697",
+        "study.json": "2c4fe4fee67287bc41cf9e5dd5cf0c07429c7ca194c3d87759715044866a2eba",
+        "observations.json": "cc2b98b825bc7cec18f3918bd033d653ff2c543b7f2f74e1ce61754d48ae33c9"
+      },
+      "discovery": {
+        "dates": 37,
+        "missing": 7,
+        "ties": 2,
+        "observed": 28,
+        "signal_correct": 18,
+        "momentum_correct": 17,
+        "always_up_correct": 16,
+        "signal_alone_correct": 3,
+        "momentum_alone_correct": 2
+      },
+      "holdout": {
+        "dates": 17,
+        "missing": 4,
+        "ties": 1,
+        "observed": 12,
+        "signal_correct": 5,
+        "momentum_correct": 5,
+        "always_up_correct": 3,
+        "signal_alone_correct": 2,
+        "momentum_alone_correct": 2
+      },
+      "runs": {
+        "inkling-2-mini": {
+          "analyst_request_ms": [
+            6983,
+            13993,
+            15547
+          ],
+          "review_request_ms": [
+            4120,
+            21766
+          ],
+          "total_ms": 62409,
+          "headline_fractions_found": 3,
+          "separate_read_only_review": true,
+          "fallback_used": false
+        },
+        "muse-glimmer-1.5-30b": {
+          "analyst_request_ms": [
+            18131,
+            41188,
+            27286
+          ],
+          "review_request_ms": [
+            10524,
+            97729
+          ],
+          "total_ms": 194858,
+          "headline_fractions_found": 3,
+          "separate_read_only_review": true,
+          "fallback_used": false
+        }
+      }
+    },
+    "relative": {
+      "files_sha256": {
+        "frozen.json": "a369450c54b7fe339aa7d3b6e88bc5f638ecb8070299cdc400ab14a1b912c2f3",
+        "study.json": "199470ebf18fcce43e5cbf0087ca72ed99662a530c4c51253eead1a0bda7a741",
+        "observations.json": "c78da3d301140707e1d6a8a90bfb5d00b5cb97662b77613d393ca607432a12e1"
+      },
+      "discovery": {
+        "dates": 37,
+        "missing": 9,
+        "ties": 2,
+        "observed": 26,
+        "signal_correct": 16,
+        "momentum_correct": 17,
+        "always_up_correct": 14,
+        "signal_alone_correct": 4,
+        "momentum_alone_correct": 5
+      },
+      "holdout": {
+        "dates": 17,
+        "missing": 4,
+        "ties": 0,
+        "observed": 13,
+        "signal_correct": 4,
+        "momentum_correct": 6,
+        "always_up_correct": 10,
+        "signal_alone_correct": 2,
+        "momentum_alone_correct": 4
+      },
+      "runs": {
+        "inkling-2-mini": {
+          "analyst_request_ms": [
+            7139,
+            15430,
+            12018
+          ],
+          "review_request_ms": [
+            4229,
+            14685
+          ],
+          "total_ms": 53501,
+          "headline_fractions_found": 3,
+          "separate_read_only_review": true,
+          "fallback_used": false
+        },
+        "muse-glimmer-1.5-30b": {
+          "analyst_request_ms": [
+            16189,
+            45989
+          ],
+          "review_request_ms": [
+            10091,
+            144254
+          ],
+          "total_ms": 216523,
+          "headline_fractions_found": 3,
+          "separate_read_only_review": true,
+          "fallback_used": false
+        }
+      }
+    }
+  }
+}

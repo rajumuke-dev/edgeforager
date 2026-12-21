@@ -19,7 +19,7 @@ Meet [Mo](docs/mascot.md), your market scout. Choose your data feeds, then give 
 
 [![EdgeForager local dashboard with tabs for findings, data collection, private instructions and activity](docs/dashboard.png)](docs/dashboard.png)
 
-[Mobile dashboard](docs/dashboard-mobile.png) · [Collection settings](docs/collection.png) · [Rust verification results](docs/rust-verification.md)
+[Reports and hackathon evidence](docs/reports/README.md) · [Muse vs Inkling](docs/reports/2026-12-21-muse-vs-inkling.md) · [Mobile dashboard](docs/dashboard-mobile.png) · [Collection settings](docs/collection.png) · [Rust verification results](docs/rust-verification.md)
 
 View [research history and coverage](docs/research-vault.md#research-register-and-experiment-selection) with `./edgeforager swarm --register`. Automatic studies run when an eligible question has enough evidence. Public collection continues while the model waits.
 
