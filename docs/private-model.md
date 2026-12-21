@@ -4,7 +4,7 @@ EdgeForager can launch an installed GGUF model with `llama-server` or connect to
 
 ## Which model should I choose?
 
-On one DGX Spark, Inkling 2 Mini needed a median of 61 seconds of model time per study. Muse Glimmer 1.5 needed 195 seconds and gave a clearer explanation of uncertainty in the silver test. Both reported all nine supplied counts correctly. See the [paired reports, limitations and instructions for testing another model](reports/2026-12-21-muse-vs-inkling.md).
+We use Muse Glimmer 1.5 30B for research. It was more careful about drawing conclusions from a small sample. For quick checks, Inkling 2 Mini took about a third of the model time. [See the comparison](reports/2026-12-21-muse-vs-inkling.md) or [run it yourself](reports/README.md#repeat-the-comparison).
 
 ## Use a managed model
 

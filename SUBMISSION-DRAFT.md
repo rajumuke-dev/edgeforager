@@ -44,13 +44,13 @@ In an earlier demo with sandboxed tools and a host-side agent, both requests to 
 
 In the [local replay with one lead per scan inside B](docs/openshell-agent-2026-12-20.json), the smaller order received REVIEW and the larger one received REJECT. For each size the harness observed one OpenClaw process at the first inference request, checked the validation result and confirmed the sandbox disappeared. This replay used archived quotes and sent no messages.
 
-## What a second OpenClaw session caught
+## Why I chose Muse
 
-In a silver study the market forecast got 18 of 28 calls right and simple price momentum got 17. The forecasts disagreed on only five dates. Muse counted three wins against two. A second OpenClaw session in a fresh, read-only OpenShell C sandbox challenged the analyst’s proposed success threshold. The analyst had given no reason why five extra wins in 60 dates would be enough.
+I chose Muse Glimmer 1.5 because it was more careful about a one-day lead. Inkling 2 Mini was faster, with a median of 61 seconds of model time per study against 195 for Muse.
 
-I compared three matched studies on the Spark. Both models reported all nine supplied counts correctly. I chose Muse for the way it explained uncertainty, accepting a median of 195 seconds of model time per study versus 61 seconds for Inkling. The market signal failed to beat momentum on any of the three historical holdouts.
+I ran three studies with each model on the same Spark. In the silver study, the prediction market beat the morning price trend by 18 correct calls to 17. The forecasts differed on just five days. Inkling called the 3–2 split “a small edge” while acknowledging it could be noise. Muse explained why the result was inconclusive. Its reviewer also challenged the analyst’s proposed threshold of five extra wins in 60 days. On the 12 dates I held back, both forecasts got five right.
 
-[Read the model comparison](https://github.com/weijianzhg/edgeforager/blob/main/docs/reports/2026-12-21-muse-vs-inkling.md) · [Download the two-page handout](https://github.com/weijianzhg/edgeforager/blob/main/output/pdf/edgeforager-muse-vs-inkling-2026-12-21.pdf) · [Browse the evidence](https://github.com/weijianzhg/edgeforager/tree/main/docs/reports). The repository links require access while the project is private.
+[Read the model comparison](https://github.com/weijianzhg/edgeforager/blob/main/docs/reports/2026-12-21-muse-vs-inkling.md) · [Download the one-page handout](https://github.com/weijianzhg/edgeforager/blob/main/output/pdf/edgeforager-muse-vs-inkling-2026-12-21.pdf) · [Browse the evidence](https://github.com/weijianzhg/edgeforager/tree/main/docs/reports). The repository links require access while the project is private.
 
 ## Demo video
 
