@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 pub use guest::worker;
 use model::Model;
-pub use model::{gpu_model, model_reserve_bytes, models, probe, validate_route};
+pub use model::{gpu_model, llama_server, model_reserve_bytes, models, probe, validate_route};
 pub(crate) use resources::TEMPERATURE_LIMIT;
 pub use resources::resources;
 use sandbox::Sandbox;

@@ -1,5 +1,21 @@
 # Run EdgeForager on a Linux GPU
 
+## Start with a new NVIDIA machine
+
+Use a regular Ubuntu 24.04 login on x86_64 or ARM64 with a working NVIDIA driver, KVM access and a systemd user session. Check that `nvidia-smi -L` lists your GPU. From the [Ubuntu package](#ubuntu-package) or a [source checkout with Rust](rust-install.md), run
+
+```bash
+./install.sh --gpu=starter
+```
+
+On a fresh profile this connects OpenShell and checks for a usable server. If missing, it installs the [llama.cpp b13581 CUDA release](https://github.com/ggml-org/llama.cpp/releases/tag/b13581) and matching runtime in `~/.local/opt/edgeforager-llama-b13581`. It links `~/.local/bin/llama-server` without replacing an existing command. The builds use CUDA 13.5 on ARM64 and 12.8 on x86_64. A compatible driver is required. No CUDA compiler is needed.
+
+The starter verifies or downloads [Qwen 3.5 4B Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/blob/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf) at `~/Models/Projects/Qwen3.5-4B-Q4_K_M/Qwen3.5-4B-Q4_K_M.gguf`. The [installer](../deploy/linux/starter.sh) checks pinned SHA-256 digests before unpacking the server or publishing weights. Allow up to 850 MB for the runtime and 2.74 GB for the model, plus the gateway and images. The server download needs 2.2 GB of free space while extracting. A checksum failure leaves existing files in place. Retry after fixing connectivity or choosing another trusted file.
+
+Use `./install.sh --check --gpu=starter` with a built CLI to check what is installed without downloading anything. It stops at the first missing prerequisite. A saved profile or custom model skips the starter downloads and keeps its own selection. To try Qwen separately, first export `EDGEFORAGER_HOME="$HOME/.edgeforager-gpu-trial"` in each terminal. Use an unused directory. On subsequent launches use `./install.sh --gpu`.
+
+## Use an existing model
+
 If you already have a GPU-enabled `llama-server`, an installed [catalog model](../config/models.json) and a connected OpenShell gateway, open a terminal in EdgeForager and run
 
 ```bash
@@ -20,7 +36,7 @@ Open [Findings](http://127.0.0.1:18895/). Wait for **Latest public snapshot** an
 
 1. **Get the app.** Use the [source build prerequisites](rust-install.md) or extract a trusted Ubuntu 24.04 package for your architecture in an empty directory. The package includes the CLI. The installer can skip Rust, host OpenClaw and the setup wizard. OpenShell fetches the guest image on first use.
 2. **Check your GPU.** Run `llama-server --list-devices`. On our DGX Spark the device is `CUDA0: NVIDIA GB10`. If the server lives outside your PATH, export `EDGEFORAGER_LLAMA_SERVER` with its absolute path in each session. EdgeForager starts a private server as needed. Leave other services alone.
-3. **Choose weights.** Use a trusted chat GGUF with a tool template and enough context for the task. The custom preset uses 16,384 tokens. EdgeForager never downloads, moves or edits weights. On a shared Spark check `~/Models/README.md` and `~/Models/catalog.json` before adding weights. `./edgeforager models list` shows registered presets.
+3. **Choose weights.** Use a trusted chat GGUF with a tool template and enough context for the task. The custom preset uses 16,384 tokens. On this Spark the starter required about 6.6 GiB of available host memory above the system reserve. This estimate includes model startup overhead. Only `--gpu=starter` can fetch weights. Ordinary GPU setup uses existing files in place. On a shared Spark check `~/Models/README.md` and `~/Models/catalog.json` before adding weights. `./edgeforager models list` shows registered presets.
 4. **Allow live collection.** A connected OpenShell gateway is reused. On Ubuntu 24.04 x86_64 and ARM64 a regular login with systemd user services and access to `/dev/kvm` can install the [pinned gateway](../deploy/ec2/developer.sh) in its home automatically. Allow outbound HTTPS for the package, images and feeds. Other distributions need a working gateway first.
 
 ### Ubuntu package
@@ -36,7 +52,9 @@ Use `aarch64` on Spark and `x86_64` on Intel or AMD Linux. To create a package, 
 
 ### If you need llama-server
 
-Follow the [llama.cpp GPU build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md) for your hardware. For NVIDIA with a compatible driver, CUDA toolkit, C++ compiler and CMake already installed, run these commands from the llama.cpp source directory. Then return to EdgeForager in the same terminal.
+To install just the pinned server on a supported NVIDIA host, run `./deploy/linux/starter.sh`. This checks the selected binary first. You can then use `./install.sh --gpu=/path/to/chat.gguf`. To inspect the server selection run `./edgeforager models server`. If an existing server cannot see a GPU, fix it or set `EDGEFORAGER_LLAMA_SERVER` to a working binary.
+
+For other hardware or a custom build, follow the [llama.cpp GPU build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md) for your hardware. For NVIDIA with a compatible driver, CUDA toolkit, C++ compiler and CMake already installed, run these commands from the llama.cpp source directory. Then return to EdgeForager in the same terminal.
 
 ```bash
 cmake -B build -DGGML_CUDA=ON

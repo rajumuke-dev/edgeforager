@@ -10,7 +10,7 @@ We use Muse Glimmer 1.5 30B for research. It was more careful about drawing conc
 
 ## Use a managed model
 
-Check the paths in [config/models.json](../config/models.json) and set `EDGEFORAGER_LLAMA_SERVER` if the server binary lives elsewhere. The installer leaves model weights untouched. The catalog checks every expected GGUF shard for a nonempty file. A successful startup also requires enough memory and cooling headroom.
+Check the paths in [config/models.json](../config/models.json) and set `EDGEFORAGER_LLAMA_SERVER` if the server binary lives elsewhere. Plain `--gpu` uses installed weights. Select `--gpu=starter` to fetch missing starter weights for a new profile. The catalog checks every expected GGUF shard for a nonempty file. A successful startup also requires enough memory and cooling headroom.
 
 ```bash
 ./edgeforager models list

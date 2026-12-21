@@ -4,7 +4,7 @@ With the [prebuilt Ubuntu x86_64 package](ec2-developer.md#first-login-on-a-fres
 
 For source builds use Linux with Bash, GNU coreutils, a C compiler, CMake, binutils and a current stable Rust toolchain. The locked dependencies require Rust 1.94.1 or later. The launcher checks the Cargo bin directory, including the default `~/.cargo/bin`. On a machine with rustup installed, use `rustup update stable` to update the toolchain.
 
-Use [native GPU setup](linux-gpu.md) to verify an installed local model and open the dashboard in one command. This mode runs a synthetic inference check.
+Use [native GPU setup](linux-gpu.md) with `./install.sh --gpu=starter` to install a missing CUDA server and model for a fresh profile, or `./install.sh --gpu` to verify an installed model. This mode runs a synthetic inference check.
 
 ## Public quotes without setup
 

@@ -91,6 +91,8 @@ enum Cmd {
 #[derive(Subcommand)]
 enum Models {
     List,
+    /// Print the selected llama-server executable without loading any weights.
+    Server,
     /// Check a managed local GPU model, optionally validating streaming tool calls.
     Gpu {
         /// Catalog ID or path to a local GGUF file.
@@ -425,16 +427,13 @@ fn setup(mut a: Setup) -> Result<()> {
 }
 pub fn run() -> Result<()> {
     let args = Cli::parse();
-    if let Cmd::Models(Models::Gpu {
-        model,
-        verify: false,
-    }) = &args.command
-    {
-        println!("{}", analyst::gpu_model(model.as_deref(), false)?);
-        return Ok(());
-    }
-    for dir in ["staged", "cards", "memory", "audit", "activity"] {
-        fs::create_dir_all(state().join(dir))?
+    if !matches!(
+        args.command,
+        Cmd::Models(Models::Server | Models::Gpu { verify: false, .. })
+    ) {
+        for dir in ["staged", "cards", "memory", "audit", "activity"] {
+            fs::create_dir_all(state().join(dir))?
+        }
     }
     let _worker = match &args.command {
         Cmd::Watch(_) | Cmd::Swarm(research::SwarmArgs { once: true, .. }) => {
@@ -525,6 +524,7 @@ pub fn run() -> Result<()> {
         Cmd::Swarm(a) => research::swarm(a)?,
         Cmd::Verify(a) => verify::run(a)?,
         Cmd::Models(Models::List) => model_list()?,
+        Cmd::Models(Models::Server) => println!("{}", analyst::llama_server()?.display()),
         Cmd::Models(Models::Gpu { model, verify }) => {
             println!("{}", analyst::gpu_model(model.as_deref(), verify)?);
         }

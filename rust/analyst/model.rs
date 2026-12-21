@@ -339,7 +339,7 @@ fn prepare_chat(spec: &V, data: &mut V) {
     }
 }
 
-fn llama_server() -> Result<PathBuf> {
+pub fn llama_server() -> Result<PathBuf> {
     if let Ok(value) = env::var("EDGEFORAGER_LLAMA_SERVER") {
         return Ok(expand(&value));
     }

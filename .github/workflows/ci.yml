@@ -20,6 +20,7 @@ jobs:
         run: |
           bash -n edgeforager
           bash -n install.sh
+          bash -n deploy/linux/starter.sh
           bash -n deploy/ec2/prepare-ubuntu.sh
           bash -n deploy/ec2/developer.sh
           bash -n deploy/ec2/trial.sh

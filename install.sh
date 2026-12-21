@@ -6,13 +6,14 @@ root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 caller=$PWD
 cd "$root"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH"
-gpu=0 gpu_args=()
+gpu=0 gpu_args=() starter=0 gateway_ready=0
 check=0 developer=0 replay=0 bedrock=0 preview=0 port=18895
 model=bedrock-oss-20b
 for option in "$@"; do
   case "$option" in
     --check) check=1 ;;
     --developer) developer=1 preview=1 ;;
+    --gpu=starter) gpu=1 preview=1 starter=1 ;;
     --gpu) gpu=1 preview=1 ;;
     --gpu=?*)
       gpu=1 preview=1
@@ -33,6 +34,7 @@ for option in "$@"; do
       echo '  --bedrock  Check AWS CLI v2 and select GPT-OSS 20B for a new live profile.'
       echo '  --ergo     Select Amazon Ergo 1.0 (global Bedrock routing) for a new profile.'
       echo '  --developer  Set up OpenShell under your home on Ubuntu EC2, then preview. No sudo.'
+      echo '  --gpu=starter  Install missing CUDA llama-server and Qwen 3.5 4B for a fresh profile (up to 3.6 GB).'
       echo '  --gpu      Verify a local GPU model and preview live quotes. Optional =MODEL_ID or =/path/to/chat.gguf.'
       echo '  --preview  Open public quotes without a wizard, AWS or an AI model. Optional =PORT.'
       exit 0 ;;
@@ -42,6 +44,10 @@ done
 
 if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
   echo "Choose a dashboard port from 1 to 65535." >&2
+  exit 2
+fi
+if (( starter && ${#gpu_args[@]} )); then
+  echo "Choose --gpu=starter or --gpu=MODEL, not both." >&2
   exit 2
 fi
 if (( gpu && (bedrock || developer || replay) )); then
@@ -91,19 +97,33 @@ if (( ! lightweight || needs_build )); then
   fi
   cargo --version
 fi
+data="${EDGEFORAGER_HOME:-$HOME/.edgeforager}"
+if [[ "$data" == '~/'* ]]; then data="$HOME/${data:2}"; fi
 if (( gpu )); then
   if (( check && needs_build )); then
     echo "GPU checks need a current CLI. Run ./install.sh --gpu to build or use a prebuilt package." >&2
     exit 1
   fi
-  # Fail before provisioning a gateway if the machine cannot run the model.
+  if (( starter )); then
+    flags=()
+    if (( check )); then flags=(--check); fi
+    if [[ -e "$data/profile.json" || -L "$data/profile.json" || -e "$data/gpu-model.json" || -L "$data/gpu-model.json" ]]; then
+      echo "Keeping the saved model and alert settings. Use a new EDGEFORAGER_HOME for a separate trial."
+    else
+      # Check live collection access before downloading the model.
+      if (( ! check )); then ./deploy/ec2/developer.sh; gateway_ready=1; fi
+      ./deploy/linux/starter.sh "${flags[@]}"
+      selected=$(./deploy/linux/starter.sh "${flags[@]}" --model)
+      gpu_args=("$selected")
+    fi
+  fi
   if ! report=$(./edgeforager models gpu -- "${gpu_args[@]}" 2>&1 >/dev/null); then
     echo "$report" >&2
     exit 1
   fi
   if (( check )); then echo "$report" >&2; fi
 fi
-if (( (developer || gpu) && ! check )); then
+if (( (developer || gpu) && ! check && ! gateway_ready )); then
   ./deploy/ec2/developer.sh
 fi
 if (( ! replay )); then
@@ -146,8 +166,6 @@ if (( check )); then
   exit 0
 fi
 
-data="${EDGEFORAGER_HOME:-$HOME/.edgeforager}"
-if [[ "$data" == '~/'* ]]; then data="$HOME/${data:2}"; fi
 start_preview() {
   echo "Open http://127.0.0.1:$port/ on this host. Stop with Ctrl+C."
   echo "Over SSH, forward the dashboard port with -L 127.0.0.1:$port:127.0.0.1:$port"

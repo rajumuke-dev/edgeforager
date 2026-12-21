@@ -2,7 +2,7 @@
 
 EdgeForager runs on the Linux host where you enter commands. The Rust CLI can replay historical quotes, collect live data or ask OpenClaw to analyze a snapshot.
 
-**Have a Linux GPU?** [Run the native GPU setup](linux-gpu.md) with `./install.sh --gpu` or pass your own GGUF file.
+**Have a Linux GPU?** [Run the native GPU setup](linux-gpu.md) with `./install.sh --gpu=starter` for a fresh NVIDIA machine or pass your own GGUF file.
 
 **Need an AWS workspace?** [Launch a temporary EC2 trial with Amazon Bedrock](ec2-launch.md).
 

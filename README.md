@@ -34,13 +34,15 @@ View [research history and coverage](docs/research-vault.md#research-register-an
 
 ## Start on a Linux GPU or DGX Spark
 
-With a GPU-enabled `llama-server` and an installed catalog model, run
+On Ubuntu 24.04 with a working NVIDIA driver and KVM access, start from a matching EdgeForager package or a [source checkout](docs/rust-install.md).
 
 ```bash
-./install.sh --gpu
+./install.sh --gpu=starter
 ```
 
-For your own chat model, use `./install.sh --gpu="$HOME/Models/chat.gguf"` with the actual path. The installer verifies a local tool call and starts [Findings](http://127.0.0.1:18895/). Check the live quote and select **Start research**. See the [Linux GPU guide](docs/linux-gpu.md) for the Ubuntu package, gateway requirements and how to try a separate profile.
+For a fresh profile this sets up OpenShell, installs a missing CUDA `llama-server` and gets Qwen 3.5 4B. Allow up to 3.6 GB for the runtime and weights, plus sandbox images. The installer verifies a local tool call before opening [Findings](http://127.0.0.1:18895/). Check the quote and select **Start research**.
+
+Already have a server and model? Run `./install.sh --gpu` for a catalog preset or `./install.sh --gpu=/path/to/chat.gguf` for your own file. See the [Linux GPU guide](docs/linux-gpu.md) for requirements, checks and separate profiles.
 
 ## First live snapshot on EC2
 
