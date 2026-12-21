@@ -66,6 +66,8 @@ The historical verifier currently measures Base WETH/USDC quote persistence. For
 
 Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18895/). Select **Settings → Data feeds**, choose markets and feeds, review the **Public request preview** and click **Save collection**. After local setup, open **Findings** and select **Start research** when you're ready.
 
+Start with any question in **Settings → Private instructions**. [Review suggested data feeds](docs/operations.md#plan-from-a-private-question) before saving changes. See [what extra data improved in testing](docs/reports/2026-12-21-collection-rounds.md).
+
 **Pause research** lets the current scan or study finish and blocks new work until you select **Resume research**. **Stop** also requests cancellation. Once cleanup finishes, **Restart research** starts a fresh scan with the saved settings. Findings and reports stay available throughout. See [research controls](docs/getting-started.md#research-controls) for schedule and CLI behavior.
 
 | Public setting | What you can choose |

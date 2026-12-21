@@ -242,8 +242,10 @@ fn archive_news(db: &mut Connection, ac: &str, items: &mut [V]) -> Result<()> {
 fn news(rows: &[V], ac: &str, t: i64, live: bool, deadline: i64) -> Result<V> {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[a-zA-Z0-9_.-]{1,80}$").unwrap());
     let mut map: BTreeMap<String, V> = BTreeMap::new();
-    for r in rows.iter().take(110) {
+    for r in rows.iter().take(140) {
         let src = match r["platform"].as_str() {
+            Some("cpi" | "jobs") => "www.bls.gov",
+            Some("markets") => "www.cnbc.com",
             Some("fed") => "www.federalreserve.gov",
             Some("hn") => "news.ycombinator.com",
             Some("hackernews") => "hn.algolia.com",
@@ -319,7 +321,44 @@ pub fn live(p: &Plan, specialist: bool) -> Result<V> {
 
 fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) -> Result<V> {
     let id = Uuid::new_v4().simple().to_string();
+    // Two BLS series per refresh, including unsuccessful attempts. Keep
+    // original receipt timestamps when using cached observations.
+    let cache = state().join("bls.json");
+    let releases = p.extras.iter().any(|x| x == "releases");
+    let mut request = p.clone();
+    let mut saved = json!({});
+    if releases {
+        saved = crate::read_json(&cache).unwrap_or(json!({}));
+        if saved["attempt"]
+            .as_i64()
+            .is_some_and(|t| (0..10800).contains(&(now() - t)))
+        {
+            request.extras.retain(|x| x != "releases");
+        } else {
+            saved = json!({"attempt":now()});
+            save_json(&cache, &saved)?;
+        }
+    }
+    let p = &request;
     let mut data = sb.run(p, &id)?;
+    if releases {
+        for key in ["cpi", "jobs"] {
+            if data["supplement"][key].is_object() {
+                saved[key] = data["supplement"][key].clone();
+            } else if saved[key].is_object() {
+                data["supplement"][key] = saved[key].clone();
+                data["supplement"][key]["cached"] = json!(true);
+            } else if !p.extras.iter().any(|x| x == "releases") {
+                data["errors"]
+                    .as_array_mut()
+                    .context("Missing errors")?
+                    .push(json!(format!(
+                        "api.bls.gov/{key} unavailable until next refresh"
+                    )));
+            }
+        }
+        save_json(cache, &saved)?;
+    }
     let ac = p.asset();
     let cap = data["request_capture"].clone();
     ensure!(
@@ -381,12 +420,12 @@ fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) 
                 ensure!(p.commodities.iter().any(|s| s == sym), "Unrequested future")
             }
             Some("polymarket") => {
+                let event = row["event_id"].as_str().context("Missing event")?;
+                let market = row["market_id"].as_str().context("Missing contract")?;
                 ensure!(
                     p.event_limit > 0
-                        && (p.event_ids.is_empty()
-                            || p.event_ids
-                                .iter()
-                                .any(|s| sym.strip_prefix("POLY-") == Some(s))),
+                        && sym == format!("POLY-{event}-{market}")
+                        && (p.event_ids.is_empty() || p.event_ids.iter().any(|s| s == event)),
                     "Unrequested event"
                 );
                 if let Some(post) = social["posts"]
@@ -425,7 +464,8 @@ fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) 
         );
         desc["event"] = json!({"kind":"gross_gap","trigger_block":trigger,"target_seconds":delay});
     }
-    let bundle = json!({"snapshot_id":format!("{ac}-rust-{block}-{}",&id[..12]),"asset_class":ac,"venue":if ac=="crypto"{"base-dex"}else{ac},"source_mode":mode,"collector_sandbox":sb.0,"block":block,"observed_utc":stamp(t)?,"first_seen_utc":Utc::now().to_rfc3339(),"request_descriptor":desc,"request_capture":cap,"request_sha256":cap["request_sha256"],"raw_quotes":raw,"deterministic_calc":calc,"instruments":instruments,"feed_errors":data["errors"],"status_feed":{"event_id":format!("status-{block}"),"available":ok,"text":if ok{status["excerpt"].clone()}else{json!("")},"source":if p.base_status{"status.base.org"}else{"none"},"untrusted":true},"social_feed":social,"content_sha256":digest(json!([calc,instruments]).to_string())});
+    let mut bundle = json!({"snapshot_id":format!("{ac}-rust-{block}-{}",&id[..12]),"asset_class":ac,"venue":if ac=="crypto"{"base-dex"}else{ac},"source_mode":mode,"collector_sandbox":sb.0,"block":block,"observed_utc":stamp(t)?,"first_seen_utc":Utc::now().to_rfc3339(),"request_descriptor":desc,"request_capture":cap,"request_sha256":cap["request_sha256"],"raw_quotes":raw,"deterministic_calc":calc,"instruments":instruments,"supplement":data["supplement"],"feed_errors":data["errors"],"status_feed":{"event_id":format!("status-{block}"),"available":ok,"text":if ok{status["excerpt"].clone()}else{json!("")},"source":if p.base_status{"status.base.org"}else{"none"},"untrusted":true},"social_feed":social,"content_sha256":digest(json!([calc,instruments,data["supplement"]]).to_string())});
+    bundle["reference_comparisons"] = crate::evidence::comparisons(&bundle);
     stage(&bundle)?;
     Ok(bundle)
 }

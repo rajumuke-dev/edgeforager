@@ -82,6 +82,8 @@ def history(name, args):
                 raise ValueError("Ambiguous contract or trading date")
             entry, exit_time = day + args.hour * 3600, day + args.until * 3600
             seen, prob = last_up(market, day, entry)
+            if seen is not None and args.max_age is not None and entry - seen > args.max_age:
+                seen, prob = None, None
             rows[day] = dict(day=day, seen=seen, signal=prob, entry=entry, exit=exit_time,
                              previous=opens.get(day), price=opens.get(entry), later=opens.get(exit_time),
                              source=event["slug"])
@@ -117,7 +119,10 @@ if __name__ == "__main__":
     parser.add_argument("--end", type=midnight, required=True, help="Exclusive UTC date")
     parser.add_argument("--hour", type=int, default=8)
     parser.add_argument("--until", type=int, default=17)
+    parser.add_argument("--max-age", type=int, help="Exclude trades older than this many seconds per leg")
     args = parser.parse_args()
+    if args.max_age is not None and args.max_age <= 0:
+        parser.error("Use a positive maximum age in seconds")
     if not 0 < args.hour < args.until < 24 or not args.start < args.end <= time.time():
         parser.error("Use completed dates and increasing UTC hours within the day")
     args.output.mkdir(parents=True, exist_ok=True)

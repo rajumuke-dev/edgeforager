@@ -19,7 +19,13 @@ The [collector](rust/collection.rs) reads your selection of **data feeds** and r
 | Uniswap and PancakeSwap on Base | Prices for buying and selling two different amounts, plus estimated network costs |
 | Yahoo Finance | Prices for stocks, funds and commodities |
 | Polymarket | Prices for possible outcomes of an event and how much trading there has been |
-| Federal Reserve and Hacker News | Announcements, headlines and discussions |
+| Federal Reserve, BLS, CNBC and Hacker News | Announcements, releases, headlines and discussions |
+| Treasury and BLS | Nominal and real yields, CPI-U and payroll levels |
+| Polymarket CLOB and trade data | Optional depth on both outcomes and recent trade windows |
+| Gold API and Coinbase | Independent spot references with timestamp differences |
+| Base RPC | Optional additional sizes, round-trip time and block receipt counts |
+
+The [private planner](rust/evidence.rs) proposes public settings and checks actual observations against requested inputs. Its local model can suggest symbols and gaps. Only reviewed, validated public settings reach A. See [planning and limits](docs/operations.md#plan-from-a-private-question).
 
 EdgeForager sends the collector a [list of what to request](rust/plan.rs). Providers can see the selected symbols, search terms, timing and network address. Your private question, holdings and spending limits stay out of those requests. For the two exchanges on Base, the collector asks about both standard amounts so the request does not reveal which one you chose.
 

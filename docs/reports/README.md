@@ -1,5 +1,11 @@
 # EdgeForager reports
 
+## Market research
+
+[Collection quality and forecast comparisons](2026-12-21-collection-rounds.md) · 21 December 2026 · [Measurements](2026-12-21-collection-rounds.json)
+
+[Event prices, commodity forecasts and DEX gaps](2026-12-21-market-evidence.md) · 21 December 2026 · [Measurements](2026-12-21-market-evidence.json)
+
 ## Choosing a local model
 
 **[Muse Glimmer 1.5 vs Inkling 2 Mini](2026-12-21-muse-vs-inkling.md)** · 21 December 2026

@@ -12,7 +12,14 @@ pub const MARKETS: [(&str, &str); 4] = [
     ("prediction-markets", "polymarket"),
     ("crypto", "base-dex"),
 ];
-pub const RSS: [(&str, &str); 2] = [
+pub const EXTRAS: [&str; 5] = ["releases", "macro", "books", "execution", "reference"];
+pub const RSS: [(&str, &str); 5] = [
+    ("cpi", "https://www.bls.gov/feed/cpi.rss"),
+    ("jobs", "https://www.bls.gov/feed/empsit.rss"),
+    (
+        "markets",
+        "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+    ),
     ("fed", "https://www.federalreserve.gov/feeds/press_all.xml"),
     ("hn", "https://news.ycombinator.com/rss"),
 ];
@@ -59,6 +66,8 @@ pub struct Settings {
     pub hacker_news: bool,
     pub topics: Vec<String>,
     pub rss: Vec<String>,
+    #[serde(default)]
+    pub extras: Vec<String>,
     pub base_status: bool,
     pub interval: u64,
     pub news_interval: u64,
@@ -75,6 +84,8 @@ pub struct Plan {
     pub base_status: bool,
     pub topics: Vec<String>,
     pub rss: Vec<String>,
+    #[serde(default)]
+    pub extras: Vec<String>,
     pub pinned: Option<u64>,
     pub quotes_only: bool,
 }
@@ -107,7 +118,7 @@ fn feeds(ids: &[String], limit: usize, topics: &[String], rss: &[String]) -> Res
     );
     ensure!(
         list(rss, RSS.len(), |s| RSS.iter().any(|m| s == m.0)),
-        "Unknown RSS feed. Use fed or hn."
+        "Unknown RSS feed. Use fed, cpi, jobs, markets or hn."
     );
     Ok(())
 }
@@ -136,6 +147,7 @@ impl Settings {
             hacker_news: true,
             topics: vec![],
             rss: vec![],
+            extras: vec![],
             base_status: true,
             interval: 60,
             news_interval: 60,
@@ -180,6 +192,10 @@ impl Settings {
                 && (1..=604800).contains(&self.news_interval)
                 && self.retention_days <= 3650,
             "Invalid interval or retention period"
+        );
+        ensure!(
+            list(&self.extras, EXTRAS.len(), |e| EXTRAS.contains(&e)),
+            "Unknown or duplicate supplemental feed"
         );
         feeds(&self.event_ids, self.event_limit, &self.topics, &self.rss)
     }
@@ -242,6 +258,17 @@ impl Settings {
             base: use_it("crypto"),
             base_status: use_it("crypto") && self.base_status && news,
             topics,
+            extras: self
+                .extras
+                .iter()
+                .filter(|id| match id.as_str() {
+                    "books" => use_it("prediction-markets"),
+                    "execution" => use_it("crypto"),
+                    "reference" => use_it("crypto") || use_it("commodities"),
+                    _ => true,
+                })
+                .cloned()
+                .collect(),
             rss: if news { self.rss.clone() } else { vec![] },
             pinned: None,
             quotes_only: false,
@@ -261,6 +288,7 @@ impl Plan {
             base_status: false,
             topics: vec![],
             rss: vec![],
+            extras: vec![],
             pinned,
             quotes_only: pinned.is_none(),
         }
@@ -300,10 +328,15 @@ impl Plan {
                     && self.quotes_only == self.pinned.is_none()
                     && !self.base_status
                     && self.topics.is_empty()
-                    && self.rss.is_empty(),
+                    && self.rss.is_empty()
+                    && self.extras.is_empty(),
                 "Invalid Base recheck"
             )
         }
+        ensure!(
+            list(&self.extras, EXTRAS.len(), |e| EXTRAS.contains(&e)),
+            "Unknown or duplicate supplemental feed"
+        );
         feeds(&self.event_ids, self.event_limit, &self.topics, &self.rss)
     }
 }

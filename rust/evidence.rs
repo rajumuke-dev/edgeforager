@@ -1,0 +1,551 @@
+//! Private intent and coverage checks. Only a reviewed Settings projection may
+//! cross into the public collector. Never use question text as a search term.
+use crate::plan::Settings;
+use anyhow::{Result, ensure};
+use regex::Regex;
+use serde_json::{Value as V, json};
+
+fn add(list: &mut Vec<String>, value: &str) {
+    if !list.iter().any(|s| s == value) {
+        list.push(value.to_owned())
+    }
+}
+#[derive(Default, serde::Serialize)]
+struct Needs {
+    stocks: Vec<String>,
+    commodities: Vec<String>,
+    event_ids: Vec<String>,
+    events: bool,
+    history: bool,
+    base: bool,
+    extras: Vec<String>,
+    rss: Vec<String>,
+    missing: Vec<String>,
+    checks: Vec<String>,
+}
+fn infer(q: &str, hints: &V) -> Needs {
+    let lower = q.to_lowercase();
+    let words = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .collect::<std::collections::HashSet<_>>();
+    let any = |terms: &str| terms.split_whitespace().any(|t| words.contains(t));
+    let tag = |id: &str| {
+        hints["feeds"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|t| t == id))
+    };
+    let mut n = Needs::default();
+    for (terms, symbol) in [
+        ("gold xau xauusd", "GC=F"),
+        ("silver xag xagusd", "SI=F"),
+        ("crude wti oil", "CL=F"),
+        ("brent", "BZ=F"),
+        ("copper", "HG=F"),
+        ("wheat", "ZW=F"),
+        ("corn", "ZC=F"),
+        ("platinum", "PL=F"),
+        ("coffee", "KC=F"),
+        ("soybeans", "ZS=F"),
+    ] {
+        if any(terms) && !(symbol == "CL=F" && any("brent") && !any("wti")) {
+            add(&mut n.commodities, symbol)
+        }
+    }
+    if lower.contains("natural gas") {
+        add(&mut n.commodities, "NG=F")
+    }
+    for (terms, symbol) in [
+        ("apple", "AAPL"),
+        ("tesla", "TSLA"),
+        ("nvidia", "NVDA"),
+        ("microsoft", "MSFT"),
+        ("bitcoin btc", "BTC-USD"),
+        ("ether ethereum eth", "ETH-USD"),
+    ] {
+        if any(terms) {
+            add(&mut n.stocks, symbol)
+        }
+    }
+    for c in Regex::new(r"(?i)\bevent(?:[ _-]?id)?[ #:=-]+([0-9]{1,18})\b")
+        .unwrap()
+        .captures_iter(q)
+    {
+        add(&mut n.event_ids, &c[1])
+    }
+    for c in Regex::new(r"(?:\$|(?i:\b(?:ticker|symbol)[: ]+))([A-Za-z][A-Za-z0-9.=-]{0,23})\b|\b([A-Z]{1,6}=F|[A-Z]{2,6}-USD|AAPL|SPY|NVDA|QQQ|MSFT|TSLA|XLE)\b").unwrap().captures_iter(q){
+        let sym=c.get(1).or_else(||c.get(2)).unwrap().as_str().to_ascii_uppercase();
+        let sym=sym.trim_end_matches('.');
+        if sym.ends_with("=F"){add(&mut n.commodities,sym)}else{add(&mut n.stocks,sym)}
+    }
+    // A managed local model can expand aliases, but cannot set search terms,
+    // arbitrary endpoints, event identifiers or collection preferences.
+    for t in hints["symbols"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(8)
+        .filter_map(V::as_str)
+    {
+        if t.len() <= 16
+            && t.starts_with(|c: char| c.is_ascii_uppercase())
+            && t.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b".-=".contains(&b))
+        {
+            if t.ends_with("=F") {
+                add(&mut n.commodities, t)
+            } else {
+                add(&mut n.stocks, t)
+            }
+        }
+    }
+    n.events = !n.event_ids.is_empty()
+        || any("polymarket")
+        || lower.contains("prediction market")
+        || lower.contains("predictive market")
+        || tag("events");
+    n.base = any("dex dexes uniswap pancakeswap weth")
+        || lower.contains("decentralized exchange")
+        || lower.contains("decentralised exchange")
+        || tag("base");
+    let fed = any(
+        "rates yields yield fomc fed treasury dxy dollar inflation cpi payroll payrolls jobs unemployment",
+    );
+    let metals = n
+        .commodities
+        .iter()
+        .any(|t| matches!(t.as_str(), "GC=F" | "SI=F"));
+    if fed || metals || tag("macro") {
+        add(&mut n.extras, "macro")
+    }
+    if any("inflation cpi payroll payrolls jobs unemployment fomc fed") || tag("releases") {
+        add(&mut n.extras, "releases")
+    }
+    if fed || tag("fed") {
+        add(&mut n.rss, "fed")
+    }
+    if any("news headlines announcements earnings sentiment") || tag("news") {
+        add(&mut n.rss, "markets")
+    }
+    if n.events {
+        add(&mut n.extras, "books");
+        add(
+            &mut n.checks,
+            "Match event, outcome and settlement rules. Compare both books with timestamped trades.",
+        );
+    }
+    if n.base {
+        add(&mut n.extras, "execution");
+        add(
+            &mut n.checks,
+            "Only Base WETH/USDC is covered. Separate fee-free marginal prices, sized quotes including pool costs, and modeled gas. RPC time and whole-block failures cannot prove fills.",
+        );
+    }
+    if n.base || metals {
+        add(&mut n.extras, "reference");
+        add(
+            &mut n.checks,
+            "Check timestamp and basis differences before comparing independent spot and futures or wrapped-asset quotes.",
+        );
+    }
+    n.history =
+        any("predict predicts forecast impact affect lead leads correlation backtest cause causes")
+            || tag("history");
+    if n.history {
+        add(
+            &mut n.checks,
+            "Require data available before entry, a dated target and an out-of-sample comparison against simple controls. A snapshot cannot establish predictive power or causality.",
+        );
+    }
+    if any("solana raydium arbitrum polygon kalshi binance sushiswap")
+        || lower.contains("ethereum mainnet")
+    {
+        add(
+            &mut n.missing,
+            "Requested venue or chain lacks a matching adapter. Do not substitute another venue.",
+        );
+    }
+    if any("weather rainfall drought temperature hurricane") {
+        add(
+            &mut n.missing,
+            "Location-specific forecast vintages and observed weather are unavailable.",
+        )
+    }
+    if any("earnings eps guidance") {
+        add(
+            &mut n.missing,
+            "Point-in-time earnings, consensus estimates and issuer filings require another source.",
+        )
+    }
+    if any("options implied skew greeks") {
+        add(
+            &mut n.missing,
+            "An options chain with expiries, strikes and quotes is required.",
+        )
+    }
+    if any("latency inclusion mev") {
+        add(
+            &mut n.missing,
+            "Route submission, inclusion and failure measurements are unavailable.",
+        )
+    }
+    if let Some(items) = hints["unavailable"].as_array() {
+        for gap in items.iter().filter_map(V::as_str).take(5) {
+            if !gap.trim().is_empty() {
+                add(&mut n.missing, &gap.chars().take(160).collect::<String>())
+            }
+        }
+    }
+    if !n.base && !n.events && n.stocks.is_empty() && n.commodities.is_empty() && !generic(q) {
+        add(
+            &mut n.missing,
+            "No target resolved. Specify a public ticker, futures symbol, Polymarket event ID or supported pair and a forecast horizon.",
+        );
+    }
+    n
+}
+pub fn generic(q: &str) -> bool {
+    q.is_empty()
+        || q == "Look for credible, cost-adjusted opportunities within my risk limits. Cite the evidence."
+}
+pub fn requirements(q: &str) -> V {
+    json!(infer(q, &V::Null))
+}
+
+pub fn suggest(q: &str, s: &Settings, hints: &V) -> Result<V> {
+    ensure!(q.len() <= 4096, "Question exceeds 4096 bytes");
+    let mut n = infer(q, hints);
+    let mut draft = s.clone();
+    for (market, target, items) in [
+        ("stocks", &mut draft.stocks, &n.stocks),
+        ("commodities", &mut draft.commodities, &n.commodities),
+    ] {
+        if items.is_empty() {
+            continue;
+        }
+        if !s.has(market) {
+            target.clear()
+        }
+        add(&mut draft.markets, market);
+        for t in items {
+            add(target, t)
+        }
+    }
+    if n.events {
+        if !s.has("prediction-markets") {
+            draft.event_ids.clear()
+        }
+        add(&mut draft.markets, "prediction-markets");
+        for id in &n.event_ids {
+            add(&mut draft.event_ids, id)
+        }
+        if n.event_ids.is_empty() {
+            add(
+                &mut n.missing,
+                "Confirm the exact event ID and outcome. Trending events alone cannot answer the question.",
+            )
+        }
+        draft.event_limit = draft.event_limit.max(draft.event_ids.len());
+    }
+    if n.base {
+        add(&mut draft.markets, "crypto")
+    }
+    for x in &n.extras {
+        add(&mut draft.extras, x)
+    }
+    for x in &n.rss {
+        add(&mut draft.rss, x)
+    }
+    draft.validate()?;
+    Ok(
+        json!({"needs":n,"changed":json!(draft)!=json!(s),"settings":draft,"semantic":hints.is_object()}),
+    )
+}
+
+pub fn audit(q: &str, b: &V, hints: &V) -> V {
+    let mut n = infer(q, hints);
+    if n.history {
+        add(
+            &mut n.missing,
+            "A live snapshot lacks a scored, time-ordered comparison for the requested forecast. Verify it on a historical panel.",
+        );
+    }
+    let rows = b["instruments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let extra = &b["supplement"];
+    let mut keys = vec![];
+    for sym in n.stocks.iter().chain(&n.commodities) {
+        if !rows.iter().any(|r| {
+            r["symbol"] == *sym && r["price"].is_number() && fresh(&r["observed_ts"], 3600)
+        }) {
+            add(&mut n.missing, &format!("Missing or stale price for {sym}"))
+        }
+        match sym.as_str() {
+            "GC=F" => add(&mut keys, "XAU"),
+            "SI=F" => add(&mut keys, "XAG"),
+            _ => {}
+        }
+    }
+    if n.events {
+        if n.event_ids.is_empty() {
+            add(
+                &mut n.missing,
+                "Exact event ID and outcome not confirmed in the question.",
+            )
+        }
+        for id in &n.event_ids {
+            let mut found = false;
+            for r in rows.iter().filter(|r| r["event_id"] == *id) {
+                if let Some(mid) = r["market_id"].as_str() {
+                    found = true;
+                    for key in [
+                        format!("book_{mid}_0"),
+                        format!("book_{mid}_1"),
+                        format!("trades_{mid}"),
+                    ] {
+                        add(&mut keys, &key)
+                    }
+                }
+            }
+            if !found {
+                add(&mut n.missing, &format!("Missing Polymarket event {id}"))
+            }
+        }
+    }
+    if n.base {
+        if !fresh(&b["raw_quotes"]["t"], 60) {
+            add(&mut n.missing, "Missing or stale Base quotes")
+        }
+        for key in ["curve", "receipts", "ETH_USD_book", "ETH_USD_trades"] {
+            add(&mut keys, key)
+        }
+    }
+    for x in &n.extras {
+        match x.as_str() {
+            "macro" => {
+                for key in ["nominal_yield", "real_yield", "dollar"] {
+                    add(&mut keys, key)
+                }
+            }
+            "releases" => {
+                for key in ["cpi", "jobs"] {
+                    add(&mut keys, key)
+                }
+            }
+            _ => {}
+        }
+    }
+    for key in keys {
+        let d = &extra[&key]["data"];
+        let ok = if key.starts_with("book_") {
+            d["two_sided"] == true
+                && d["observed_ms"]
+                    .as_i64()
+                    .is_some_and(|t| fresh(&json!(t / 1000), 3600))
+        } else if key.contains("trades") {
+            d["recent"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|r| fresh(&r["ts"], 3600)))
+        } else if matches!(key.as_str(), "curve" | "receipts") {
+            d["block"].is_u64() && d["block"] == b["raw_quotes"]["b"]
+        } else if key.ends_with("yield") {
+            recent_date(&d["ten_year_percent"][0][0], 7)
+        } else if matches!(key.as_str(), "cpi" | "jobs") {
+            recent_date(
+                &json!(format!("{}-01", d["monthly"][0][0].as_str().unwrap_or(""))),
+                75,
+            )
+        } else {
+            fresh(&d["observed_ts"], 3600) && (key != "ETH_USD_book" || d["two_sided"] == true)
+        };
+        let comparison = if key == "ETH_USD_book" {
+            "WETH_USDC_vs_ETH_USD"
+        } else {
+            &key
+        };
+        if b["reference_comparisons"][comparison]["within_60s"] == false {
+            add(
+                &mut n.missing,
+                &format!("{comparison} reference and primary prices are over 60 seconds apart"),
+            );
+        }
+        if !ok {
+            add(
+                &mut n.missing,
+                &format!("Missing, stale or incomplete {key}"),
+            )
+        }
+    }
+    for id in &n.rss {
+        if !b["social_feed"]["posts"].as_array().is_some_and(|a| {
+            a.iter().any(|p| {
+                p["platform"] == *id
+                    && p["quarantined"] == false
+                    && fresh(&p["published_ts"], 7 * 86400)
+            })
+        }) {
+            add(
+                &mut n.missing,
+                &format!("No recent screened {id} publication"),
+            )
+        }
+    }
+    json!(n)
+}
+fn fresh(t: &V, limit: i64) -> bool {
+    t.as_i64()
+        .is_some_and(|t| t > 0 && (0..=limit).contains(&(crate::now() - t)))
+}
+fn recent_date(d: &V, days: i64) -> bool {
+    d.as_str()
+        .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+        .is_some_and(|t| (0..=days).contains(&(chrono::Utc::now().date_naive() - t).num_days()))
+}
+
+pub fn summary(b: &V) -> V {
+    let mut out = json!({});
+    for (key, v) in b["supplement"].as_object().into_iter().flatten() {
+        let d = &v["data"];
+        if key == "base_rpc_ms" {
+            out[key] = v.clone();
+            continue;
+        }
+        let value = if d["bids"].is_array() {
+            json!({"bid":d["bids"][0],"ask":d["asks"][0],"time_ms":d["observed_ms"],"time_s":d["observed_ts"]})
+        } else if let Some(a) = d["recent"].as_array() {
+            json!({"count":a.len(),"latest":a.iter().max_by_key(|x|x["ts"].as_i64())})
+        } else if d["monthly"].is_array() {
+            json!({"latest_month":d["monthly"][0],"units":d["units"]})
+        } else if key == "curve" {
+            json!({"block":d["block"],"sizes_weth":[0.02,0.35]})
+        } else {
+            d.clone()
+        };
+        out[key] = json!({"source":v["source"],"received_ms":v["received_ms"],"value":value});
+    }
+    out
+}
+
+// Compare only explicitly mapped instruments. Preserve the time offset so
+// that a delayed futures quote cannot masquerade as an executable spread.
+pub fn comparisons(b: &V) -> V {
+    let mut out = json!({});
+    let mut compare = |key: &str, a: &V, t: &V, reference: &V, u: &V| {
+        if let (Some(p), Some(q), Some(ts), Some(us)) =
+            (a.as_f64(), reference.as_f64(), t.as_i64(), u.as_i64())
+            && p > 0.
+            && q > 0.
+            && ts > 0
+            && us > 0
+        {
+            out[key] = json!({"basis_bps":((p/q-1.)*1e6).round()/100.,"primary_ts":ts,"reference_ts":us,"skew_seconds":ts.abs_diff(us),"within_60s":ts.abs_diff(us)<=60,"executable":false});
+        }
+    };
+    for row in b["instruments"].as_array().into_iter().flatten() {
+        let metal = match row["symbol"].as_str() {
+            Some("GC=F") => "XAU",
+            Some("SI=F") => "XAG",
+            _ => continue,
+        };
+        let d = &b["supplement"][metal]["data"];
+        compare(
+            metal,
+            &row["price"],
+            &row["observed_ts"],
+            &d["spot_usd"],
+            &d["observed_ts"],
+        );
+    }
+    let book = &b["supplement"]["ETH_USD_book"]["data"];
+    if let (Some(bid), Some(ask)) = (book["bids"][0][0].as_f64(), book["asks"][0][0].as_f64()) {
+        compare(
+            "WETH_USDC_vs_ETH_USD",
+            &b["deterministic_calc"]["eth_usd_mid"],
+            &b["raw_quotes"]["t"],
+            &json!((bid + ask) / 2.),
+            &book["observed_ts"],
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preview_is_private_additive_and_requires_matching_event() -> Result<()> {
+        let original = Settings::defaults()?;
+        let v = suggest(
+            "Can Polymarket event 770451 predict gold and silver after a Fed decision? private canary",
+            &original,
+            &V::Null,
+        )?;
+        let draft: Settings = serde_json::from_value(v["settings"].clone())?;
+        let p = draft.plan("", true)?;
+        assert!(p.base);
+        assert_eq!(p.commodities, ["GC=F", "SI=F"]);
+        assert_eq!(p.event_ids, ["770451"]);
+        assert!(p.extras.contains(&"books".into()) && p.extras.contains(&"macro".into()));
+        assert!(!json!(p).to_string().contains("canary"));
+        assert!(!original.has("commodities"));
+        assert!(
+            audit(
+                "Polymarket event 770451",
+                &json!({"instruments":[{"event_id":"2"}]}),
+                &V::Null
+            )["missing"]
+                .to_string()
+                .contains("770451")
+        );
+        Ok(())
+    }
+    #[test]
+    fn no_fabricated_coverage_or_arbitrary_search_terms() -> Result<()> {
+        let mut s = Settings::defaults()?;
+        s.markets = vec!["stocks".into()];
+        let v = suggest(
+            "How does weather affect ticker XYZ?",
+            &s,
+            &json!({"symbols":["VST","bad/input"],"feeds":["news","arbitrary"],"topics":["canary"]}),
+        )?;
+        assert_eq!(v["needs"]["stocks"], json!(["XYZ", "VST"]));
+        assert_eq!(v["settings"]["rss"], json!(["markets"]));
+        assert_eq!(v["settings"]["topics"], json!([]));
+        assert!(!v["needs"]["missing"].as_array().unwrap().is_empty());
+        assert!(
+            !requirements("Something on Solana")["missing"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert!(requirements("Base DEX mispricing")["base"] == true);
+        Ok(())
+    }
+    #[test]
+    fn stale_or_one_sided_data_cannot_pass() {
+        let mut b = json!({"instruments":[{"event_id":"22","market_id":"42"}],"supplement":{
+            "book_42_0":{"data":{"two_sided":true,"observed_ms":crate::now()*1000}},
+            "book_42_1":{"data":{"two_sided":false,"observed_ms":crate::now()*1000}},
+            "trades_42":{"data":{"recent":[{"ts":1}]}}}});
+        let gaps = |b: &V| {
+            audit("Polymarket event 22", b, &V::Null)["missing"]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        assert_eq!(gaps(&b), 2);
+        b["supplement"]["book_42_1"]["data"]["two_sided"] = json!(true);
+        b["supplement"]["trades_42"]["data"]["recent"][0]["ts"] = json!(crate::now());
+        assert_eq!(gaps(&b), 0);
+    }
+    #[test]
+    fn basis_is_not_execution() {
+        let v = comparisons(
+            &json!({"instruments":[{"symbol":"GC=F","price":101,"observed_ts":1000}],"supplement":{"XAU":{"data":{"spot_usd":100,"observed_ts":1600}}}}),
+        );
+        assert_eq!(v["XAU"]["basis_bps"], 100.);
+        assert_eq!(v["XAU"]["within_60s"], false);
+        assert_eq!(v["XAU"]["executable"], false);
+    }
+}

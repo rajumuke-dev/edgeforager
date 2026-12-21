@@ -337,7 +337,18 @@
                   </div>
                 </fieldset>
                 <fieldset>
+                  <legend>Additional measurements</legend>
+                  <label class="check"><input type="checkbox" name="extras" value="macro" />Treasury yields and dollar index</label>
+                  <label class="check"><input type="checkbox" name="extras" value="releases" />CPI and nonfarm payrolls <small>BLS · 3h cache</small></label>
+                  <label class="check"><input type="checkbox" name="extras" value="books" />Polymarket depth and trades <small>First 8 markets</small></label>
+                  <label class="check"><input type="checkbox" name="extras" value="execution" />Base size quotes and block failures</label>
+                  <label class="check"><input type="checkbox" name="extras" value="reference" />Independent gold, silver and ETH spot prices</label>
+                </fieldset>
+                <fieldset>
                   <legend>Discussion and news</legend>
+                  <label class="check"><input type="checkbox" name="rss" value="markets" />CNBC markets</label>
+                  <label class="check"><input type="checkbox" name="rss" value="cpi" />BLS inflation releases <small>Atom</small></label>
+                  <label class="check"><input type="checkbox" name="rss" value="jobs" />BLS employment releases <small>Atom</small></label>
                   <label class="check"><input type="checkbox" name="hacker_news" />Hacker News search</label>
                   <label class="sub" id="topics"
                     >Public topics <small>Separate with commas</small
@@ -423,6 +434,12 @@
               </div>
             </fieldset>
           </form>
+          <fieldset>
+            <legend>Data needed for this question</legend>
+            <p>Local suggestions update as you type. Review public symbols and sources before saving the collection.</p>
+            <div id="evidence-plan" aria-live="polite"></div>
+            <button id="apply-evidence" type="button" disabled>Review suggested feed changes</button>
+          </fieldset>
         </section>
         <section id="reports" aria-label="Saved reports" hidden>
           <p id="report-status" role="status">Loading reports…</p>

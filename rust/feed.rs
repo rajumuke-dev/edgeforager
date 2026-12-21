@@ -1,5 +1,6 @@
 //! Public network worker. Fixed destinations, no redirects, bounded reads.
 //! Hash the exact buffers passed to TLS, in plan order even for parallel GETs.
+mod evidence;
 use crate::{
     base, digest, now,
     plan::{Plan, RSS},
@@ -47,7 +48,7 @@ fn request(host: &str, path: &str, body: Option<String>) -> Vec<u8> {
     } else {
         ("GET", String::new(), String::new())
     };
-    format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Mozilla/5.0 EdgeForager/0.2\r\nAccept: */*\r\nConnection: close\r\n{headers}\r\n{content}").into_bytes()
+    format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Mozilla/5.0 EdgeForager/0.2\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n{headers}\r\n{content}").into_bytes()
 }
 pub fn base_request(block: Option<u64>) -> Vec<u8> {
     request(BASE, "/", Some(base::body(block)))
@@ -152,12 +153,133 @@ impl Job<'_> {
         }
     }
 }
-fn first(v: &V) -> V {
-    if let Some(s) = v.as_str() {
-        serde_json::from_str::<V>(s).unwrap_or_default()[0].clone()
+fn array(v: &V) -> Option<Vec<V>> {
+    if let Some(text) = v.as_str() {
+        serde_json::from_str(text).ok()
     } else {
-        v[0].clone()
+        v.as_array().cloned()
     }
+}
+fn numeric(v: &V) -> Option<f64> {
+    v.as_f64()
+        .or_else(|| v.as_str()?.parse().ok())
+        .filter(|n| n.is_finite())
+}
+fn probability(v: &V) -> Option<f64> {
+    numeric(v).filter(|n| (0.0..=1.0).contains(n))
+}
+fn timestamp(v: &V) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(v.as_str()?)
+        .ok()
+        .map(|t| t.timestamp())
+}
+fn digits(v: &V, max: usize) -> Option<&str> {
+    v.as_str()
+        .filter(|s| !s.is_empty() && s.len() <= max && s.bytes().all(|c| c.is_ascii_digit()))
+}
+
+// Keep both token identities together. The top-of-book fields are for the
+// primary outcome. updatedAt is metadata time, never a trade timestamp.
+fn contract(event: &str, m: &V) -> Option<V> {
+    let market = digits(&m["id"], 24)?;
+    let condition = m["conditionId"].as_str().filter(|s| {
+        s.len() == 66
+            && s.strip_prefix("0x")
+                .is_some_and(|v| v.bytes().all(|b| b.is_ascii_hexdigit()))
+    });
+    let prices = array(&m["outcomePrices"])?;
+    let labels = array(&m["outcomes"])?;
+    let tokens = array(&m["clobTokenIds"])?;
+    if prices.len() != 2 || labels.len() != 2 || tokens.len() != 2 || tokens[0] == tokens[1] {
+        return None;
+    }
+    let names = labels
+        .iter()
+        .map(|v| match v.as_str() {
+            Some("Up" | "Down" | "Yes" | "No") => v.clone(),
+            _ => V::Null,
+        })
+        .collect::<Vec<_>>();
+    let outcomes = (0..2)
+        .map(|i| {
+            Some(
+                json!({"index":i,"name":names[i],"price":probability(&prices[i])?,
+        "token":digits(&tokens[i],80)?}),
+            )
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let (bid, ask) = (probability(&m["bestBid"]), probability(&m["bestAsk"]));
+    let spread = bid
+        .zip(ask)
+        .filter(|(a, b)| a <= b)
+        .map(|(a, b)| round(b - a, 1e8));
+    let expiry = timestamp(&m["endDate"])?;
+    if expiry <= now() {
+        return None;
+    }
+    Some(
+        json!({"asset_class":"prediction-markets","venue":"polymarket","symbol":format!("POLY-{event}-{market}"),
+        "name":"Prediction market","condition_id":condition,"event_id":event,"market_id":market,
+        "outcome_id":outcomes[0]["token"],"outcome_name":names[0],"price":outcomes[0]["price"],"outcomes":outcomes,
+        "prev_close":null,"change_pct":null,"volume_usd":numeric(&m["volumeNum"]),"liquidity_usd":numeric(&m["liquidityNum"]),
+        "currency":"PROB","observed_ts":null,"metadata_updated_ts":timestamp(&m["updatedAt"]),
+        "end_ts":expiry,"best_bid":bid,"best_ask":ask,"spread":spread,"last_trade":probability(&m["lastTradePrice"]),
+        "rules_sha256":m["description"].as_str().map(digest)}),
+    )
+}
+
+fn events(v: &V, p: &Plan, prices: &mut Vec<V>, posts: &mut Vec<V>) -> Result<()> {
+    let mut found = std::collections::HashSet::new();
+    let mut skipped = 0;
+    for ev in v
+        .as_array()
+        .context("Invalid events")?
+        .iter()
+        .take(p.event_limit)
+    {
+        let Some(id) = digits(&ev["id"], 18) else {
+            continue;
+        };
+        if !p.event_ids.is_empty() && !p.event_ids.iter().any(|i| i == id) {
+            continue;
+        }
+        for m in ev["markets"].as_array().into_iter().flatten() {
+            if m["active"] != true
+                || m["closed"] != false
+                || m["archived"] == true
+                || m["acceptingOrders"] != true
+            {
+                continue;
+            }
+            // Bound the snapshot and leave room for 48 discussion and 24 RSS posts.
+            if found.len() >= 32 {
+                skipped += 1;
+                continue;
+            }
+            let Some(row) = contract(id, m) else {
+                skipped += 1;
+                continue;
+            };
+            let symbol = row["symbol"].as_str().unwrap();
+            if !found.insert(symbol.to_owned()) {
+                skipped += 1;
+                continue;
+            }
+            posts.push(json!({"id":symbol.to_lowercase(),"platform":"polymarket","title":m["question"],
+                "excerpt":m["description"],"created_utc":timestamp(&m["createdAt"]).or_else(||timestamp(&ev["createdAt"]))}));
+            prices.push(row);
+        }
+    }
+    ensure!(
+        !found.is_empty()
+            && skipped == 0
+            && p.event_ids
+                .iter()
+                .all(|id| prices.iter().any(|r| r["event_id"] == *id)),
+        "Partial prediction feed. {} contracts accepted, {skipped} invalid, expired or over limit. Check event IDs.",
+        found.len()
+    );
+    Ok(())
 }
 fn round(n: f64, m: f64) -> f64 {
     (n * m).round_ties_even() / m
@@ -166,7 +288,29 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
     let row = &v["chart"]["result"][0];
     let m = &row["meta"];
     let price = m["regularMarketPrice"].as_f64().context("Missing price")?;
-    let prev = m["chartPreviousClose"].as_f64().unwrap_or(price);
+    // chartPreviousClose precedes the entire five-day chart. Prefer a
+    // session reference, else require the immediately preceding daily bar.
+    let daily = &row["indicators"]["quote"][0];
+    let prev = m["previousClose"]
+        .as_f64()
+        .or_else(|| m["regularMarketPreviousClose"].as_f64())
+        .or_else(|| {
+            let bars = daily["close"].as_array()?;
+            let times = row["timestamp"].as_array()?;
+            let last = bars.len().checked_sub(1)?;
+            if times.len() != bars.len()
+                || bars[last].as_f64().is_none()
+                || !(0..86400).contains(
+                    &m["regularMarketTime"]
+                        .as_i64()?
+                        .checked_sub(times[last].as_i64()?)?,
+                )
+            {
+                return None;
+            }
+            bars[last.checked_sub(1)?].as_f64()
+        })
+        .context("Missing previous daily close")?;
     ensure!(
         price > 0.
             && prev > 0.
@@ -187,7 +331,8 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
         "futures-energy"
     };
     Ok(
-        json!({"asset_class":ac,"venue":venue,"symbol":sym,"name":sym,"price":round(price,1e4),"prev_close":round(prev,1e4),"change_pct":round((price-prev)*100./prev,1e3),"range_5d_low":closes.iter().copied().reduce(f64::min).unwrap_or(price),"range_5d_high":closes.iter().copied().reduce(f64::max).unwrap_or(price),"currency":m["currency"],"observed_ts":m["regularMarketTime"]}),
+        json!({"asset_class":ac,"venue":venue,"symbol":sym,"name":sym,"price":round(price,1e4),"prev_close":round(prev,1e4),"change_pct":round((price-prev)*100./prev,1e3),"range_5d_low":closes.iter().copied().reduce(f64::min).unwrap_or(price),"range_5d_high":closes.iter().copied().reduce(f64::max).unwrap_or(price),"currency":m["currency"],"observed_ts":m["regularMarketTime"].as_i64().filter(|t|*t>0 && *t<=now()).context("Invalid market time")?,
+         "day_volume":m["regularMarketVolume"].as_u64(),"day_low":m["regularMarketDayLow"].as_f64(),"day_high":m["regularMarketDayHigh"].as_f64()}),
     )
 }
 fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
@@ -201,7 +346,7 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
     let mut posts = vec![];
     for node in doc
         .descendants()
-        .filter(|n| n.has_tag_name("item"))
+        .filter(|n| n.has_tag_name("item") || n.has_tag_name("entry"))
         .take(12)
     {
         let get = |key: &str| {
@@ -210,14 +355,24 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
                 .and_then(|n| n.text())
                 .unwrap_or("")
         };
-        let guid = [get("guid"), get("link"), get("title")]
+        let guid = [get("id"), get("guid"), get("link"), get("title")]
             .into_iter()
             .find(|s| !s.is_empty())
             .context("RSS item without identity")?;
         let time = chrono::DateTime::parse_from_rfc2822(get("pubDate"))
             .ok()
-            .map(|d| d.timestamp());
-        posts.push(json!({"id":digest(guid),"platform":id,"title":get("title"),"excerpt":get("description"),"created_utc":time}));
+            .map(|d| d.timestamp())
+            .or_else(|| {
+                chrono::DateTime::parse_from_rfc3339(get("published"))
+                    .ok()
+                    .map(|d| d.timestamp())
+            });
+        let excerpt = if node.has_tag_name("entry") {
+            get("content")
+        } else {
+            get("description")
+        };
+        posts.push(json!({"id":digest(guid),"platform":id,"title":get("title"),"excerpt":excerpt,"created_utc":time}));
     }
     Ok(posts)
 }
@@ -252,34 +407,7 @@ fn parse(
                 posts.push(json!({"id":format!("hn-{id}"),"platform":"hackernews","channel":format!("hn/{}",p.asset()),"title":hit["title"],"excerpt":hit["story_text"].as_str().or(hit["url"].as_str()),"created_utc":hit["created_at_i"],"score":hit["points"],"num_comments":hit["num_comments"]}));
             }
         }
-        Job::Events => {
-            for ev in v
-                .as_array()
-                .context("Invalid events")?
-                .iter()
-                .take(p.event_limit)
-            {
-                let id = ev["id"].as_str().unwrap_or("");
-                if id.is_empty()
-                    || !id.bytes().all(|b| b.is_ascii_digit())
-                    || (!p.event_ids.is_empty() && !p.event_ids.iter().any(|i| i == id))
-                {
-                    continue;
-                }
-                let m = &ev["markets"][0];
-                let px = first(&m["outcomePrices"]);
-                let px = px
-                    .as_f64()
-                    .or_else(|| px.as_str()?.parse().ok())
-                    .filter(|n| (0.0..=1.0).contains(n));
-                prices.push(json!({"asset_class":"prediction-markets","venue":"polymarket","symbol":format!("POLY-{id}"),"name":"Prediction market","market_id":m["id"],"outcome_id":first(&m["clobTokenIds"]),"outcome_name":first(&m["outcomes"]),"price":px,"prev_close":null,"change_pct":0,"volume_usd":ev["volume"].as_f64().unwrap_or(0.),"liquidity_usd":ev["liquidity"].as_f64().unwrap_or(0.),"currency":"PROB","observed_ts":null}));
-                let time = ev["createdAt"]
-                    .as_str()
-                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                    .map(|d| d.timestamp());
-                posts.push(json!({"id":format!("poly-{id}"),"platform":"polymarket","title":ev["title"],"excerpt":ev["description"],"created_utc":time,"num_comments":ev["commentCount"]}));
-            }
-        }
+        Job::Events => events(&v, p, prices, posts)?,
         Job::Status => {
             let mut s = v["status"]["description"]
                 .as_str()
@@ -340,15 +468,34 @@ pub fn worker(p: &Plan, id: &str) -> Result<V> {
             r.and_then(|bytes| parse(job, p, &bytes, &mut prices, &mut posts, &mut status))
         {
             eprintln!("{host}: {e}");
-            errors.push(host)
+            errors.push(match job {
+                Job::Price(_, sym) => format!("{host}/{sym}"),
+                Job::Events => format!("{host}: {e}"),
+                Job::Rss(id) => format!(
+                    "{host}/{id}: {}",
+                    if e.to_string().starts_with("Feed HTTP") {
+                        e.to_string()
+                    } else {
+                        "feed unavailable".into()
+                    }
+                ),
+                _ => host.to_string(),
+            })
         }
     }
+    let mut extra = evidence::collect(&config, p, &prices, &mut writes, &mut errors)?;
     let mut raw = V::Null;
     if p.base {
         let mut buf = vec![];
+        let start = std::time::Instant::now();
         let bytes = exchange(&config, BASE, &base_request(p.pinned), &mut buf)?;
+        let latency_ms = start.elapsed().as_millis();
         raw = base::decode(&serde_json::from_slice(&bytes)?, p.pinned)?;
         writes.push(buf);
+        if p.extras.iter().any(|s| s == "execution") {
+            extra["base_rpc_ms"] = json!(latency_ms);
+            evidence::execution(&config, &raw, &mut extra, &mut writes, &mut errors)?;
+        }
     }
     let sent = writes.concat();
     let mut capture = json!({"source":"rustls.write_all","capture_id":id,"captured_bytes":sent.len(),"request_count":writes.len(),"request_sha256":digest(sent)});
@@ -357,12 +504,67 @@ pub fn worker(p: &Plan, id: &str) -> Result<V> {
         capture["body_sha256"] = json!(digest(base::body(p.pinned)))
     }
     Ok(
-        json!({"asset_class":p.asset(),"instruments":prices,"posts":posts,"status":status,"quotes":raw,"errors":errors,"collected_ts":now(),"request_capture":capture}),
+        json!({"asset_class":p.asset(),"instruments":prices,"supplement":extra,"posts":posts,"status":status,"quotes":raw,"errors":errors,"collected_ts":now(),"request_capture":capture}),
     )
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn use_session_close_not_start_of_chart() {
+        let mut v = json!({"chart":{"result":[{"timestamp":[100,86500,172900],
+            "meta":{"symbol":"XYZ","chartPreviousClose":50,"regularMarketTime":172930,"regularMarketPrice":101},
+            "indicators":{"quote":[{"close":[90,100,101]}]}}]}});
+        let row = price("stocks", "XYZ", &v).unwrap();
+        assert_eq!(row["prev_close"], 100.);
+        assert_eq!(row["change_pct"], 1.);
+        v["chart"]["result"][0]["indicators"]["quote"][0]["close"][1] = V::Null;
+        assert!(price("stocks", "XYZ", &v).is_err());
+    }
+
+    #[test]
+    fn keep_sibling_contracts_and_both_tokens() {
+        let mut plan = Plan::base_only(None);
+        plan.event_limit = 1;
+        plan.event_ids = vec!["123".into()];
+        let mut m = json!({"id":"11","active":true,"closed":false,"acceptingOrders":true,
+            "outcomes":"[\"Yes\",\"No\"]","clobTokenIds":["100","101"],
+            "bestBid":0.42,"bestAsk":0.47,"volumeNum":20,"outcomePrices":["0.45","0.55"],
+            "endDate":"2099-01-01T00:00:00Z","updatedAt":"2025-01-01T00:00:00Z"});
+        let mut closed = m.clone();
+        closed["closed"] = json!(true);
+        let mut other = m.clone();
+        other["id"] = json!("12");
+        other["clobTokenIds"] = json!(["102", "103"]);
+        let mut rows = vec![];
+        let mut posts = vec![];
+        events(
+            &json!([{"id":"123","volume":1000,"markets":[closed,m,other]}]),
+            &plan,
+            &mut rows,
+            &mut posts,
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(posts[1]["id"], "poly-123-12");
+        assert_eq!(rows[1]["outcomes"][1]["token"], "103");
+        assert_eq!(rows[1]["volume_usd"], 20.);
+        assert_eq!(rows[0]["spread"], 0.05);
+        assert!(rows[0]["observed_ts"].is_null());
+        assert!(rows[0]["metadata_updated_ts"].is_i64());
+        m["outcomePrices"] = json!(["0.5", "NaN"]);
+        assert!(contract("123", &m).is_none());
+        assert!(
+            events(
+                &json!([{"id":"123","markets":[m,other]}]),
+                &plan,
+                &mut vec![],
+                &mut vec![]
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn read_rss() {
         let p=rss("hn",br#"<rss><channel><item><title>Hi &amp; bye</title><pubDate>Mon, 15 Dec 2025 18:30:00 GMT</pubDate></item></channel></rss>"#).unwrap();

@@ -53,5 +53,57 @@ network_policies:
         enforcement: enforce
         rules:
           - allow: {method: GET, path: /rss}
+      - host: api.bls.gov
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /publicAPI/v1/timeseries/data/CUUR0000SA0}
+          - allow: {method: GET, path: /publicAPI/v1/timeseries/data/CES0000000001}
+      - host: www.bls.gov
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /feed/cpi.rss}
+          - allow: {method: GET, path: /feed/empsit.rss}
+      - host: www.cnbc.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /id/100003114/device/rss/rss.html}
+      - host: home.treasury.gov
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /resource-center/data-chart-center/interest-rates/pages/xml}
+      - host: clob.polymarket.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /book}
+      - host: data-api.polymarket.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /v2/trades}
+      - host: api.exchange.coinbase.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /products/ETH-USD/book}
+          - allow: {method: GET, path: /products/ETH-USD/trades}
+      - host: api.gold-api.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /price/XAU}
+          - allow: {method: GET, path: /price/XAG}
     binaries:
       - path: /sandbox/workspace/edgeforager

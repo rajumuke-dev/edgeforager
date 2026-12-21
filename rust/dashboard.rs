@@ -191,6 +191,9 @@ fn update(path: &str, data: &V) -> Result<V> {
         crate::control::change(data)?;
         return activity();
     }
+    if path == "/api/evidence" {
+        return evidence_preview(data);
+    }
     if path == "/api/mandate" {
         let mut p = profile()?;
         let text = data["mandate"]
@@ -247,6 +250,7 @@ fn handler(
                 "/api/alerts"
                     | "/api/collection"
                     | "/api/preview"
+                    | "/api/evidence"
                     | "/api/mandate"
                     | "/api/research"
                     | "/api/validation"
@@ -368,4 +372,69 @@ fn serve(port: u16, limit: usize) -> Result<()> {
         let _ = req.respond(r);
     }
     Ok(())
+}
+
+// At most one background inference per dashboard. Never block the HTTP
+// loop or start a model on each keystroke. Results stay in memory and
+// belong only to the exact saved question and selected local model.
+#[derive(Default)]
+struct Planning {
+    key: String,
+    running: bool,
+    hints: V,
+}
+fn evidence_preview(data: &V) -> Result<V> {
+    static JOB: std::sync::Mutex<Option<Planning>> = std::sync::Mutex::new(None);
+    let q = data["question"]
+        .as_str()
+        .context("Missing question")?
+        .trim();
+    let settings = serde_json::from_value(data["settings"].clone())?;
+    let mut result = crate::evidence::suggest(q, &settings, &V::Null)?;
+    if data["saved"] != true || crate::evidence::generic(q) {
+        return Ok(result);
+    }
+    let p = profile()?;
+    if p["research_mandate"] != q {
+        return Ok(result);
+    }
+    let Some(id) = p["active_chat_model"].as_str() else {
+        return Ok(result);
+    };
+    let models = crate::analyst::models()?;
+    if models[id]["backend"] != "llama-server" || models[id]["installed"] != true {
+        return Ok(result);
+    }
+    let key = digest(json!([q, id]).to_string());
+    let mut guard = JOB
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Planner lock unavailable"))?;
+    let job = guard.get_or_insert_with(Planning::default);
+    if job.key == key && !job.running && (job.hints.is_object() || data["retry"] != true) {
+        if job.hints.is_object() {
+            result = crate::evidence::suggest(q, &settings, &job.hints)?
+        } else {
+            result["fallback"] = json!(true)
+        }
+        return Ok(result);
+    }
+    if !job.running {
+        *job = Planning {
+            key,
+            running: true,
+            hints: V::Null,
+        };
+        let (id, q) = (id.to_owned(), q.to_owned());
+        std::thread::spawn(move || {
+            let answer = crate::analyst::Analyst::new(&id, None).and_then(|a| a.evidence_hints(&q));
+            if let Ok(mut guard) = JOB.lock()
+                && let Some(job) = guard.as_mut()
+            {
+                job.running = false;
+                job.hints = answer.unwrap_or_default();
+            }
+        });
+    }
+    result["pending"] = json!(true);
+    Ok(result)
 }

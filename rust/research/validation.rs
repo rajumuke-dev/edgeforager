@@ -206,7 +206,7 @@ pub(crate) fn check_scan(input: &V, turn: &mut V) -> Result<()> {
         job["current"] = b["raw_quotes"].clone();
     }
     job["decision"] = json!({"snapshot_id":b["snapshot_id"],"block":b["block"],"draft":draft,
-        "fits_portfolio":fit["fits_portfolio"],"expected_edge_bps":a["expected_edge_bps"],"conviction_tier":a["conviction_tier"]});
+        "fits_portfolio":fit["fits_portfolio"],"expected_edge_bps":a["expected_edge_bps"],"conviction_tier":a["conviction_tier"],"evidence_incomplete":a["evidence_incomplete"]});
     let verified = analyst::verify_in_c(&job)?;
     turn["decision_checks"] = verified["result"]["checks"].clone();
     turn["validator_sandbox"] = verified["sandbox"].clone();
