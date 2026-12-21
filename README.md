@@ -21,6 +21,8 @@ Meet [Mo](docs/mascot.md), your market scout. Choose your data feeds, then give 
 
 [Mobile dashboard](docs/dashboard-mobile.png) · [Collection settings](docs/collection.png) · [Rust verification results](docs/rust-verification.md)
 
+View [research history and coverage](docs/research-vault.md#research-register-and-experiment-selection) with `./edgeforager swarm --register`. Automatic studies run when an eligible question has enough evidence. Public collection continues while the model waits.
+
 ## Try it offline
 
 Would a price gap between two exchanges still cover costs a minute later? Replay a recorded WETH/USDC quote on Base.

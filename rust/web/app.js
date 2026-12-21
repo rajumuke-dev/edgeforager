@@ -282,6 +282,7 @@ async function update() {
   row(out, "Latest Base alert check", data.dex?.stage || "No check recorded");
   row(out, "Alerts", data.alerts || "Local only");
   row(out, "Automatic research", data.study?.reason || "No automatic study recorded");
+  if (data.study?.last_decision) row(out, "Last research decision", data.study.last_decision);
   row(out, "Latest outcome", data.memory?.outcome_class || "No outcomes recorded");
   row(
     out,
