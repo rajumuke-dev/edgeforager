@@ -45,12 +45,20 @@ fn report(root: &Path, id: &str, detail: bool) -> Option<V> {
     let dir = study_dir(root, id)?;
     let (r, completed) = document(&dir, "report.json")?;
     let notes = r["contributions"].as_array()?;
-    let quotes = r["discovery"]["scheduled_quotes"].as_u64()?;
+    let panel = r["panel"]["rule"]["instrument"].as_str();
+    let quotes = if panel.is_some() {
+        None
+    } else {
+        Some(r["discovery"]["scheduled_quotes"].as_u64()?)
+    };
     let test = notes
         .iter()
         .find_map(|n| n["discovery"]["idea"]["name"].as_str());
     let mut entry = json!({"id":id,"completed":completed,"automatic":r["automated"]==true,
         "quotes":quotes,"title":test,"tests":r["tests_requested"],"trigger_block":r["trigger_block"]});
+    if let Some(name) = panel {
+        entry["title"] = json!(format!("Prediction markets · {name}"));
+    }
     if let Some(card) = r["trigger_card_id"].as_str().filter(|id| card_id(id)) {
         entry["trigger_card_id"] = json!(card);
     }

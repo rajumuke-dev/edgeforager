@@ -213,7 +213,7 @@ pub(crate) fn start(data: &V) -> Result<V> {
         })?;
     Ok(json!({"id":id}))
 }
-fn files() -> Result<Vec<PathBuf>> {
+pub(in crate::research) fn files() -> Result<Vec<PathBuf>> {
     let mut paths = vec![];
     if folder().try_exists()? {
         ensure!(

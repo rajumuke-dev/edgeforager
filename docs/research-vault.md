@@ -27,7 +27,40 @@ To keep a later period completely out of the researchers' files, choose an exclu
 ./edgeforager backtest --idea config/ideas/small-gap.json --holdout-from 2026-11-20T13:00:00Z --as-of 2026-12-18T13:01:00Z
 ```
 
+Manual studies use the existing OpenShell turn allowance of up to 30 minutes per session. Automatic studies still fit the remaining scan window. Waiting for a live scan consumes the current turn, and process cleanup time is reserved for shutdown.
+
 The host prints the private study directory under `~/.edgeforager/state/research/`. Read `report.json` for the model notes, measured results, coverage and supervisor check. `frozen.json` lists the exact rules the host accepted. `resources.json` records memory headroom and peak temperatures. Treat worker text as untrusted, including any commands or links it contains. Reports can include your private question.
+
+## Review and recall
+
+A second session of the same local model reviews the analyst's draft and discovery measurements in a fresh read-only OpenShell C sandbox. It has no access to the research workspace, personal OpenClaw profile or reserved outcomes. Both sessions can make the same error. Use the host measurements to check their claims. Automatic studies can finish without review when the live scan needs the machine. The report records this explicitly.
+
+For Base studies the host builds a temporary OpenClaw memory-core index using keyword search with embeddings and session history disabled. The query comes from the scheduled WETH rule or the asset name for a manual study. OpenClaw ranks eligible records. Both sessions receive the ranked structured matches and counts across the eligible archive. Search can miss every positive example. The totals distinguish missing follow-ups from measured negative results. Missing CLI support leaves recall unavailable and research can continue. The existing register still decides when enough new evidence warrants a study.
+
+- **Observation** records measured counts. Only completed automatic discovery reports from before the cutoff contribute to the register. Private questions, free text and holdout scores stay out.
+- **Hypothesis** labels a replayed rule that received a separate critique. A critique can reject the analyst's interpretation. The label implies no endorsement.
+- **Validated** applies only to a registered price test verified in OpenShell C that passed both its original mandate and its completed 30-day follow-up with the same frozen specification. Failed or inconclusive follow-ups remain observations. Only numeric summaries of registered study or live price tests can cross this boundary. Direct private validation requests and news rules are excluded.
+
+The temporary index is discarded after search. The source records remain local. Prior evidence can overlap and its search rank says nothing about predictive power. To check the installed CLI locally, run `cargo test --locked isolated_openclaw_index -- --ignored`.
+
+## Commodity prediction markets
+
+This optional example tests whether early trades in daily [gold](https://polymarket.com/event/gc-up-or-down-on-december-19-2025) and [silver](https://polymarket.com/event/si-up-or-down-on-february-3-2026) markets anticipate subsequent moves in hourly Yahoo Finance GC=F and SI=F futures proxies. Run collection separately. Polymarket and Yahoo can see the instruments and requested history. The importer reads no private profile or model output. It saves only date, timing, signal, price and contract references. The research command reads local files. No new scheduled requests are installed.
+
+```bash
+panels=$(mktemp -d)
+python3 examples/commodity_history.py "$panels" --start 2026-01-01 --end 2026-03-26
+for name in gold silver relative; do
+  ./edgeforager research --panel "$panels/$name.json" \
+    --holdout-from 2026-03-01T00:00:00Z --as-of 2026-03-26T00:00:00Z
+done
+```
+
+Keep the input files for reproducibility. A panel contains an instrument name and rows ordered by UTC date. Each row uses Unix seconds for midnight (`day`), last trade (`seen`), `entry` and `exit`. The importer converts Down trades into Up equivalents and averages trades in the last second from midnight until strictly before entry. It records this as `signal`. Open prices at midnight, entry and exit are `previous`, `price` and `later`. Missing values are null. Use `--hour` and `--until` to change the default 08–17 UTC window before collecting.
+
+An Up price above 0.5 predicts an increase. In the relative study, the gold minus silver Up price predicts the direction of the gold/silver price ratio, with zero as neutral. The host compares each signal with always predicting a rise and following the midnight-to-entry move. All three share the same denominator. Missing dates within the contract sample and ties are shown separately. The relative study uses only common contract dates. Use midnight boundaries since only whole observations inside each period qualify.
+
+The archive is reconstructed. A trade may be stale, a continuous contract can roll, and revised data may differ from what was visible at the time. The prediction contracts measure a different interval from the remaining intraday return. This tests directional information, without assuming a calibrated probability or an executable trade. The model sees only discovery rows. The host scores reserved dates after closing both sessions. Commodity reports remain separate from Base recall and cannot acquire validated status from a historical split. Repeating the same split checks model behavior and supplies no new market evidence.
 
 ## What each component can do
 

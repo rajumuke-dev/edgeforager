@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{analyst, decisions, home, now, read_json, save_json, state};
 use anyhow::{Context, Result, ensure};
+pub(super) use runs::files;
 pub(crate) use runs::{Args, cli, list, start};
 
 pub(crate) fn after_collection(bundle: &V) {

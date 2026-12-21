@@ -656,6 +656,34 @@ const reports = (() => {
     );
     draw(log);
   }
+  function review(r) {
+    if (!r.review) return;
+    heading("Scientific review");
+    add(detail, "small", human(r.knowledge) + " · " +
+      (r.review.text ? "Same model in a fresh read-only session before holdout scoring." : human(r.review.status)));
+    if (r.review.text) notes(add(detail, "div", null, "analyst-notes"), r.review);
+    if (r.memory) disclosure(detail, "Prior evidence · " + r.memory.status, r.memory);
+  }
+  function panel(r) {
+    const { rule, holdout } = r.panel;
+    add(detail, "p", [rule.signal, rule.target, rule.controls].join(" "));
+    for (const [name, s] of [["Discovery", r.discovery.evidence], ["Historical holdout", holdout]]) {
+      if (!s) continue;
+      heading(name);
+      const stats = add(detail, "div", null, "report-metrics");
+      const count = (n) => number(n) + " / " + number(s.observed);
+      metric(stats, count(s.signal_correct), "Signal correct");
+      metric(stats, count(s.momentum_correct), "Momentum correct");
+      metric(stats, count(s.always_up_correct), "Always up correct");
+      add(detail, "small", number(s.dates) + " dates · " + number(s.missing) + " missing · " +
+        number(s.ties) + " ties · On disagreements the signal won " + number(s.signal_alone_correct) +
+        " times and momentum won " + number(s.momentum_alone_correct) + " times.");
+    }
+    heading("Model interpretation of discovery data");
+    for (const n of r.contributions) notes(add(detail, "div", null, "analyst-notes"), n);
+    review(r);
+    disclosure(detail, "Full report JSON", r);
+  }
   function render(data) {
     if (data.decision) return decision(data);
     const { report: r, overview: o } = data;
@@ -666,6 +694,7 @@ const reports = (() => {
     add(meta, "span", "Exploratory", "tag");
     add(detail, "h3", data.automatic ? "WETH/USDC price gaps" : title(data));
     if (data.question) add(detail, "p", data.question);
+    if (r.panel) return panel(r);
     if (data.trigger_card_id)
       add(detail, "a", "View the triggering decision →", "report-link").href = path(data.trigger_card_id);
     if (r.plan?.evidence?.total) {
@@ -692,6 +721,7 @@ const reports = (() => {
         if (n.nomination) disclosure(detail, "Suggested follow-up, subject to coverage and novelty checks", n.nomination);
       }
     }
+    review(r);
     heading("Data snapshot");
     const d = r.discovery;
     const stats = add(detail, "div", null, "report-metrics overview");

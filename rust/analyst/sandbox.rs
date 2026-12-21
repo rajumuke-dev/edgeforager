@@ -217,7 +217,10 @@ impl Sandbox {
         verify: bool,
     ) -> Result<V> {
         model.check()?;
-        ensure!((1..=1800).contains(&timeout), "Invalid agent timeout");
+        ensure!(
+            (1..=MAX_TURN_SECONDS).contains(&timeout),
+            "Invalid agent timeout"
+        );
         let session = Uuid::new_v4().to_string();
         let mut cfg = config(&model.spec, model.provider());
         if role == "validator" {
@@ -276,7 +279,9 @@ impl Sandbox {
                     if verify && completed == 0 {
                         probes["analyst"] = self.process()?;
                     }
-                    let budget = Duration::from_secs(limit);
+                    // The extra process grace is for returning results and cleanup.
+                    // An inference finishing in that window has no waiting guest.
+                    let budget = Duration::from_secs(timeout);
                     let time = chat_budget(role, budget, start.elapsed())?;
                     let requested = Instant::now();
                     let (stream, reply) = match model.chat(chat, time) {
@@ -301,9 +306,12 @@ impl Sandbox {
         ensure!(
             tools
                 .iter()
-                .all(|v| v.as_str().is_some_and(|v| TOOLS.contains(&v)))
-                && tools.iter().any(|v| v == "read" || v == "exec"),
-            "OpenClaw tool check failed"
+                .all(|v| v.as_str().is_some_and(|v| TOOLS.contains(&v))),
+            "OpenClaw reported an unexpected tool in the {role} session"
+        );
+        ensure!(
+            tools.iter().any(|v| v == "read" || v == "exec"),
+            "OpenClaw recorded no evidence tool in the {role} session"
         );
         if role == "validator" {
             ensure!(
