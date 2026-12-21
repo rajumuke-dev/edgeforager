@@ -335,7 +335,69 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
          "day_volume":m["regularMarketVolume"].as_u64(),"day_low":m["regularMarketDayLow"].as_f64(),"day_high":m["regularMarketDayHigh"].as_f64()}),
     )
 }
+// Read the newsroom's initial article list, never execute scripts or follow
+// links. Next.js can split its serialized data across several script tags.
+fn anthropic_news(bytes: &[u8]) -> Result<Vec<V>> {
+    let mut data = String::new();
+    for script in std::str::from_utf8(bytes)?
+        .split("self.__next_f.push(")
+        .skip(1)
+    {
+        let Some(Ok((1, chunk))) = serde_json::Deserializer::from_str(script)
+            .into_iter::<(u8, String)>()
+            .next()
+        else {
+            continue;
+        };
+        data.push_str(&chunk);
+    }
+    let (_, page) = data
+        .split_once(r#""initialPage":"#)
+        .context("Missing newsroom page")?;
+    let page = serde_json::Deserializer::from_str(page)
+        .into_iter::<V>()
+        .next()
+        .context("Missing newsroom data")??;
+    let mut posts = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for row in page["posts"]
+        .as_array()
+        .context("Missing newsroom articles")?
+        .iter()
+        .take(100)
+    {
+        let (Some(id), Some(title), Some(day)) = (
+            row["_id"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 128),
+            row["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+            row["publishedOn"]
+                .as_str()
+                .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()),
+        ) else {
+            continue;
+        };
+        // Day precision only. The host separately records actual first sight.
+        let time = day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp();
+        if row["_type"] != "article" || !(1..=now()).contains(&time) || !seen.insert(id) {
+            continue;
+        }
+        posts.push(json!({"id":digest(format!("anthropic/{id}")), "platform":"anthropic",
+            "title": title.chars().take(300).collect::<String>(), "excerpt":"Anthropic newsroom (publication day only)", "created_utc": time}));
+    }
+    ensure!(!posts.is_empty(), "No dated newsroom articles");
+    posts.sort_by_key(|p| std::cmp::Reverse(p["created_utc"].as_i64()));
+    posts.truncate(4);
+    Ok(posts)
+}
+
 fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
+    if id == "anthropic" {
+        return anthropic_news(bytes);
+    }
     let doc = roxmltree::Document::parse_with_options(
         std::str::from_utf8(bytes)?,
         roxmltree::ParsingOptions {
@@ -348,7 +410,7 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
         .descendants()
         .filter(|n| n.has_tag_name("item") || n.has_tag_name("entry"))
         .take(match id {
-            "lab-usage" | "anthropic" => 100,
+            "lab-usage" => 100,
             "openai" | "google-ai" | "huggingface" | "coreweave" | "oracle" => 4,
             _ => 12,
         })
@@ -385,18 +447,7 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
                     .ok()
                     .map(|d| d.timestamp())
             });
-        if id == "anthropic"
-            && !node.children().any(|x| {
-                x.has_tag_name("source")
-                    && matches!(
-                        x.attribute("url"),
-                        Some("https://www.anthropic.com" | "https://anthropic.com")
-                    )
-            })
-        {
-            continue;
-        }
-        let excerpt = if matches!(id, "lab-usage" | "anthropic") {
+        let excerpt = if id == "lab-usage" {
             if !time.is_some_and(|t| t > 0 && t <= now()) {
                 continue;
             }
@@ -406,16 +457,12 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
         } else {
             get("description")
         };
-        let key = if id == "anthropic" {
-            digest(format!("{id}/{guid}"))
-        } else {
-            digest(guid)
-        };
+        let key = digest(guid);
         posts.push(json!({"id":key,"platform":id,"title":get("title"),"excerpt":excerpt.chars().take(1200).collect::<String>(),"created_utc":time}));
     }
-    if matches!(id, "lab-usage" | "anthropic") {
+    if id == "lab-usage" {
         posts.sort_by_key(|p| std::cmp::Reverse(p["created_utc"].as_i64()));
-        posts.truncate(if id == "anthropic" { 4 } else { 6 });
+        posts.truncate(6);
     }
     Ok(posts)
 }
@@ -609,15 +656,36 @@ mod tests {
     }
 
     #[test]
-    fn syndicated_lab_news_requires_the_original_publisher() -> Result<()> {
-        let feed=br#"<rss><channel>
-        <item><title>Other</title><source url="https://www.anthropic.com.example.com">Anthropic</source><pubDate>Mon, 15 Dec 2025 11:00:00 GMT</pubDate></item>
-        <item><title>Update</title><source url="https://www.anthropic.com">Anthropic</source><pubDate>Mon, 15 Dec 2025 11:00:00 GMT</pubDate></item>
-        </channel></rss>"#;
-        let posts = rss("anthropic", feed)?;
-        assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0]["title"], "Update");
+    fn newsroom_uses_dated_articles_from_the_publisher_only() -> Result<()> {
+        assert!(RSS.contains(&("anthropic", "https://www.anthropic.com/news")));
+        let article =
+            |id: &str, day: &str| json!({"_id":id,"_type":"article","title":id,"publishedOn":day});
+        let page = json!({"initialPage":{"posts":[
+            article("old", "2025-01-01"), article("invalid", "2025-02-29"),
+            article("future", "2999-01-01"), article("new", "2025-01-05"),
+            article("new", "2025-01-05"), article("second", "2025-01-04"),
+            article("third", "2025-01-03"), article("fourth", "2025-01-02")
+        ]}});
+        let script = |s: &str| format!("<script>self.__next_f.push({})</script>", json!([1, s]));
+        let text = page.to_string();
+        let html = script(&text[..12]) + &script(&text[12..]);
+        let posts = rss("anthropic", html.as_bytes())?;
+        assert_eq!(posts.len(), 4);
+        assert_eq!(posts[0]["title"], "new");
+        assert_eq!(posts[3]["title"], "fourth");
+        assert_eq!(posts[0]["created_utc"], 1736035200);
         Ok(())
+    }
+    #[test]
+    fn changed_or_empty_newsroom_is_reported_as_unavailable() {
+        assert!(rss("anthropic", b"<html>Try later</html>").is_err());
+        assert!(
+            rss(
+                "anthropic",
+                br#"<script>self.__next_f.push([1,"{\"initialPage\":{\"posts\":[]}}"])</script>"#
+            )
+            .is_err()
+        );
     }
     #[test]
     fn lab_usage_requires_a_lab_count_and_date() -> Result<()> {

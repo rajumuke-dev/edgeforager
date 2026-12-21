@@ -11,6 +11,12 @@ landlock:
 network_policies:
   public_market_feeds:
     endpoints:
+      - host: www.anthropic.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /news}
       - host: openai.com
         port: 443
         protocol: rest

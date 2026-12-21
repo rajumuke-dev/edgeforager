@@ -22,10 +22,7 @@ pub const EXTRAS: [&str; 7] = [
     "reference",
 ];
 pub const RSS: [(&str, &str); 12] = [
-    (
-        "anthropic",
-        "https://news.google.com/rss/search?q=site%3Aanthropic.com%2Fnews+when%3A30d&hl=en-US&gl=US&ceid=US:en",
-    ),
+    ("anthropic", "https://www.anthropic.com/news"),
     ("openai", "https://openai.com/news/rss.xml"),
     (
         "google-ai",

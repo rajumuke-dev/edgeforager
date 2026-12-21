@@ -436,7 +436,7 @@ function fill(s) {
 const feedLabels = {
   "tech-index": "QQQ benchmark", downloads: "Hugging Face model downloads",
   "openai": "OpenAI news",
-  anthropic: "Anthropic announcements via Google News",
+  anthropic: "Anthropic newsroom",
   "google-ai": "Google AI news",
   "huggingface": "Hugging Face blog",
   "coreweave": "CoreWeave investor news",

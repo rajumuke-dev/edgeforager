@@ -487,7 +487,26 @@ pub fn headlines(b: &V) -> V {
     for (id, mut posts) in selected {
         posts.sort_by_key(|p| std::cmp::Reverse(p["published_ts"].as_i64()));
         let limit = if id == "lab-usage" { 6 } else { 2 };
-        out[id]=json!(posts.iter().take(limit).map(|p|json!({"title":p["title"],"published_ts":p["published_ts"],"first_seen_ts":p["first_seen_ts"]})).collect::<Vec<_>>());
+        out[id] = V::Array(
+            posts
+                .iter()
+                .take(limit)
+                .map(|p| {
+                    let mut item = json!({"title":p["title"],"first_seen_ts":p["first_seen_ts"]});
+                    if p["source"] == "www.anthropic.com" {
+                        item["published_date"] = json!(
+                            p["published_ts"]
+                                .as_i64()
+                                .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+                                .map(|t| t.date_naive().to_string())
+                        );
+                    } else {
+                        item["published_ts"] = p["published_ts"].clone();
+                    }
+                    item
+                })
+                .collect(),
+        );
     }
     out
 }
@@ -592,6 +611,19 @@ mod tests {
         assert_eq!(
             headlines(&b),
             json!({"openai":[{"title":"release","published_ts":1,"first_seen_ts":2}]})
+        );
+    }
+    #[test]
+    fn newsroom_date_does_not_imply_an_intraday_release_time() {
+        let b = json!({"social_feed":{"posts":[
+            {"title":"news","platform":"anthropic","source":"www.anthropic.com","quarantined":false,
+             "published_ts":1736035200,"first_seen_ts":1736067100}
+        ]}});
+        assert_eq!(
+            headlines(&b),
+            json!({"anthropic":[
+                {"title":"news","published_date":"2025-01-05","first_seen_ts":1736067100}
+            ]})
         );
     }
     #[test]
