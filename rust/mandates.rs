@@ -1,0 +1,184 @@
+//! Named local research questions. The original profile and collection remain
+//! the default for CLI compatibility. Only a projected Plan goes to the network.
+use crate::{digest, home, plan::Settings, profile, read_json, save_json};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as V, json};
+use std::fs::File;
+
+pub const PRIMARY: &str = "default";
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mandate {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub question: String,
+    pub settings: Settings,
+}
+impl Mandate {
+    pub fn revision(&self) -> String {
+        digest(json!(self).to_string())
+    }
+    pub fn view(&self) -> V {
+        let mut v = json!(self);
+        v["revision"] = json!(self.revision());
+        v
+    }
+    pub fn for_analysis(&self, base: &V) -> V {
+        let mut p = base.clone();
+        p["research_mandate"] = json!(self.question);
+        p["mandate_id"] = json!(self.id);
+        p["mandate_enabled"] = json!(self.enabled);
+        p["mandate_revision"] = json!(self.revision());
+        p["mandate_name"] = json!(self.name);
+        p
+    }
+    fn shared_schedule(&mut self, main: &Settings) {
+        self.settings.interval = main.interval;
+        self.settings.news_interval = main.news_interval;
+        self.settings.retention_days = main.retention_days;
+    }
+}
+fn lock() -> Result<File> {
+    let file = File::options()
+        .create(true)
+        .append(true)
+        .open(home().join("mandates.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+fn entries(p: &V, main: Settings) -> Result<Vec<Mandate>> {
+    let path = home().join("mandates.json");
+    let mut extra: Vec<Mandate> = if path.try_exists()? {
+        serde_json::from_value(read_json(path)?)?
+    } else {
+        vec![]
+    };
+    for m in &mut extra {
+        m.shared_schedule(&main);
+        m.settings.validate()?;
+    }
+    extra.insert(
+        0,
+        Mandate {
+            id: PRIMARY.into(),
+            name: p["mandate_name"].as_str().unwrap_or("Main research").into(),
+            enabled: p["mandate_enabled"].as_bool().unwrap_or(true),
+            question: p["research_mandate"].as_str().unwrap_or("").into(),
+            settings: main,
+        },
+    );
+    Ok(extra)
+}
+pub fn load() -> Result<Vec<Mandate>> {
+    let _guard = lock()?;
+    let p = if home().join("profile.json").try_exists()? {
+        profile()?
+    } else {
+        V::Null
+    };
+    entries(&p, Settings::load()?)
+}
+/// Recheck before starting an enqueued analysis and again before delivery.
+pub fn current(id: &str, revision: &str) -> Result<Option<Mandate>> {
+    Ok(load()?
+        .into_iter()
+        .find(|m| m.enabled && m.id == id && m.revision() == revision))
+}
+pub fn save(data: &V) -> Result<V> {
+    let _guard = lock()?;
+    let mut p = profile()?;
+    let mut list = entries(&p, Settings::load()?)?;
+    let action = data["action"].as_str().context("Choose an action")?;
+    let index = if action == "create" {
+        // New work starts paused, even when it copies an active feed list.
+        let source = list
+            .iter()
+            .find(|m| m.id == data["from"])
+            .context("Select a source mandate")?;
+        ensure!(
+            source.revision() == data["revision"],
+            "The source changed. Reload and try again."
+        );
+        let mut m = source.clone();
+        m.id = uuid::Uuid::new_v4().simple().to_string();
+        m.enabled = false;
+        list.push(m);
+        list.len() - 1
+    } else {
+        let i = list
+            .iter()
+            .position(|m| m.id == data["id"])
+            .context("Mandate no longer exists")?;
+        ensure!(
+            list[i].revision() == data["revision"],
+            "This mandate changed. Reload before editing."
+        );
+        i
+    };
+    match action {
+        "create" | "edit" => {
+            let name = data["name"].as_str().unwrap_or("").trim();
+            let q = data["question"].as_str().unwrap_or("").trim();
+            ensure!(
+                !name.is_empty()
+                    && name.chars().count() <= 80
+                    && !name.chars().any(char::is_control),
+                "Use a name of 1 to 80 characters."
+            );
+            ensure!(
+                !list
+                    .iter()
+                    .enumerate()
+                    .any(|(i, m)| i != index && m.name.to_lowercase() == name.to_lowercase()),
+                "Choose a unique mandate name."
+            );
+            ensure!(
+                !q.is_empty() && q.len() <= 4096,
+                "Write between 1 and 4096 bytes of instructions."
+            );
+            list[index].name = name.to_owned();
+            list[index].question = q.to_owned();
+        }
+        "enable" => {
+            list[index].enabled = data["enabled"]
+                .as_bool()
+                .context("Choose whether to run this mandate")?
+        }
+        "feeds" => {
+            let s: Settings = serde_json::from_value(data["settings"].clone())?;
+            s.plan("", true)?;
+            if index > 0 {
+                let root = &list[0].settings;
+                ensure!(
+                    s.interval == root.interval
+                        && s.news_interval == root.news_interval
+                        && s.retention_days == root.retention_days,
+                    "Change the shared schedule and retention on the default mandate."
+                );
+            }
+            list[index].settings = s;
+        }
+        "delete" => {
+            ensure!(index != 0, "The default mandate can be paused or renamed.");
+            list.remove(index);
+        }
+        _ => anyhow::bail!("Unknown mandate operation"),
+    }
+    if index == 0 {
+        let m = &list[0];
+        if action == "feeds" {
+            m.settings.save()?
+        } else {
+            p["research_mandate"] = json!(m.question);
+            p["mandate_name"] = json!(m.name);
+            p["mandate_enabled"] = json!(m.enabled);
+            save_json(home().join("profile.json"), &p)?;
+        }
+    } else {
+        save_json(home().join("mandates.json"), &json!(&list[1..]))?;
+    }
+    let selected = if action == "delete" { 0 } else { index };
+    Ok(list[selected].view())
+}

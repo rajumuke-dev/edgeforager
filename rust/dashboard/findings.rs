@@ -393,6 +393,10 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
         "snapshot_id":c["snapshot_id"], "source_mode":c["source_mode"], "block":c["block"],
         "alpha_metrics":a, "numbers":n, "validator_flags":c["validator_flags"], "runtime":c["runtime"]
     });
+    let mandate = c["mandate_name"]
+        .as_str()
+        .map(|name| format!("{} · ", esc(name)))
+        .unwrap_or_default();
     let key = crate::digest(c.get("card_id").unwrap_or(c).to_string());
     let link = c["card_id"]
         .as_str()
@@ -404,7 +408,7 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
     format!(
         r#"<article class="finding" data-key="{key}">
         <div class="line"><b>{title}</b><span class="tag {cls}">{}</span><span class="score">{score}</span></div>
-        <small class="origin">{} · {} · {time}</small>
+        <small class="origin">{mandate}{} · {} · {time}</small>
         <div class="finding-body"><div><h3>Why this result?</h3><p>{reason}</p></div>{chart}</div>
         {link}<details class="evidence"><summary>Evidence and checks</summary>
             <dl>{evidence}</dl>

@@ -68,6 +68,10 @@ Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18
 
 Start with any question in **Settings → Private instructions**. [Review suggested data feeds](docs/operations.md#plan-from-a-private-question) before saving changes. See [what extra data improved in testing](docs/reports/2026-12-21-collection-rounds.md).
 
+To monitor several questions, choose **+ New mandate**. Give it a name and a private question. Each new mandate starts paused with a copy of the selected feeds. Review **Data feeds**, save any changes and select **Enable mandate**. Switch mandates on either settings tab to edit the question and feeds independently. Pausing or deleting a mandate preserves past findings. The first mandate can be renamed or paused.
+
+The dashboard watcher and `./edgeforager watch` run every enabled mandate. Identical public plans share a collection, with separate private analysis and findings. The schedule, retention, portfolio, model and Telegram preferences are shared. The single-plan commands `collection`, `collect`, `run` and an explicit `watch --asset-class` use the first mandate as their starting point.
+
 **Pause research** lets the current scan or study finish and blocks new work until you select **Resume research**. **Stop** also requests cancellation. Once cleanup finishes, **Restart research** starts a fresh scan with the saved settings. Findings and reports stay available throughout. See [research controls](docs/getting-started.md#research-controls) for schedule and CLI behavior.
 
 | Public setting | What you can choose |
@@ -79,7 +83,7 @@ Start with any question in **Settings → Private instructions**. [Review sugges
 | Discussions and news | Hacker News search topics, Federal Reserve press releases and Hacker News front-page RSS |
 | Schedule and history | Separate market and news intervals, plus a retention period for public history |
 
-The CLI controls the same settings. This example saves a stock and futures watchlist, requests market scans every five minutes and checks news every thirty minutes. Both commands below work without contacting market providers.
+The CLI controls the first mandate’s settings. This example saves a stock and futures watchlist, requests market scans every five minutes and checks news every thirty minutes. Both commands below work without contacting market providers.
 
 ```bash
 ./edgeforager collection --markets stocks,commodities \
@@ -148,7 +152,7 @@ Start `./edgeforager dashboard` and open [Settings → Alerts](http://127.0.0.1:
 
 ![Telegram delivery options and private reminder preview with an example profile](docs/telegram-alerts.png)
 
-Open **Findings** and select **Start research** if monitoring is off. Immediate alerts require a fresh, validated finding and default to a minimum score of 70 with a one-hour cooldown per market. The daily digest checks the previous 24 hours on the first watch cycle after 08:00 UTC and skips empty days. **Send a private reminder only** hides market details and counts. Telegram still sees the destination and timing.
+Open **Findings** and select **Start research** if monitoring is off. **Settings → Alerts** shows delivery for each mandate. Every enabled mandate uses the paired chat. Pausing or changing a mandate prevents its pending findings from triggering immediate alerts. Immediate alerts require a fresh, validated finding and default to a minimum score of 70 with a one-hour cooldown per market. The daily digest checks the previous 24 hours on the first watch cycle after 08:00 UTC and skips empty days. **Send a private reminder only** hides market details and counts. Telegram still sees the destination and timing.
 
 ## How EdgeForager works
 

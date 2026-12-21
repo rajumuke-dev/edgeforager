@@ -396,6 +396,7 @@ const reports = (() => {
     add(meta, "a", "← Findings", "report-link").href = "#/findings";
     add(meta, "span", date(data.completed));
     add(meta, "span", c.verdict || "Unknown", c.verdict === "REVIEW" ? "tag good" : "tag neutral");
+    if (c.mandate_name) add(detail, "small", c.mandate_name);
     add(detail, "h3", n.route ? "WETH/USDC · " + n.matched_size_weth + " WETH" : title(data));
     if (n.route) add(detail, "p", pool(n.route.buy_pool) + " → " + pool(n.route.sell_pool), "route");
     add(detail, "small", "Analyst recommendation · " + (c.model_verdict || "Unavailable"));

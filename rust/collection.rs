@@ -465,9 +465,92 @@ fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) 
         desc["event"] = json!({"kind":"gross_gap","trigger_block":trigger,"target_seconds":delay});
     }
     let mut bundle = json!({"snapshot_id":format!("{ac}-rust-{block}-{}",&id[..12]),"asset_class":ac,"venue":if ac=="crypto"{"base-dex"}else{ac},"source_mode":mode,"collector_sandbox":sb.0,"block":block,"observed_utc":stamp(t)?,"first_seen_utc":Utc::now().to_rfc3339(),"request_descriptor":desc,"request_capture":cap,"request_sha256":cap["request_sha256"],"raw_quotes":raw,"deterministic_calc":calc,"instruments":instruments,"supplement":data["supplement"],"feed_errors":data["errors"],"status_feed":{"event_id":format!("status-{block}"),"available":ok,"text":if ok{status["excerpt"].clone()}else{json!("")},"source":if p.base_status{"status.base.org"}else{"none"},"untrusted":true},"social_feed":social,"content_sha256":digest(json!([calc,instruments,data["supplement"]]).to_string())});
-    bundle["reference_comparisons"] = crate::evidence::comparisons(&bundle);
+    bundle["reference_comparisons"] = metal_comparisons(&bundle, &state().join("staged"), t);
     stage(&bundle)?;
     Ok(bundle)
+}
+// Futures can be delayed while spot updates in real time. Compare like
+// timestamps from earlier live captures. Keep the original quote and its
+// actual age for the alert deadline. This is retrospective basis context only.
+fn metal_comparisons(bundle: &V, dir: &std::path::Path, clock: i64) -> V {
+    let mut out = crate::evidence::comparisons(bundle);
+    let metals = ["XAU", "XAG"];
+    let targets: Vec<_> = metals
+        .iter()
+        .filter_map(|&key| {
+            let c = &out[key];
+            let ts = c["primary_ts"].as_i64()?;
+            (c["within_60s"] == false && (61..=3600).contains(&clock.saturating_sub(ts)))
+                .then_some(ts)
+        })
+        .collect();
+    if targets.is_empty() {
+        return out;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return out;
+    };
+    let mut candidates = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(t) = id
+            .strip_prefix("all-rust-")
+            .or_else(|| id.strip_prefix("commodities-rust-"))
+            .and_then(|s| s.split_once('-')?.0.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        if t < clock
+            && targets.iter().any(|ts| ts.abs_diff(t) <= 120)
+            && path.extension().is_some_and(|s| s == "json")
+            && entry.file_type().is_ok_and(|f| f.is_file())
+        {
+            candidates.push((t, path));
+        }
+    }
+    candidates.sort_unstable();
+    for (t, path) in candidates.into_iter().rev().take(32) {
+        let Ok(old) = crate::read_json(&path) else {
+            continue;
+        };
+        if old["source_mode"] != "live-openshell-a"
+            || old["block"] != t
+            || old["snapshot_id"].as_str() != path.file_stem().and_then(|s| s.to_str())
+        {
+            continue;
+        }
+        let matched = crate::evidence::comparisons(
+            &json!({"instruments":bundle["instruments"],"supplement":old["supplement"]}),
+        );
+        for key in metals {
+            let reference = &old["supplement"][key];
+            let c = &matched[key];
+            if out[key].is_null()
+                || c["within_60s"] != true
+                || c["skew_seconds"].as_u64() >= out[key]["skew_seconds"].as_u64()
+                || reference["source"] != "api.gold-api.com"
+                || !reference["received_ms"].as_i64().is_some_and(|ms| {
+                    ms / 1000 <= clock
+                        && ms / 1000 >= c["reference_ts"].as_i64().unwrap_or(i64::MAX)
+                })
+            {
+                continue;
+            }
+            let latest = out[key]
+                .get("latest_quote_comparison")
+                .unwrap_or(&out[key])
+                .clone();
+            out[key] = c.clone();
+            out[key]["latest_quote_comparison"] = latest;
+            out[key]["reference_snapshot"] = old["snapshot_id"].clone();
+            out[key]["reference_received_ms"] = reference["received_ms"].clone();
+            out[key]["reference_spot_usd"] = reference["data"]["spot_usd"].clone();
+        }
+    }
+    out
 }
 fn stamp(t: i64) -> Result<String> {
     Ok(DateTime::from_timestamp(t, 0)
@@ -574,6 +657,41 @@ pub fn verify_denial() -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delayed_futures_use_the_closest_recorded_spot_without_redating() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let current = json!({"instruments":[{"symbol":"GC=F","price":101,"observed_ts":1000}],
+            "supplement":{"XAU":{"data":{"spot_usd":120,"observed_ts":1600}}}});
+        let compare = || metal_comparisons(&current, tmp.path(), 1601);
+        for (t, received, mode) in [
+            (939, 940, "live-openshell-a"),
+            (1000, 1602, "live-openshell-a"),
+            (1001, 1002, "archive"),
+        ] {
+            let id = format!("all-rust-{t}-test");
+            save_json(
+                tmp.path().join(format!("{id}.json")),
+                &json!({"block":t,"snapshot_id":id,"source_mode":mode,
+                "supplement":{"XAU":{"source":"api.gold-api.com","received_ms":received*1000,"data":{"spot_usd":100,"observed_ts":t}}}}),
+            )?;
+        }
+        assert_eq!(compare()["XAU"]["within_60s"], false);
+        for t in [999, 1010] {
+            let id = format!("commodities-rust-{t}-test");
+            save_json(
+                tmp.path().join(format!("{id}.json")),
+                &json!({"block":t,"snapshot_id":id,"source_mode":"live-openshell-a",
+                "supplement":{"XAU":{"source":"api.gold-api.com","received_ms":t*1000,"data":{"spot_usd":100,"observed_ts":t}}}}),
+            )?;
+        }
+        let result = &compare()["XAU"];
+        assert_eq!(result["primary_ts"], 1000);
+        assert_eq!(result["reference_ts"], 999);
+        assert_eq!(result["latest_quote_comparison"]["skew_seconds"], 600);
+        assert_eq!(result["executable"], false);
+        assert_eq!(result["basis_bps"], 100.);
+        Ok(())
+    }
     #[test]
     fn revisions() -> Result<()> {
         let mut db = Connection::open_in_memory()?;

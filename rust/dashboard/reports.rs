@@ -149,6 +149,14 @@ pub(super) fn saved_card(root: &Path, id: &str) -> Option<(V, i64)> {
     document(&root.join("cards"), &format!("{id}.json")).filter(|(v, _)| v["card_id"] == id)
 }
 
+pub(super) fn delivery(root: &Path, id: &str) -> Option<V> {
+    if !card_id(id) {
+        return None;
+    }
+    let (v, _) = document(&root.join("delivery"), &format!("{id}.json"))?;
+    (v["card_id"] == id).then_some(v)
+}
+
 fn decision(root: &Path, id: &str, detail: bool) -> Option<V> {
     let load = |dir: &str| {
         document(&root.join(dir), &format!("{id}.json")).filter(|(v, _)| v["card_id"] == id)
@@ -170,7 +178,7 @@ fn decision(root: &Path, id: &str, detail: bool) -> Option<V> {
         } else if let Some(s) = findings::snapshot(&root.join("staged"), &c) {
             entry["evidence"] = json!({"snapshot":crate::decisions::snapshot_summary(&s)});
         }
-        if let Some((delivery, _)) = load("delivery") {
+        if let Some(delivery) = delivery(root, id) {
             entry["delivery"] = delivery;
         } else if let Some(row) = ledger(root, "audit/dex_alerts.jsonl", id) {
             entry["delivery"] =

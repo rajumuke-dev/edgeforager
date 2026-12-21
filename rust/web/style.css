@@ -1142,3 +1142,26 @@ body:not([data-page="findings"]) #markets { display: none; }
   .brand img { width: 37vw; }
   #run-status { padding: 5px 9px; }
 }
+
+/* The same selection controls the private question and public feed editor. */
+#mandate-panel { margin: 0 0 24px; }
+#mandate-panel button { padding: 8px 13px; font-size: 14px; border-radius: 9px; }
+#mandate-new { color: var(--accent); }
+#mandate-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+#mandate-list button { flex: 1 1 220px; text-align: left; min-width: 0; background: #10152c; }
+#mandate-list button[aria-pressed="true"] { border-color: var(--accent); background: #123036; }
+#mandate-list strong, #alert-mandate-list strong { overflow-wrap: anywhere; }
+#mandate-list small { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+#mandate-list .line, #alert-mandate-list .line { gap: 10px; margin: 4px 0; }
+#mandate-list .tag { flex-shrink: 0; }
+#mandate-panel .mandate-controls { gap: 8px; flex-wrap: wrap; }
+.mandate-controls small { flex: 1 1 260px; }
+#mandate-delete { color: #ffb6bb; }
+#new-mandate { color: var(--text); background: var(--bg); width: min(520px,94vw); border-radius: 18px; padding: 24px; border: 1px solid var(--line); }
+#new-mandate::backdrop { background: #040915b5; }
+#new-mandate p { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+#new-mandate #create-error { color: #ffb6bb; }
+#alert-mandate-list .line { padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+#mandate-panel[hidden], #mandate-delete[hidden] { display: none; }
+
+#alert-mandate-list a { display: block; margin-top: 5px; font-size: 13px; }

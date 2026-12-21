@@ -7,6 +7,7 @@ mod dashboard;
 mod decisions;
 mod evidence;
 mod feed;
+mod mandates;
 mod plan;
 mod research;
 mod scan;

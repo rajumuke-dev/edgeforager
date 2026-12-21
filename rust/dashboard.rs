@@ -17,15 +17,17 @@ fn recent_cards(root: &std::path::Path) -> Result<Vec<PathBuf>> {
     paths.truncate(100);
     Ok(paths)
 }
-fn cards(limit: usize) -> Result<Vec<V>> {
+fn cards() -> Result<Vec<V>> {
     let root = state();
-    let mut cards = recent_cards(&root)?
+    let cards = recent_cards(&root)?
         .iter()
         .filter_map(|p| reports::saved_card(&root, p.file_stem()?.to_str()?).map(|(c, _)| c))
         .collect::<Vec<_>>();
+    Ok(cards)
+}
+fn rank(cards: &mut Vec<V>, limit: usize) {
     cards.sort_by(|a, b| score(b).total_cmp(&score(a)));
     cards.truncate(limit);
-    Ok(cards)
 }
 fn score(c: &V) -> f64 {
     c["alpha_metrics"]["alpha_score"]
@@ -39,7 +41,9 @@ pub fn run(terminal: bool, limit: usize, port: u16) -> Result<()> {
     if !terminal {
         return serve(port, limit);
     }
-    for c in cards(limit)? {
+    let mut cards = cards()?;
+    rank(&mut cards, limit);
+    for c in cards {
         println!(
             "{:>5.1}   {:<18} {:<24} {}",
             score(&c),
@@ -97,6 +101,7 @@ fn activity() -> Result<V> {
     }
     let times = [
         "cards",
+        "delivery",
         "audit/collector_requests.jsonl",
         "audit/dex_alerts.jsonl",
         "audit/auto_swarm.json",
@@ -104,6 +109,7 @@ fn activity() -> Result<V> {
         "memory/settlements.jsonl",
         "../profile.json",
         "../collection.json",
+        "../mandates.json",
     ]
     .map(|p| {
         fs::metadata(state().join(p))
@@ -116,7 +122,24 @@ fn activity() -> Result<V> {
     )
 }
 fn summary(limit: usize) -> Result<V> {
-    let cards = cards(limit)?;
+    let mut cards = cards()?;
+    let roster = crate::mandates::load()?;
+    // A low-scoring or rejected finding can be absent from the ranked list.
+    // Still show its delivery decision for the exact saved mandate.
+    let mut checks = json!({});
+    for m in &roster {
+        let revision = m.revision();
+        if let Some(c) = cards
+            .iter()
+            .find(|c| c["mandate_id"] == m.id && c["mandate_revision"] == revision)
+        {
+            let id = txt(&c["card_id"]);
+            let delivery = reports::delivery(&state(), id).unwrap_or_default();
+            checks[&m.id] = json!({"id":id,"time":c["created_utc"],"verdict":c["verdict"],
+                "reason":delivery["reason"],"sent":delivery["sent"]});
+        }
+    }
+    rank(&mut cards, limit);
     let staged = state().join("staged");
     let mut html = cards
         .iter()
@@ -145,7 +168,8 @@ fn summary(limit: usize) -> Result<V> {
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/></svg></button>
         </article>"#));
     }
-    let settings = Settings::load()?;
+    let settings = &roster[0].settings;
+    let mandates = roster.iter().map(|m| m.view()).collect::<Vec<_>>();
     let last = latest(state().join("audit/collector_requests.jsonl"));
     let dex = latest(state().join("audit/dex_alerts.jsonl"));
     let swarm = read_json(state().join("audit/auto_swarm.json")).unwrap_or_default();
@@ -174,7 +198,7 @@ fn summary(limit: usize) -> Result<V> {
         .max_by_key(|c| txt(&c["created_utc"]))
         .map(|c| txt(&c["card_id"]));
     Ok(
-        json!({"activity":activity()?,"lead":lead,"count":cards.len(),"html":html,"settings":settings,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"]},"memory":mem,"resources":resources,"models":models}),
+        json!({"activity":activity()?,"lead":lead,"count":cards.len(),"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
@@ -193,6 +217,9 @@ fn update(path: &str, data: &V) -> Result<V> {
     }
     if path == "/api/evidence" {
         return evidence_preview(data);
+    }
+    if path == "/api/mandates" {
+        return crate::mandates::save(data);
     }
     if path == "/api/mandate" {
         let mut p = profile()?;
@@ -252,6 +279,7 @@ fn handler(
                     | "/api/preview"
                     | "/api/evidence"
                     | "/api/mandate"
+                    | "/api/mandates"
                     | "/api/research"
                     | "/api/validation"
                     | "/api/validation/mandate"
@@ -395,7 +423,11 @@ fn evidence_preview(data: &V) -> Result<V> {
         return Ok(result);
     }
     let p = profile()?;
-    if p["research_mandate"] != q {
+    let id = data["id"].as_str().unwrap_or(crate::mandates::PRIMARY);
+    if !crate::mandates::load()?
+        .iter()
+        .any(|m| m.id == id && m.question == q)
+    {
         return Ok(result);
     }
     let Some(id) = p["active_chat_model"].as_str() else {

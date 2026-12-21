@@ -45,7 +45,7 @@ For less familiar symbols, write `ticker XYZ`, `$XYZ` or a futures code like `KC
 | `releases` | BLS CPI-U and seasonally adjusted nonfarm payroll levels | Up to 13 months by series. Retains receipt time, skips missing months and caches attempts for three hours per profile to respect [API limits](https://www.bls.gov/developers/api_FAQs.htm). No vintage or consensus-surprise data. |
 | `books` | Polymarket bids and asks for both tokens and recent trades | First eight markets, up to ten levels per side and ten trades per market. Overlapping windows can repeat trades. No wallet fields. |
 | `execution` | Supplemental Base quotes at 0.02 and 0.35 WETH, RPC elapsed time and receipt counts | Same numbered block and checked pool prices. Whole-block failures and request duration cannot measure route failures or transaction inclusion latency. The two standard sizes still drive automated rechecks. |
-| `reference` | Gold API spot gold and silver for GC=F and SI=F, Coinbase ETH/USD book and trades for Base | Distinct instruments. Basis and time offsets are indicative only. |
+| `reference` | Gold API spot gold and silver for GC=F and SI=F, Coinbase ETH/USD book and trades for Base | For delayed metal futures, the collector compares the nearest archived live spot observation within 60 seconds when available. It retains the original comparison, timestamps and source snapshot. The match is retrospective context only and never extends quote freshness. |
 
 Live analysis checks receipt coverage, price age, reference skew, matching market IDs, two-sided books and recent trades. The one-hour trade and 60-second reference skew thresholds are conservative defaults. A missing required observation prevents an affirmative review. A predictive question needs a separate historical comparison. The public collection still follows the approved schedule. Supplemental observations accumulate forward in the staged archive. Use `history measurements` in the local analyst to inspect prior samples or `read_supplement` for the current snapshot.
 
@@ -121,7 +121,7 @@ A single run uses deterministic screening by default. `--live-decision` requests
 
 ### Change the research rules
 
-Save the analyst's question in **Settings → Private instructions**. Restart any active watcher after changing the mandate, model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
+Save the analyst's question in **Settings → Private instructions**. The watcher reloads enabled mandates and their public feeds each cycle. New mandates start paused. Each can be edited or paused separately. Restart any active watcher after changing the model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
 
 ```bash
 ./edgeforager config show

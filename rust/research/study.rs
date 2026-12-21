@@ -551,13 +551,18 @@ fn fresh(previous: u64) -> Result<Trigger> {
     let scan = read_json(state().join("audit/watch_soak.json"))?;
     ensure!(
         scan["stopped_utc"].is_string()
-            && scan["asset_class"] == "crypto"
+            && matches!(scan["asset_class"].as_str(), Some("crypto" | "multiple"))
             && scan["cycles_failed"] == 0,
         "No successful scan"
     );
     let id = scan["cards_generated"]
         .as_array()
-        .and_then(|a| a.last())
+        .and_then(|a| {
+            a.iter().rev().find(|v| {
+                v["asset_class"] == "crypto"
+                    || (scan["asset_class"] == "crypto" && v["asset_class"].is_null())
+            })
+        })
         .and_then(|v| v["card_id"].as_str())
         .context("No latest card")?;
     ensure!(

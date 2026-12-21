@@ -338,9 +338,29 @@ fn strong(a: &Value) -> bool {
     matches!(strval(&a["conviction_tier"]), "MEDIUM" | "HIGH") && positive(&a["expected_edge_bps"])
 }
 fn facts(card: &Value) -> Option<(String, i64, String)> {
+    // Re-read eligibility at delivery, including pauses or edits made during
+    // analysis. Never fall back to a different mandate for a named finding.
+    if let Some(id) = card["mandate_id"].as_str() {
+        let m = crate::mandates::current(id, card["mandate_revision"].as_str()?).ok()??;
+        return scoped_facts(card, Some(&m.settings));
+    }
+    let plan = if card["authoritative_numbers"]["mode"] == "multi-asset" {
+        Some(crate::plan::Settings::load().ok()?)
+    } else {
+        None
+    };
+    scoped_facts(card, plan.as_ref())
+}
+fn scoped_facts(
+    card: &Value,
+    settings: Option<&crate::plan::Settings>,
+) -> Option<(String, i64, String)> {
     let n = &card["authoritative_numbers"];
     let a = &card["alpha_metrics"];
     if n["mode"] == "base-dex" {
+        if settings.is_some_and(|s| !s.has("crypto")) {
+            return None;
+        }
         let venue = |v: &Value| match strval(v) {
             "U1" | "U5" => Some("Uniswap"),
             "P1" | "P5" => Some("PancakeSwap"),
@@ -369,7 +389,10 @@ fn facts(card: &Value) -> Option<(String, i64, String)> {
     }
     let top = &a["ranked_universe"][0];
     let symbol = top["symbol"].as_str()?;
-    let plan = crate::plan::Settings::load().ok()?;
+    let plan = settings?;
+    if !plan.has(strval(&top["asset_class"])) {
+        return None;
+    }
     let allowed = match strval(&top["asset_class"]) {
         "stocks" => top["venue"] == "equities-public" && plan.stocks.iter().any(|x| x == symbol),
         "commodities" => {
@@ -645,6 +668,32 @@ mod tests {
         card["source_mode"] = json!("archive");
         assert_eq!(reason(&card, &n, None, false), "wrong-source");
         assert_eq!(reason(&card, &n, None, true), "demo-disabled");
+        Ok(())
+    }
+    #[test]
+    fn public_telegram_facts_follow_each_mandate() -> Result<()> {
+        let dex = crate::plan::Settings::defaults()?;
+        let mut metals = dex.clone();
+        metals.markets = vec!["commodities".into(), "prediction-markets".into()];
+        metals.commodities = vec!["SI=F".into()];
+        let commodity = json!({"mandate_name":"PRIVATE","authoritative_numbers":{"mode":"multi-asset"},"alpha_metrics":{"ranked_universe":[{"asset_class":"commodities","venue":"futures-energy","currency":"USD","symbol":"SI=F","price":45.,"change_pct":2.,"observed_ts":100}]}});
+        let base = json!({"mandate_name":"PRIVATE","block":123,"observed_utc":"2026-12-05T00:45:00Z","authoritative_numbers":{"mode":"base-dex","net_usdc":0.4,"route":{"buy_pool":"P1","sell_pool":"U5"}},"alpha_metrics":{"direction":"CROSS_VENUE_ARB"}});
+        assert!(scoped_facts(&commodity, Some(&dex)).is_none());
+        assert!(scoped_facts(&base, Some(&metals)).is_none());
+        let dir = tempfile::tempdir()?;
+        let db = dir.path().join("test.sqlite3");
+        let n = notifications(
+            &json!({"mode":"openclaw-channel","channel":"telegram","target":"123456"}),
+        )?;
+        for (card, plan, symbol) in [(&commodity, &metals, "SI=F"), (&base, &dex, "WETH/USDC")] {
+            let (topic, _, text) = scoped_facts(card, Some(plan)).unwrap();
+            assert_eq!(topic, symbol);
+            assert!(!text.contains("PRIVATE"));
+            assert_eq!(
+                dispatch(&db, &n, &topic, 100, false, None, || "sent")?,
+                "sent"
+            );
+        }
         Ok(())
     }
     #[test]

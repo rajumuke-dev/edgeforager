@@ -255,6 +255,7 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
         &Uuid::new_v4().simple().to_string()[..16]
     );
     Ok(json!({"card_id":id,"created_utc":Utc::now().to_rfc3339(),
+    "mandate_id":input["profile"]["mandate_id"],"mandate_revision":input["profile"]["mandate_revision"],"mandate_name":input["profile"]["mandate_name"],
     "asset_class":bundle["asset_class"].as_str().unwrap_or("crypto"),"strategy_id":strategy,
     "snapshot_id":snapshot,"block":bundle["block"],"observed_utc":bundle["observed_utc"],
     "source_mode":bundle["source_mode"],"first_seen_utc":bundle["first_seen_utc"],

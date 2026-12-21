@@ -80,6 +80,29 @@
           <a href="#/private">Private instructions</a>
           <a href="#/alerts">Alerts</a>
         </div>
+        <div id="mandate-panel" hidden>
+          <div class="line">
+            <b>Research mandates</b>
+            <button type="button" id="mandate-new">+ New mandate</button>
+          </div>
+          <div id="mandate-list" role="group" aria-label="Select a research mandate"></div>
+          <div class="line mandate-controls">
+            <small id="mandate-scope"></small>
+            <div><button type="button" id="mandate-toggle"></button>
+            <button type="button" id="mandate-delete">Delete</button></div>
+          </div>
+        </div>
+        <dialog id="new-mandate">
+          <form id="mandate-create">
+            <h2>New research mandate</h2>
+            <label>Name<input name="title" maxlength="80" required placeholder="e.g. Energy and weather" /></label>
+            <label>Research question<textarea name="question" rows="4" maxlength="4096" required></textarea></label>
+            <p id="copy-source"></p>
+            <p role="alert" id="create-error"></p>
+            <footer><button type="button" id="create-cancel">Cancel</button>
+            <button class="primary">Create mandate</button></footer>
+          </form>
+        </dialog>
         <section id="findings" aria-label="Ranked findings">
           <div id="cards"></div>
         </section>
@@ -89,6 +112,11 @@
             <span class="tag" id="a-state">Checking owner…</span>
           </div>
           <p id="a-route"></p>
+          <article id="mandate-alerts">
+            <b>Telegram by mandate</b>
+            <p>All enabled mandates share your delivery preferences below. Only fresh findings that pass validation, portfolio and score checks qualify. Base also requires a second quote.</p>
+            <div id="alert-mandate-list"></div>
+          </article>
           <div class="layout">
             <form id="a-form" hidden autocomplete="off">
               <article>
@@ -366,7 +394,8 @@
               </div>
               <div>
                 <fieldset>
-                  <legend>Watch schedule</legend>
+                  <legend>Shared watch schedule</legend>
+                  <small id="schedule-note"></small>
                   <label
                     >Market scans, seconds<input type="number" required name="interval" min="1" max="86400"
                   /></label>
@@ -421,6 +450,7 @@
           <form id="private-form">
             <fieldset>
               <legend>Research mandate</legend>
+              <label>Mandate name<input name="title" maxlength="80" required /></label>
               <label
                 >What should the analyst look for?<textarea
                   name="mandate"

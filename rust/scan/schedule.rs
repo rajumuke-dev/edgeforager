@@ -1,6 +1,7 @@
 //! Forward-only handoff. Neither the analyst nor an alert can request a quote.
 //! Keep only the newest unstarted scan and a short window of public Base heads.
 use super::*;
+use crate::mandates::{self, Mandate};
 use std::{
     collections::VecDeque,
     sync::{
@@ -11,8 +12,39 @@ use std::{
 
 pub(super) struct Sample {
     pub number: u64,
+    pub observations: Vec<Observation>,
+}
+pub(super) struct Observation {
+    pub mandates: Vec<Option<Mandate>>,
     pub plan: Plan,
     pub result: Result<V>,
+}
+struct Group {
+    full: Plan,
+    quiet: Plan,
+    mandates: Vec<Option<Mandate>>,
+    key: String,
+}
+fn groups(roster: Vec<Mandate>) -> Result<Vec<Group>> {
+    let mut groups: Vec<Group> = Vec::new();
+    for m in roster.into_iter().filter(|m| m.enabled) {
+        let full = m.settings.plan("", true)?;
+        let key = serde_json::to_string(&full)?;
+        if let Some(g) = groups.iter_mut().find(|g| g.key == key) {
+            g.mandates.push(Some(m));
+        } else {
+            let quiet = m.settings.plan("", false)?;
+            groups.push(Group {
+                full,
+                quiet,
+                mandates: vec![Some(m)],
+                key,
+            });
+        }
+    }
+    // Capture deadline-sensitive Base prices last, then analyze them first.
+    groups.sort_by_key(|g| g.full.asset() == "crypto");
+    Ok(groups)
 }
 #[derive(Default)]
 pub(super) struct Feed {
@@ -111,7 +143,7 @@ pub(super) fn produce(
 ) -> Result<()> {
     let mut bursts = collection::Bursts::default();
     let mut checkpoints = Checkpoints::default();
-    let mut last_news = None::<(String, Instant)>;
+    let mut last_news = std::collections::HashMap::<String, Instant>::new();
     let mut next = Instant::now();
     let mut count = 0;
     let mut parked = false;
@@ -131,34 +163,62 @@ pub(super) fn produce(
         if !finished && !paused && Instant::now() >= next {
             let start = Instant::now();
             let s = Settings::load()?;
-            let full = s.plan(market, true)?;
-            let key = serde_json::to_string(&full)?;
-            let news = last_news
-                .as_ref()
-                .is_none_or(|(k, t)| *k != key || t.elapsed().as_secs() >= s.news_interval);
-            let plan = if news { full } else { s.plan(market, false)? };
-            count += 1;
-            eprintln!("Public cycle {count} · {} · news {news}", plan.asset());
-            let result = bursts.collect(&plan, specialist);
-            if let Ok(b) = &result {
-                if news {
-                    last_news = Some((key, start));
+            let requested = if watch && market.is_empty() {
+                groups(mandates::load()?)?
+            } else {
+                let full = s.plan(market, true)?;
+                vec![Group {
+                    key: serde_json::to_string(&full)?,
+                    full,
+                    quiet: s.plan(market, false)?,
+                    mandates: vec![None],
+                }]
+            };
+            if requested.is_empty() {
+                if cycles != 0 {
+                    break;
                 }
-                if plan.asset() == "crypto" {
-                    let t = b["raw_quotes"]["t"].as_i64().context("Missing Base time")?;
-                    if (now() - decisions::CAPTURE_AGE..=now()).contains(&t) {
-                        checkpoints.primary(t);
-                        feed.record(b);
+                next = start + Duration::from_secs(2);
+                continue;
+            }
+            last_news.retain(|key, _| requested.iter().any(|g| g.key == *key));
+            count += 1;
+            let mut observations = vec![];
+            for g in requested {
+                if crate::stopping() || feed.shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
+                let news = last_news
+                    .get(&g.key)
+                    .is_none_or(|t| t.elapsed().as_secs() >= s.news_interval);
+                let plan = if news { g.full } else { g.quiet };
+                eprintln!("Public cycle {count} · {} · news {news}", plan.asset());
+                let result = bursts.collect(&plan, specialist);
+                if let Ok(b) = &result {
+                    if news {
+                        last_news.insert(g.key, start);
+                    }
+                    if plan.asset() == "crypto" {
+                        let t = b["raw_quotes"]["t"].as_i64().context("Missing Base time")?;
+                        if (now() - decisions::CAPTURE_AGE..=now()).contains(&t) {
+                            checkpoints.primary(t);
+                            feed.record(b);
+                        }
                     }
                 }
+                observations.push(Observation {
+                    mandates: g.mandates,
+                    plan,
+                    result,
+                });
             }
+            observations.sort_by_key(|o| o.plan.asset() != "crypto");
             // Observe a pause that arrived during collection before handing
             // the result to the consumer (which may immediately resume).
             parked = watch && crate::control::paused()?;
             feed.publish(Sample {
                 number: count,
-                plan,
-                result,
+                observations,
             });
             // Anchor to the public clock, skipping missed slots on slow feeds.
             let step = interval.unwrap_or(s.interval);
@@ -179,6 +239,31 @@ pub(super) fn produce(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn separate_questions_share_only_identical_public_plans() -> Result<()> {
+        let m = Mandate {
+            id: "a".into(),
+            name: "Private title".into(),
+            enabled: true,
+            question: "Private canary".into(),
+            settings: Settings::defaults()?,
+        };
+        let mut other = m.clone();
+        other.question = "Another question".into();
+        other.id = "b".into();
+        let mut markets = m.clone();
+        markets.settings.markets = vec!["commodities".into(), "prediction-markets".into()];
+        let mut paused = m.clone();
+        paused.enabled = false;
+        paused.settings.markets = vec!["stocks".into()];
+        let runs = groups(vec![m, other, markets, paused])?;
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].full.asset(), "all");
+        assert_eq!(runs[1].full.asset(), "crypto");
+        assert_eq!(runs[1].mandates.len(), 2);
+        assert!(runs.iter().all(|g| !g.key.contains("Private")));
+        Ok(())
+    }
     #[test]
     fn fixed_deadlines_and_no_decision_feedback() {
         let mut c = Checkpoints::default();
@@ -201,8 +286,7 @@ mod tests {
         for n in [1, 2, 3] {
             feed.publish(Sample {
                 number: n,
-                plan: Plan::base_only(None),
-                result: Ok(json!({})),
+                observations: vec![],
             });
         }
         assert_eq!(feed.pending.lock().unwrap().take().unwrap().number, 3);

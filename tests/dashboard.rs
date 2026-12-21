@@ -106,6 +106,65 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
                 .is_empty()
         );
     }
+    let roster = || -> anyhow::Result<Value> {
+        Ok(client
+            .get(format!("{url}/api/summary"))
+            .send()?
+            .error_for_status()?
+            .json::<Value>()?["mandates"]
+            .clone())
+    };
+    let change = |data: Value| {
+        client
+            .post(format!("{url}/api/mandates"))
+            .header("Origin", &url)
+            .header("X-EdgeForager", token)
+            .json(&data)
+            .send()
+    };
+    let initial = roster()?;
+    assert_eq!(initial.as_array().unwrap().len(), 1);
+    assert_eq!(initial[0]["question"], "PRIVATE TEST");
+    assert_eq!(initial[0]["enabled"], true);
+    let new = change(
+        json!({"action":"create","from":"default","revision":initial[0]["revision"],
+        "name":"Second","question":"Private metals question","enabled":true}),
+    )?
+    .error_for_status()?
+    .json::<Value>()?;
+    assert_eq!(new["enabled"], false);
+    let id = &new["id"];
+    let renamed = change(json!({"action":"edit","id":id,"revision":new["revision"],
+        "name":"Commodities","question":"Track silver"}))?
+    .error_for_status()?
+    .json::<Value>()?;
+    let mut metals = previous.clone();
+    metals["markets"] = json!(["commodities"]);
+    metals["commodities"] = json!(["SI=F"]);
+    let saved =
+        change(json!({"action":"feeds","id":id,"revision":renamed["revision"],"settings":metals}))?
+            .error_for_status()?
+            .json::<Value>()?;
+    assert!(
+        !change(json!({"action":"enable","id":id,"revision":renamed["revision"],"enabled":true}))?
+            .status()
+            .is_success()
+    );
+    let active =
+        change(json!({"action":"enable","id":id,"revision":saved["revision"],"enabled":true}))?
+            .error_for_status()?
+            .json::<Value>()?;
+    assert_eq!(active["enabled"], true);
+    assert_eq!(active["settings"], metals);
+    assert_eq!(roster()?, json!([initial[0], active]));
+    assert!(
+        !change(json!({"action":"delete","id":"default","revision":initial[0]["revision"]}))?
+            .status()
+            .is_success()
+    );
+    change(json!({"action":"delete","id":id,"revision":active["revision"]}))?.error_for_status()?;
+    assert_eq!(roster()?, initial);
+    assert_eq!(fs::read(home.join("profile.json"))?, profile);
     let suggestion=client.post(format!("{url}/api/evidence"))
         .header("Origin",&url)
         .header("X-EdgeForager",token)

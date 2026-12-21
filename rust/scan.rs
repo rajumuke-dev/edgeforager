@@ -277,8 +277,17 @@ pub fn watch(a: Watch) -> Result<()> {
         .open(state().join("watch.lock"))?;
     lock.try_lock().context("A watcher is already active")?;
 
-    let first = Settings::load()?.plan(&a.asset_class, true)?;
-    checks(&p, &first, &a.strategy)?;
+    if a.asset_class.is_empty() {
+        for m in crate::mandates::load()?.iter().filter(|m| m.enabled) {
+            checks(&p, &m.settings.plan("", true)?, &a.strategy)?;
+        }
+    } else {
+        checks(
+            &p,
+            &Settings::load()?.plan(&a.asset_class, true)?,
+            &a.strategy,
+        )?;
+    }
     analyst::validate_route(model(&p)?, a.bedrock_region.as_deref())?;
     live(p, a, true)
 }
@@ -339,48 +348,84 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
         };
         skipped += sample.number - count - 1;
         count = sample.number;
-        let plan = sample.plan;
-        let result = sample.result.and_then(|bundle| {
-            checks(p, &plan, &a.strategy)?;
-            let _active = scan_activity()?;
-            let analyst = match &manager {
-                Some(existing) => existing,
-                None => manager.insert(Analyst::new(model(p)?, a.bedrock_region.as_deref())?),
-            };
-            cycle(
-                p,
-                &plan,
-                &a.strategy,
-                analyst,
-                specialist,
-                bundle,
-                Some(feed),
-            )
-        });
-        if !watch {
-            return result.map(|_| ());
+        let mut succeeded = false;
+        let mut failed = false;
+        let multi = sample.observations.len() > 1;
+        for observation in sample.observations {
+            let plan = &observation.plan;
+            report["asset_class"] = json!(if multi { "multiple" } else { plan.asset() });
+            for mandate in observation.mandates {
+                if crate::stopping() {
+                    break;
+                }
+                if let Some(m) = &mandate
+                    && crate::mandates::current(&m.id, &m.revision())?.is_none()
+                {
+                    continue;
+                }
+                let local = mandate.as_ref().map(|m| m.for_analysis(p));
+                let scoped = local.as_ref().unwrap_or(p);
+                let result = (|| -> Result<V> {
+                    let bundle = observation
+                        .result
+                        .as_ref()
+                        .map_err(|err| anyhow::anyhow!("{err:#}"))?;
+                    checks(scoped, plan, &a.strategy)?;
+                    let _active = scan_activity()?;
+                    let analyst = match &manager {
+                        Some(existing) => existing,
+                        None => manager
+                            .insert(Analyst::new(model(scoped)?, a.bedrock_region.as_deref())?),
+                    };
+                    cycle(
+                        scoped,
+                        plan,
+                        &a.strategy,
+                        analyst,
+                        specialist,
+                        bundle.clone(),
+                        Some(feed),
+                    )
+                })();
+                if !watch {
+                    return result.map(|_| ());
+                }
+                let (field, mut row) = match result {
+                    Ok(row) => {
+                        succeeded = true;
+                        ("cards_generated", row)
+                    }
+                    Err(_) if crate::stopping() => break,
+                    Err(err) => {
+                        failed = true;
+                        eprintln!("Cycle failed. {err:#}");
+                        (
+                            "errors",
+                            json!({"cycle":count,"ts":now(),"error":err.to_string()}),
+                        )
+                    }
+                };
+                row["mandate_id"] = scoped["mandate_id"].clone();
+                row["asset_class"] = json!(plan.asset());
+                let items = report[field].as_array_mut().unwrap();
+                items.push(row);
+                if items.len() > 200 {
+                    items.remove(0);
+                }
+            }
         }
         if !crate::stopping() && decisions::digest_due().is_err() {
             eprintln!("Could not check the alert digest.");
         }
-        let (field, row) = match result {
-            Ok(row) => ("cards_generated", row),
-            Err(_) if crate::stopping() => break,
-            Err(err) => {
-                failures += 1;
-                eprintln!("Cycle failed. {err:#}");
-                (
-                    "errors",
-                    json!({"cycle":count,"ts":now(),"error":err.to_string()}),
-                )
-            }
-        };
-        let items = report[field].as_array_mut().unwrap();
-        items.push(row);
-        if items.len() > 200 {
-            items.remove(0);
+        if !failed && !succeeded {
+            skipped += 1;
         }
-        report["asset_class"] = json!(plan.asset());
+        if failed && !succeeded {
+            failures += 1;
+        }
+        if failed && succeeded {
+            report["partial_cycles"] = json!(report["partial_cycles"].as_u64().unwrap_or(0) + 1);
+        }
         report["cycles_completed"] = json!(count - skipped - failures);
         report["cycles_skipped"] = json!(skipped);
         report["cycles_failed"] = json!(failures);
@@ -399,7 +444,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
     report["stopped_utc"] = json!(chrono::Utc::now().to_rfc3339());
     save_json(state().join("audit/watch_soak.json"), &report)?;
     ensure!(
-        count == 0 || failures < count - skipped,
+        failures == 0 || failures < count - skipped,
         "All {failures} cycles failed"
     );
     Ok(())
