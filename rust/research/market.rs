@@ -288,11 +288,15 @@ pub fn fit(bundle: &V, p: &V) -> Result<V> {
     )
 }
 
-fn relative_move(row: &V, tech: &V) -> Option<f64> {
+pub(crate) fn relative_move(row: &V, tech: &V) -> Option<f64> {
     let t = row["observed_ts"].as_i64()?;
     let u = tech["observed_ts"].as_i64()?;
     if row["asset_class"] != "stocks"
         || tech["symbol"] != "QQQ"
+        || row["currency"] != "USD"
+        || tech["currency"] != "USD"
+        || t <= 0
+        || u <= 0
         || t.div_euclid(86400) != u.div_euclid(86400)
         || t.abs_diff(u) > 300
     {
@@ -833,10 +837,10 @@ mod tests {
             "source_mode": "live-openshell-a",
             "first_seen_utc": "2026-12-05T00:45:02Z",
             "instruments": [
-                {"asset_class":"stocks","symbol":"ORCL","name":"ORCL","price":122.0,"change_pct":2.0,"observed_ts":now_ts,"day_high":123.5,"day_low":119.5,"prev_close":119.61}
+                {"asset_class":"stocks","symbol":"ORCL","currency":"USD","name":"ORCL","price":122.0,"change_pct":2.0,"observed_ts":now_ts,"day_high":123.5,"day_low":119.5,"prev_close":119.61}
             ],
             "supplement": {
-                "tech-index": {"data": {"symbol": "QQQ", "change_pct": 0.5, "observed_ts": now_ts}}
+                "tech-index": {"data": {"symbol": "QQQ", "currency":"USD", "change_pct": 0.5, "observed_ts": now_ts}}
             }
         });
         let sf = fit(&sb, &p).unwrap();
@@ -877,8 +881,8 @@ fn a_reference_contract_cannot_qualify_a_below_threshold_future() {
 #[test]
 fn a_relative_trigger_requires_explicit_opt_in_and_aligned_qqq() {
     let mut b = json!({"asset_class":"stocks","instruments":[
-        {"asset_class":"stocks","symbol":"CRWV","observed_ts":1796431500,"change_pct":-1.0}],
-        "supplement":{"tech-index":{"data":{"symbol":"QQQ","observed_ts":1796431501,"change_pct":1.0}}}});
+        {"asset_class":"stocks","symbol":"CRWV","currency":"USD","observed_ts":1796431500,"change_pct":-1.0}],
+        "supplement":{"tech-index":{"data":{"symbol":"QQQ","currency":"USD","observed_ts":1796431501,"change_pct":1.0}}}});
     let p = json!({"relative_trigger_pp":1.5});
     assert_eq!(fit(&b, &json!({})).unwrap()["fits_portfolio"], false);
     assert_eq!(fit(&b, &p).unwrap()["qualifying_symbols"], json!(["CRWV"]));

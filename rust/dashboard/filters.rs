@@ -10,6 +10,7 @@ struct Entry {
     completed: i64,
     mandate: String,
     name: String,
+    scope: Option<(String, String)>,
     review: bool,
     score: f64,
     degraded: bool,
@@ -21,6 +22,45 @@ fn mandate(card: &V) -> &str {
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("unassigned")
+}
+
+fn scope(card: &V) -> Option<(String, String)> {
+    if card["source_mode"] != "live-openshell-a" {
+        return None;
+    }
+    Some((
+        card["mandate_revision"].as_str()?.into(),
+        card["strategy_id"].as_str()?.into(),
+    ))
+}
+
+// Share the metadata scan across all rendered findings on a page. Restrict
+// comparisons to the last decision already completed at collection time.
+#[derive(Default)]
+pub(super) struct History(std::cell::OnceCell<Vec<Entry>>);
+impl History {
+    pub(super) fn previous(&self, root: &Path, card: &V) -> Option<V> {
+        let id = card["mandate_id"].as_str()?;
+        let key = scope(card)?;
+        let seen = chrono::DateTime::parse_from_rfc3339(card["first_seen_utc"].as_str()?)
+            .ok()?
+            .timestamp_millis();
+        let item = self
+            .0
+            .get_or_init(|| index(root).unwrap_or_default())
+            .iter()
+            .filter(|e| e.mandate == id && e.scope.as_ref() == Some(&key) && e.completed < seen)
+            .max_by_key(|e| e.completed)?;
+        let (prev, _) = reports::saved_card(root, &item.id)?;
+        let created = chrono::DateTime::parse_from_rfc3339(prev["created_utc"].as_str()?)
+            .ok()?
+            .timestamp_millis();
+        (created < seen
+            && prev["mandate_id"] == id
+            && scope(&prev)? == key
+            && prev["snapshot_id"] != card["snapshot_id"])
+            .then_some(prev)
+    }
 }
 
 fn index(root: &Path) -> Result<Vec<Entry>> {
@@ -62,6 +102,7 @@ fn index(root: &Path) -> Result<Vec<Entry>> {
                         .chars()
                         .take(80)
                         .collect(),
+                    scope: scope(&card),
                     review: card["verdict"] == "REVIEW",
                     score: score(&card),
                     degraded: degraded(&card),
@@ -132,6 +173,7 @@ pub(super) fn page(root: &Path, query: &str, limit: usize) -> Result<Vec<u8>> {
     let pages = items.len().div_ceil(size).max(1);
     let page = page.clamp(1, pages);
     let staged = root.join("staged");
+    let history = History::default();
     let html = items
         .iter()
         .skip((page - 1) * size)
@@ -141,7 +183,7 @@ pub(super) fn page(root: &Path, query: &str, limit: usize) -> Result<Vec<u8>> {
             (selected.is_empty() || mandate(c) == selected)
                 && (!reviews || c["verdict"] == "REVIEW")
         })
-        .map(|(card, _)| findings::render(&card, &staged))
+        .map(|(card, _)| findings::render(&card, &staged, &history))
         .collect::<String>();
     Ok(serde_json::to_vec(
         &json!({"count":items.len(),"page":page,"pages":pages,"html":html}),

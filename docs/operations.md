@@ -183,6 +183,12 @@ Check **Activity** for each enabled mandate’s last result and last valid card.
 
 On DGX Spark the watcher checks cooling headroom before each local decision model turn, including the first one after a timer wake. It can wait about a minute before the normal admission check. A temperature stop appears in Activity as **Temperature limit reached**. The watcher leaves that attempt failed and keeps the existing safety limits.
 
+### Reading recorded comparisons
+
+Findings and decision reports use retained snapshots. They show up to eight stock or futures moves from the reference close and the dates on the recorded Treasury figures. A requested tech benchmark comparison requires USD returns on the same UTC day, at most five minutes apart. Yield and monthly data freshness is evaluated at capture time.
+
+For mixed feeds the dashboard also shows up to four two-sided Yes book midpoints in the 2%–98% range. Each change in percentage points compares two observed endpoints. It says nothing about trading between those observations. The comparison uses the preceding live decision for the same strategy and mandate revision, completed before the current capture. Contract, outcome and rule identifiers must agree, and both books must be available and at most an hour old at their own captures. When a retained snapshot is unavailable, the dashboard omits the comparison or reports a missing baseline. The display does not rescore old decisions.
+
 For mixed futures and event feeds, contract volume alone cannot qualify a future. Delayed metal prices need a spot observation within 60 seconds of their timestamp. An interval longer than the feed delay can leave gaps. Check the reported time difference before interpreting the comparison.
 
 An explicit alternative such as “or diverges at least 1.5 pp from QQQ” can qualify a stock using aligned quotes. The private minimum still applies. For CoreWeave and Oracle mandates asking for same-session news corroboration, a review requires a screened headline from the issuer or naming the issuer or ticker on the quote's UTC date, no later than the quote. This conservative check does not establish causation. A prior-day disclosure or an industry story without the issuer can still provide background.

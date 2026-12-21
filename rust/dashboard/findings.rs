@@ -104,6 +104,9 @@ fn explanation(c: &V, base: bool) -> String {
     let net = a["expected_edge_bps"].as_f64();
     let mut lines = Vec::new();
     if base {
+        if let Some(block) = c["block"].as_u64() {
+            lines.push(format!("Block {block}."));
+        }
         if let Some(value) = n["net_usdc"].as_f64() {
             let size = n["matched_size_weth"]
                 .as_f64()
@@ -246,7 +249,7 @@ fn figures(c: &V, b: &V, row: &V, base: bool) -> String {
     facts.join(" · ")
 }
 
-pub(super) fn render(c: &V, dir: &Path) -> String {
+pub(super) fn render(c: &V, dir: &Path, history: &super::filters::History) -> String {
     let b = snapshot(dir, c).unwrap_or_default();
     let a = &c["alpha_metrics"];
     let n = &c["authoritative_numbers"];
@@ -316,7 +319,20 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
         .as_f64()
         .map(|s| format!("Score {s:.1} / 100"))
         .unwrap_or_else(|| "Unscored".into());
-    let reason = explanation(c, base);
+    let mut reason = explanation(c, base);
+    if let Some(gap) = a["evidence_gaps"][0].as_str() {
+        reason.push_str(&format!("<br><strong>Evidence gap</strong> · {}", esc(gap)));
+    }
+    let mut comparisons = String::new();
+    let lines = super::comparison::lines(c, &b, dir, history);
+    if !lines.is_empty() {
+        comparisons
+            .push_str(r#"<section class="recorded-comparisons"><h3>Recorded comparisons</h3>"#);
+        for line in lines {
+            comparisons.push_str(&format!("<p>{}</p>", esc(&line)));
+        }
+        comparisons.push_str("</section>");
+    }
     let chart = chart(a)
         .unwrap_or_else(|| "<small>Cost breakdown unavailable for this snapshot.</small>".into());
     let facts = figures(c, &b, row, base);
@@ -422,7 +438,7 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
         <div class="line"><b>{title}</b><span class="tag {cls}">{}</span><span class="score">{score}</span></div>
         <small class="origin">{mandate}{} · {} · {time}</small>
         <div class="finding-body"><div><h3>Why this result?</h3><p>{reason}</p></div>{chart}</div>
-        {link}<details class="evidence"><summary>Evidence and checks</summary>
+        {comparisons}{link}<details class="evidence"><summary>Evidence and checks</summary>
             <dl>{evidence}</dl>
             <details class="raw"><summary>Raw data (JSON)</summary><pre>{}</pre></details>
         </details>
@@ -448,7 +464,7 @@ mod tests {
         let mut c = json!({"snapshot_id":"example","block":calc["block"],"verdict":"REVIEW",
             "alpha_metrics":{"gross_edge_bps":7.17,"modeled_cost_bps":1.17,"expected_edge_bps":6.01},
             "authoritative_numbers":{"route":calc["route"],"matched_size_weth":0.07,"net_usdc":0.058577}});
-        let html = render(&c, dir.path());
+        let html = render(&c, dir.path(), &Default::default());
         for fact in [
             "PancakeSwap (P1) → Uniswap (U5)",
             "Archive replay",
@@ -462,7 +478,7 @@ mod tests {
         }
         assert!(!html.contains("975.878751"));
         c["authoritative_numbers"]["route"]["buy_pool"] = json!("P5");
-        assert!(!render(&c, dir.path()).contains("97.529156"));
+        assert!(!render(&c, dir.path(), &Default::default()).contains("97.529156"));
         c["block"] = json!(42);
         assert!(snapshot(dir.path(), &c).is_none());
         c["snapshot_id"] = json!("../example");
@@ -478,7 +494,7 @@ mod tests {
                 "gross_edge_bps":30,"modeled_cost_bps":10,"expected_edge_bps":20},
             "analyst_summary":"<script>untrusted</script>", "validator_flags":["<bad>"],
             "rejected_by_validator":true});
-        let html = render(&c, Path::new("missing"));
+        let html = render(&c, Path::new("missing"), &Default::default());
         for fact in [
             "Yahoo Finance",
             "−2.000%",
@@ -496,7 +512,7 @@ mod tests {
     #[test]
     fn missing_numbers_are_not_plotted_as_zero() {
         let c = json!({"analyst_summary":"Historical note","verdict":"EXPIRED"});
-        let html = render(&c, Path::new("missing"));
+        let html = render(&c, Path::new("missing"), &Default::default());
         assert!(html.contains("Historical note"));
         assert!(html.contains("Source unavailable"));
         assert!(html.contains("Cost breakdown unavailable"));

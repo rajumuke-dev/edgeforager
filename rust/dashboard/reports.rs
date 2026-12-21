@@ -201,6 +201,12 @@ fn decision(root: &Path, id: &str, detail: bool) -> Option<V> {
             ledger(root, "memory/settlements.jsonl", id)
                 .filter(|s| s["snapshot_id"] == c["snapshot_id"] && s["block"] == c["block"])
         );
+        if c["asset_class"] != "crypto" {
+            let dir = root.join("staged");
+            if let Some(b) = findings::snapshot(&dir, &c) {
+                entry["comparisons"] = json!(comparison::lines(&c, &b, &dir, &Default::default()));
+            }
+        }
         entry["card"] = c;
     }
     Some(entry)
