@@ -215,12 +215,14 @@ fn sample(history: &History, size: usize, horizon: i64) -> Sample {
         }
         s.entry_days.insert(q.t / 86400);
         let outcome = history.follow_up(row, horizon).map(|later| {
-            let bps = later.bps(route, size);
+            let bps = later.quote.bps(route, size);
             if entry >= 1. {
-                s.latest_strong_measured = Some(row.seen);
+                // Block order and receipt order can differ. The observation
+                // becomes available only when the follow-up reaches the host.
+                s.latest_strong_measured = s.latest_strong_measured.max(Some(later.seen));
             }
             s.days.insert(q.t / 86400);
-            s.outcomes.push((q.b, later.b, bps.to_bits()));
+            s.outcomes.push((q.b, later.quote.b, bps.to_bits()));
             bps
         });
         s.total.add(outcome);
@@ -302,11 +304,6 @@ pub(super) fn manual_coverage(history: &History) -> V {
 
 pub(super) fn review(history: &History, root: &Path) -> Result<Review> {
     let book = previous(root, history.end)?;
-    let last_planned = book
-        .values()
-        .filter(|m| m.fingerprint.is_some())
-        .map(|m| m.last_cutoff)
-        .max();
     let mut coverage = Vec::new();
     let mut candidates = Vec::new();
     let mut compact = Vec::new();
@@ -324,9 +321,8 @@ pub(super) fn review(history: &History, root: &Path) -> Result<Review> {
                 {
                     "new positive follow-up"
                 } else if s.total.observed > last.result.observed
-                    && last_planned
-                        .zip(s.latest_strong_measured)
-                        .is_some_and(|(cutoff, t)| t >= cutoff)
+                    && s.latest_strong_measured
+                        .is_some_and(|t| t >= last.last_cutoff)
                 {
                     "new measured gap of at least 1 bp"
                 } else if s.total.observed >= last.result.observed.saturating_add(5) {
@@ -342,9 +338,13 @@ pub(super) fn review(history: &History, root: &Path) -> Result<Review> {
                 "unreviewed horizon"
             };
             let nominated = book.values().any(|m| {
-                m.nominated.is_some_and(|(size, delay, strong)| {
-                    amount == size && delay == h && (!strong || s.strong.observed >= MIN_OBSERVED)
-                })
+                // A completed review consumes all older nominations for that rule.
+                prior.is_none_or(|last| m.last_cutoff > last.last_cutoff)
+                    && m.nominated.is_some_and(|(size, delay, strong)| {
+                        amount == size
+                            && delay == h
+                            && (!strong || s.strong.observed >= MIN_OBSERVED)
+                    })
             });
             compact.push(json!([amount, h, s.total.observed, s.strong.observed]));
             coverage.push(json!({"rule":id,"status":reason,"counts":s.total,"at_least_1bp":s.strong,"observed_days":s.days.len(),
@@ -617,6 +617,94 @@ mod tests {
             manual_coverage(&measured)["rows"][0],
             json!([0.07, 1, 6, 6, 6, 6, 6])
         );
+    }
+
+    #[test]
+    fn a_follow_up_first_seen_at_the_cutoff_is_new_evidence() {
+        let root = tempfile::tempdir().unwrap();
+        let mut full = series(6, &[5]);
+        // The last entry and the block containing its follow-up predate the
+        // review, but the host receives that block only at the exclusive cutoff.
+        let last = full.rows.last_mut().unwrap();
+        last.seen += 3;
+        let mut early = series(6, &[5]);
+        early.rows.pop();
+        early.end = last.seen;
+        let first = review(&early, root.path()).unwrap().next.unwrap();
+        publish(root.path(), &report(&early, &first));
+        let reopened = review(&full, root.path())
+            .unwrap()
+            .next
+            .expect("late follow-up");
+        assert_eq!(reopened.idea.horizon_seconds, 5);
+        assert_eq!(
+            reopened.brief["reason"],
+            "new measured gap of at least 1 bp"
+        );
+    }
+
+    #[test]
+    fn a_review_at_another_delay_cannot_consume_pending_evidence() {
+        let root = tempfile::tempdir().unwrap();
+        let mut old = series(5, &[5]);
+        old.end = old.rows.last().unwrap().seen + 1;
+        let five = review(&old, root.path()).unwrap().next.unwrap();
+        publish(root.path(), &report(&old, &five));
+
+        let mut full = series(6, &[1, 5]);
+        let mut recent = series(6, &[1, 5]);
+        recent.end = recent.rows.last().unwrap().seen + 1;
+        let empty = tempfile::tempdir().unwrap();
+        let one = review(&recent, empty.path()).unwrap().next.unwrap();
+        assert_eq!(one.idea.horizon_seconds, 1);
+        crate::save_json(
+            root.path().join("study-two/report.json"),
+            &report(&recent, &one),
+        )
+        .unwrap();
+        let next = review(&full, root.path())
+            .unwrap()
+            .next
+            .expect("five-second evidence");
+        assert_eq!(next.idea.horizon_seconds, 5);
+        crate::save_json(
+            root.path().join("study-three/report.json"),
+            &report(&full, &next),
+        )
+        .unwrap();
+        full.end += 10;
+        assert!(review(&full, root.path()).unwrap().next.is_none());
+    }
+
+    #[test]
+    fn a_nomination_stops_affecting_priority_after_review() {
+        let root = tempfile::tempdir().unwrap();
+        let mut h = series(5, &[1, 5, 15]);
+        let first = review(&h, root.path()).unwrap().next.unwrap();
+        let mut r = report(&h, &first);
+        let mut nominee = first.idea.clone();
+        nominee.horizon_seconds = 15;
+        r["contributions"][0]["nomination"] = json!(nominee);
+        publish(root.path(), &r);
+        h.end += 60;
+        let second = review(&h, root.path()).unwrap().next.unwrap();
+        assert_eq!(second.idea.horizon_seconds, 15);
+        assert_eq!(second.brief["nominated"], true);
+        crate::save_json(
+            root.path().join("study-two/report.json"),
+            &report(&h, &second),
+        )
+        .unwrap();
+        h.end += 60;
+        let pending = review(&h, root.path()).unwrap();
+        let target = pending.register["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["rule"] == second.brief["rule"])
+            .unwrap();
+        assert_eq!(target["nominated"], false);
+        assert_eq!(pending.next.unwrap().idea.horizon_seconds, 5);
     }
 
     #[test]
