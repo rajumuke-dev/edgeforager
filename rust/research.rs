@@ -10,6 +10,7 @@ mod study;
 pub(crate) mod validation;
 
 pub use market::{alpha, fit, snapshot};
+pub use panel::{ScorePanel, score_panel};
 pub use replay::{BacktestArgs, backtest};
 pub use study::{ResearchArgs, SwarmArgs, research, swarm};
 

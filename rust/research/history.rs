@@ -26,7 +26,7 @@ fn quotes(end: i64, block: u64) -> Result<Vec<V>> {
         for (i, key) in ["0.07", "0.70"].iter().enumerate() {
             let route = q.best(i);
             let leg = q.leg(route, i);
-            v[key] = json!({"buy":leg["buy_pool"],"sell":leg["sell_pool"],"net_bps":round(q.bps(route,i),6)});
+            v[key] = json!({"buy":leg["buy_pool"],"sell":leg["sell_pool"],"net_bps":round(q.bps(route,i),6),"before_gas_bps":leg["before_gas_bps"],"spot_gap_bps":leg["spot_gap_bps"]});
         }
         out.push(v);
     }
@@ -67,7 +67,7 @@ fn news(path: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
     Ok(out)
 }
 
-fn prices(dir: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
+fn samples(dir: &Path, asset: &str, end: i64, measurements: bool) -> Result<Vec<V>> {
     let mut paths = vec![];
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -94,6 +94,22 @@ fn prices(dir: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
         {
             continue;
         }
+        if measurements {
+            for (key, record) in b["supplement"].as_object().into_iter().flatten() {
+                if record["cached"] == true
+                    || !record["received_ms"]
+                        .as_i64()
+                        .is_some_and(|ms| ms > 0 && ms / 1000 <= seen)
+                {
+                    continue;
+                }
+                out.push(json!({"ts":seen,"source":record["source"],"key":key,"received_ms":record["received_ms"],"data":record["data"],"snapshot_id":b["snapshot_id"]}));
+                if out.len() == 4096 {
+                    return Ok(out);
+                }
+            }
+            continue;
+        }
         for r in b["instruments"].as_array().into_iter().flatten() {
             if !r["price"].is_number()
                 || !r["symbol"].is_string()
@@ -105,7 +121,9 @@ fn prices(dir: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
                 continue;
             }
             out.push(json!({"ts":seen,"observed_ts":r["observed_ts"],"source":r["venue"],"symbol":r["symbol"],
-                "price":r["price"],"currency":r["currency"],"outcome":r["outcome_name"],"snapshot_id":b["snapshot_id"]}));
+                "price":r["price"],"currency":r["currency"],"outcome":r["outcome_name"],
+                "market_id":r["market_id"],"outcomes":r["outcomes"],"spread":r["spread"],
+                "end_ts":r["end_ts"],"metadata_updated_ts":r["metadata_updated_ts"],"rules_sha256":r["rules_sha256"],"snapshot_id":b["snapshot_id"]}));
             if out.len() == 4096 {
                 return Ok(out);
             }
@@ -143,7 +161,16 @@ pub(crate) fn build(b: &V, outcomes: &V) -> Result<V> {
         add("quotes", quotes(end, block));
     }
     if asset != "crypto" {
-        add("prices", prices(&crate::state().join("staged"), asset, end));
+        add(
+            "prices",
+            samples(&crate::state().join("staged"), asset, end, false),
+        );
+    }
+    if b["supplement"].is_object() {
+        add(
+            "measurements",
+            samples(&crate::state().join("staged"), asset, end, true),
+        );
     }
     add(
         "news",
@@ -155,7 +182,7 @@ pub(crate) fn build(b: &V, outcomes: &V) -> Result<V> {
 #[derive(Parser)]
 #[command(name = "history")]
 struct Search {
-    #[arg(value_parser=["quotes","news","prices","outcomes"])]
+    #[arg(value_parser=["quotes","news","prices","measurements","outcomes"])]
     kind: String,
     #[arg(default_value = "")]
     term: String,
@@ -363,12 +390,17 @@ mod tests {
             crate::save_json(
                 tmp.path().join(format!("stocks-rust-{i}.json")),
                 &json!({"first_seen_utc":ts,"observed_utc":ts,"asset_class":"stocks","source_mode":"live-openshell-a",
+                    "supplement":{"book":{"received_ms":92000,"data":{"spread":0.1}},
+                    "future":{"received_ms":105000},"reused":{"received_ms":92000,"cached":true}},
                     "request_descriptor":{"quotes_only":false},"instruments":[
                     {"symbol":"XYZ","price":42,"venue":"x","observed_ts":90,"secret":"canary"},
                     {"symbol":"ABC","price":50,"observed_ts":120}]}),
             )?;
         }
-        let rows = prices(tmp.path(), "stocks", 100)?;
+        let history = samples(tmp.path(), "stocks", 100, true)?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0]["key"], "book");
+        let rows = samples(tmp.path(), "stocks", 100, false)?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["symbol"], "XYZ");
         assert!(rows[0].get("secret").is_none());

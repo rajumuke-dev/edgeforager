@@ -178,6 +178,12 @@ fn figures(c: &V, b: &V, row: &V, base: bool) -> String {
                     leg["gas_usdc"].as_f64(),
                 )
             {
+                if let Some(gap) = leg["spot_gap_bps"].as_f64() {
+                    facts.push(format!(
+                        "Marginal gap {gap:.2} bp · At size before gas {:.6} USDC",
+                        sell - buy
+                    ));
+                }
                 facts.push(format!(
                     "Buy for {buy:.6} USDC · Sell for {sell:.6} USDC · Gas {gas:.6} USDC"
                 ));
@@ -194,6 +200,12 @@ fn figures(c: &V, b: &V, row: &V, base: bool) -> String {
         if let Some(price) = row["price"].as_f64() {
             let outcome = row["outcome_name"].as_str().unwrap_or("Outcome");
             facts.push(format!("{} price {:.2}%", esc(outcome), price * 100.));
+        }
+        if let Some(spread) = row["spread"].as_f64() {
+            facts.push(format!(
+                "Quoted spread {:.2} percentage points",
+                100. * spread
+            ));
         }
         if let Some(id) = top["market_id"].as_str() {
             facts.push(format!("Market {}", esc(id)));

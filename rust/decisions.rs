@@ -142,14 +142,18 @@ fn assess(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Value {
     if model == "REVIEW" && !eligible {
         flags.push("REVIEW failed the deterministic edge or portfolio check.");
     }
-    let verdict = if !flags.is_empty() {
+    // Thin or incomplete evidence cannot become an affirmative finding.
+    // Keep a correctly cited abstention even if the score fails the edge gate.
+    let incomplete = metrics["evidence_incomplete"] == true;
+    let verdict = if model == "REVIEW" && incomplete && flags.is_empty() {
+        flags.push("Missing or stale market evidence prevents review.");
+        "INSUFFICIENT_EVIDENCE"
+    } else if !flags.is_empty() {
         if model == "REVIEW" || !eligible {
             "REJECT"
         } else {
             "INSUFFICIENT_EVIDENCE"
         }
-    } else if model == "INSUFFICIENT_EVIDENCE" && !eligible {
-        "REJECT"
     } else {
         model
     };
@@ -269,6 +273,7 @@ pub(crate) fn snapshot_summary(b: &Value) -> Value {
     json!({"snapshot_id":b["snapshot_id"], "block":b["block"], "observed_utc":b["observed_utc"],
         "source_mode":b["source_mode"],"request_sha256":b["request_sha256"],
         "sizes":b["deterministic_calc"]["sizes"],"instruments":b["instruments"],
+        "measurements":crate::evidence::summary(b),"reference_comparisons":b["reference_comparisons"],
         "status_source":b["status_feed"]["source"],"status_available":b["status_feed"]["available"],
         "news_source":social["source"],"news_available":social["available"],
         "posts":social["posts"].as_array().map(Vec::len),"quarantined":social["quarantined_count"],
@@ -351,6 +356,17 @@ mod tests {
         let raw = format!("```json\n{p}\n```");
         let checks = check(&b, &f, &raw, &a);
         assert_eq!(checks["verdict"], "REVIEW");
+        let mut missing = a.clone();
+        missing["evidence_incomplete"] = json!(true);
+        assert_eq!(
+            check(&b, &f, &raw, &missing)["verdict"],
+            "INSUFFICIENT_EVIDENCE"
+        );
+        let abstain = raw.replace("REVIEW", "INSUFFICIENT_EVIDENCE");
+        assert_eq!(
+            check(&b, &json!({}), &abstain, &a)["verdict"],
+            "INSUFFICIENT_EVIDENCE"
+        );
         assert_eq!(limits(&b, &f, &a)["edgeforager_review_allowed"], true);
         let input = json!({"bundle":b,"fit":f,"alpha_metrics":a});
         let turn = json!({"text":raw,"decision_checks":checks});

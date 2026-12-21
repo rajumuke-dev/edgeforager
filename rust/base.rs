@@ -5,13 +5,22 @@ use serde_json::{Value as V, json};
 const MC: &str = "ca11bde05977b3631167028862be2a173976ca11";
 const USD: &str = "833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const ETH: &str = "4200000000000000000000000000000000000006";
-const POOLS: [(&str, &str); 4] = [
+pub(crate) const POOLS: [(&str, &str); 4] = [
     ("U5", "d0b53d9277642d899df5c87a3966a349a798f224"),
     ("P5", "b775272e537cc670c65dc852908ad47015244eaf"),
     ("U1", "b4cb800910b228ed3d0834cf79d697127bbb00e5"),
     ("P1", "72ab388e2e2f6facef59e3c3fa2c4e29011c2d38"),
 ];
 pub fn body(block: Option<u64>) -> String {
+    sized_body(block, [70_000_000_000_000_000, 700_000_000_000_000_000])
+}
+pub fn curve_body(block: u64) -> String {
+    sized_body(
+        Some(block),
+        [20_000_000_000_000_000, 350_000_000_000_000_000],
+    )
+}
+fn sized_body(block: Option<u64>, sizes: [u64; 2]) -> String {
     let mut calls = vec![
         (MC, "42cbb15c".into()),
         (MC, "0f28c97d".into()),
@@ -29,7 +38,7 @@ pub fn body(block: Option<u64>) -> String {
         };
         let fee = if name.ends_with('5') { 500 } else { 100 };
         calls.push((pool, "3850c7bd".into()));
-        for size in [70_000_000_000_000_000u64, 700_000_000_000_000_000] {
+        for size in sizes {
             for (method, a, b) in [("bd21704a", USD, ETH), ("c6a5026a", ETH, USD)] {
                 calls.push((
                     quoter,
@@ -76,6 +85,7 @@ pub fn decode(reply: &V, pinned: Option<u64>) -> Result<V> {
         "Expected 24 Base results"
     );
     let mut items = vec![];
+    let mut diagnostics = json!({});
     for i in 0..24 {
         let start = 64 + offset(64 + i * 32)?;
         ensure!(
@@ -97,6 +107,19 @@ pub fn decode(reply: &V, pinned: Option<u64>) -> Result<V> {
         ensure!(start + 96 + size <= bytes.len(), "Truncated quote data");
         let n = BigUint::from_bytes_be(word(start + 96)?);
         ensure!(i < 4 || n != BigUint::default(), "Empty pool quote");
+        // QuoterV2 also returns post-swap sqrt price, initialized ticks
+        // crossed and a gas estimate. These describe the simulated leg only.
+        if is_quote {
+            let pool = POOLS[(i - 4) / 5].0;
+            let leg = ["buy_small", "sell_small", "buy_large", "sell_large"][(i - 5) % 5];
+            let field = |offset| -> Result<V> {
+                Ok(serde_json::from_str(
+                    &BigUint::from_bytes_be(word(start + 96 + offset)?).to_string(),
+                )?)
+            };
+            diagnostics[pool][leg] = json!({"sqrt_price_x96_after":field(32)?,
+                "initialized_ticks_crossed":field(64)?,"quoter_gas_estimate":field(96)?});
+        }
         items.push(serde_json::from_str::<V>(&n.to_string())?);
     }
     let block = items[0].as_u64().context("Invalid block")?;
@@ -108,6 +131,7 @@ pub fn decode(reply: &V, pinned: Option<u64>) -> Result<V> {
     for (i, (key, _)) in POOLS.iter().enumerate() {
         raw[key] = json!(&items[4 + i * 5..9 + i * 5]);
     }
+    raw["quoter_diagnostics"] = diagnostics;
     Ok(raw)
 }
 #[test]

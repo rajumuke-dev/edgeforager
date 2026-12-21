@@ -64,6 +64,26 @@ An Up price above 0.5 predicts an increase. In the relative study, the gold minu
 
 The archive is reconstructed. A trade may be stale, a continuous contract can roll, and revised data may differ from what was visible at the time. The prediction contracts measure a different interval from the remaining intraday return. This tests directional information, without assuming a calibrated probability or an executable trade. The model sees only discovery rows. The host scores reserved dates after closing both sessions. Commodity reports remain separate from Base recall and cannot acquire validated status from a historical split. Repeating the same split checks model behavior and supplies no new market evidence.
 
+## Other event and target pairs
+
+Keep the private question in **Private instructions** or pass it to local `research --question`. The public live watchlist uses Gamma **event IDs**. It scans up to 32 eligible binary contracts across the selected events, flags truncation, and identifies rows by `POLY-{event ID}-{market ID}`. Each row retains both outcome tokens. If you use a saved symbol, check the full identity before comparing it with older snapshots. A provider metadata update does not date a trade.
+
+For historical comparisons the optional standalone Python collector accepts a **market ID**, outcome index, one or more symbols and a window. It contacts Gamma, Polymarket Data API and Yahoo Finance directly. Providers can see the selection and timing. The output directory must be new. Only the resulting panel is needed for private scoring. For example, test a rate contract against three futures proxies.
+
+```bash
+python3 examples/event_history.py /tmp/event-study --market 2252243 --index 0 \
+  --symbols GC=F SI=F CL=F --start 2026-06-18 --end 2026-09-16
+./edgeforager score-panel /tmp/event-study/GC=F.json \
+  --holdout-from 2026-08-01T00:00:00Z --as-of 2026-09-16T00:00:00Z
+./edgeforager research --panel /tmp/event-study/GC=F.json \
+  --question "Do changes in the September rate-cut contract anticipate later gold moves beyond momentum?" \
+  --holdout-from 2026-08-01T00:00:00Z --as-of 2026-09-16T00:00:00Z
+```
+
+Use `--direction -1` for an inverse hypothesis fixed before scoring. For SPY during US daylight time try `--baseline 13 --hour 15 --until 19 --minute 30`. Hours are fixed UTC, so split the study at clock changes. A change panel stores the signed change after applying direction, the baseline offset in seconds and the assumed availability of two completed 12-hour buckets. Historical settlement ticks are excluded. Current contract metadata stays in a separate source file. Inspect event rules and the outcome mapping before interpreting results. The daily metals example accepts `--max-age 3600` to discard older trades before constructing ratios.
+
+With `backtest`, use `--spot-threshold-bps 5` to change the marginal spread diagnostic. In `unfiltered_grid` the widest spot route and best size-specific route are selected independently. The diagnostic threshold leaves strategy selection unchanged. See [the four-window study](reports/2026-12-21-market-evidence.md) for examples, limitations and sources. The Base validation command remains specific to Base. Questions outside the supported feeds need a compatible local panel or a new adapter.
+
 ## What each component can do
 
 ```mermaid

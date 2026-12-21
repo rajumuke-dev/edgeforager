@@ -672,6 +672,11 @@ const reports = (() => {
     for (const [name, s] of [["Discovery", r.discovery.evidence], ["Historical holdout", holdout]]) {
       if (!s) continue;
       heading(name);
+      if (s.conclusion) {
+        add(detail, "p", s.conclusion);
+        add(detail, "small", "Paired p " + (s.paired_p == null ? "unavailable" : s.paired_p.toPrecision(3)) +
+          " · " + s.missing_signal + " missing signals · " + s.missing_price + " missing price sets (may overlap)");
+      }
       const stats = add(detail, "div", null, "report-metrics");
       const count = (n) => number(n) + " / " + number(s.observed);
       metric(stats, count(s.signal_correct), "Signal correct");

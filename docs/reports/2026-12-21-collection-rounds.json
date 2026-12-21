@@ -1,0 +1,552 @@
+{
+  "as_of": "2026-12-21",
+  "live": [
+    {
+      "utc": "2026-12-21T12:38:16+00:00",
+      "block": 73331604,
+      "requests": 33,
+      "supplement_fields": 27,
+      "cached_bls": false,
+      "two_sided_books": 10,
+      "last_trade_age_seconds": {
+        "trades_3215010": 407,
+        "trades_3215011": 3649,
+        "trades_3215012": 511,
+        "trades_3215013": 280,
+        "trades_3215014": 3263
+      },
+      "received_utc": "2026-12-21T12:38:16.913024409+00:00",
+      "base_rpc_ms": 186,
+      "screened_posts": 29,
+      "feed_errors": [],
+      "reference_comparisons": null,
+      "snapshot_sha256": "2d0acbe587b4cd465e8e2fea2b994c3ff73cf9e11bd5159b93bef0bfb4d862e9"
+    },
+    {
+      "utc": "2026-12-21T12:38:26+00:00",
+      "block": 73331655,
+      "requests": 31,
+      "supplement_fields": 27,
+      "cached_bls": true,
+      "two_sided_books": 10,
+      "last_trade_age_seconds": {
+        "trades_3215010": 417,
+        "trades_3215011": 3659,
+        "trades_3215012": 521,
+        "trades_3215013": 290,
+        "trades_3215014": 3273
+      },
+      "received_utc": "2026-12-21T12:38:27.637535759+00:00",
+      "base_rpc_ms": 175,
+      "screened_posts": 29,
+      "feed_errors": [],
+      "reference_comparisons": null,
+      "snapshot_sha256": "9f45505f3304dbee57d390026cb679c8a799e8d8d30667e471fd780d4952b77d"
+    },
+    {
+      "utc": "2026-12-21T12:38:37+00:00",
+      "block": 73331708,
+      "requests": 31,
+      "supplement_fields": 27,
+      "cached_bls": true,
+      "two_sided_books": 10,
+      "last_trade_age_seconds": {
+        "trades_3215010": 428,
+        "trades_3215011": 3670,
+        "trades_3215012": 532,
+        "trades_3215013": 301,
+        "trades_3215014": 3284
+      },
+      "received_utc": "2026-12-21T12:38:38.271130779+00:00",
+      "base_rpc_ms": 175,
+      "screened_posts": 29,
+      "feed_errors": [],
+      "reference_comparisons": null,
+      "snapshot_sha256": "d3d1ed84226ffa703d66a287874e6a8da710e40c8910cdb477442d6d3cf023fb"
+    },
+    {
+      "utc": "2026-12-21T12:44:16+00:00",
+      "block": 73333404,
+      "requests": 31,
+      "supplement_fields": 27,
+      "cached_bls": true,
+      "two_sided_books": 10,
+      "last_trade_age_seconds": {
+        "trades_3215010": 767,
+        "trades_3215011": 4009,
+        "trades_3215012": 871,
+        "trades_3215013": 640,
+        "trades_3215014": 3623
+      },
+      "received_utc": "2026-12-21T12:44:16.661633817+00:00",
+      "base_rpc_ms": 173,
+      "screened_posts": 29,
+      "feed_errors": [],
+      "reference_comparisons": {
+        "WETH_USDC_vs_ETH_USD": {
+          "basis_bps": 2.38,
+          "executable": false,
+          "primary_ts": 1797857056,
+          "reference_ts": 1797857053,
+          "skew_seconds": 3,
+          "within_60s": true
+        },
+        "XAG": {
+          "basis_bps": 45.26,
+          "executable": false,
+          "primary_ts": 1797856429,
+          "reference_ts": 1797857043,
+          "skew_seconds": 614,
+          "within_60s": false
+        },
+        "XAU": {
+          "basis_bps": 48.7,
+          "executable": false,
+          "primary_ts": 1797856447,
+          "reference_ts": 1797857044,
+          "skew_seconds": 597,
+          "within_60s": false
+        }
+      },
+      "snapshot_sha256": "962fa2406352ac5ec34ea76f4cc50f42b9872403300666c88fcb8f8a46f8f8b9"
+    }
+  ],
+  "full_run": {
+    "verdict": "INSUFFICIENT_EVIDENCE",
+    "model_verdict": "INSUFFICIENT_EVIDENCE",
+    "sandbox_checks_matched": true,
+    "validator_flags": []
+  },
+  "macro": {
+    "CL=F-pool.json": {
+      "eligible": 145,
+      "matched": 144,
+      "total": {
+        "n": 124,
+        "wins": 17,
+        "losses": 17,
+        "paired_p": 1,
+        "event_gains": 3,
+        "event_losses": 9,
+        "event": 63,
+        "momentum": 61,
+        "up": 65,
+        "base": 52,
+        "macro": 52,
+        "without_event": 58
+      },
+      "rounds": {
+        "POLY-2252243-0/CL=F": {
+          "n": 44,
+          "wins": 7,
+          "losses": 7,
+          "paired_p": 1,
+          "event_gains": 0,
+          "event_losses": 1,
+          "event": 22,
+          "momentum": 23,
+          "up": 21,
+          "base": 21,
+          "macro": 21,
+          "without_event": 22
+        },
+        "POLY-3215006-0/CL=F": {
+          "n": 19,
+          "wins": 7,
+          "losses": 2,
+          "paired_p": 0.1796875,
+          "event_gains": 0,
+          "event_losses": 1,
+          "event": 9,
+          "momentum": 5,
+          "up": 11,
+          "base": 4,
+          "macro": 9,
+          "without_event": 10
+        },
+        "POLY-654413-0/CL=F": {
+          "n": 33,
+          "wins": 2,
+          "losses": 5,
+          "paired_p": 0.453125,
+          "event_gains": 0,
+          "event_losses": 2,
+          "event": 18,
+          "momentum": 18,
+          "up": 19,
+          "base": 14,
+          "macro": 11,
+          "without_event": 13
+        },
+        "POLY-906973-0/CL=F": {
+          "n": 28,
+          "wins": 1,
+          "losses": 3,
+          "paired_p": 0.625,
+          "event_gains": 3,
+          "event_losses": 5,
+          "event": 14,
+          "momentum": 15,
+          "up": 14,
+          "base": 13,
+          "macro": 11,
+          "without_event": 13
+        }
+      }
+    },
+    "GC=F-pool.json": {
+      "eligible": 148,
+      "matched": 147,
+      "total": {
+        "n": 127,
+        "wins": 14,
+        "losses": 14,
+        "paired_p": 1,
+        "event_gains": 4,
+        "event_losses": 1,
+        "event": 69,
+        "momentum": 75,
+        "up": 64,
+        "base": 57,
+        "macro": 57,
+        "without_event": 54
+      },
+      "rounds": {
+        "POLY-2252243-0/GC=F": {
+          "n": 44,
+          "wins": 4,
+          "losses": 7,
+          "paired_p": 0.548828125,
+          "event_gains": 0,
+          "event_losses": 1,
+          "event": 21,
+          "momentum": 28,
+          "up": 24,
+          "base": 20,
+          "macro": 17,
+          "without_event": 18
+        },
+        "POLY-3215006-0/GC=F": {
+          "n": 18,
+          "wins": 2,
+          "losses": 1,
+          "paired_p": 1,
+          "event_gains": 2,
+          "event_losses": 0,
+          "event": 12,
+          "momentum": 10,
+          "up": 7,
+          "base": 10,
+          "macro": 11,
+          "without_event": 9
+        },
+        "POLY-654413-0/GC=F": {
+          "n": 36,
+          "wins": 6,
+          "losses": 3,
+          "paired_p": 0.5078125,
+          "event_gains": 1,
+          "event_losses": 0,
+          "event": 20,
+          "momentum": 21,
+          "up": 18,
+          "base": 15,
+          "macro": 18,
+          "without_event": 17
+        },
+        "POLY-906973-0/GC=F": {
+          "n": 29,
+          "wins": 2,
+          "losses": 3,
+          "paired_p": 1,
+          "event_gains": 1,
+          "event_losses": 0,
+          "event": 16,
+          "momentum": 16,
+          "up": 15,
+          "base": 12,
+          "macro": 11,
+          "without_event": 10
+        }
+      }
+    },
+    "SI=F-pool.json": {
+      "eligible": 149,
+      "matched": 148,
+      "total": {
+        "n": 128,
+        "wins": 13,
+        "losses": 12,
+        "paired_p": 1,
+        "event_gains": 16,
+        "event_losses": 18,
+        "event": 71,
+        "momentum": 74,
+        "up": 61,
+        "base": 64,
+        "macro": 65,
+        "without_event": 67
+      },
+      "rounds": {
+        "POLY-2252243-0/SI=F": {
+          "n": 44,
+          "wins": 2,
+          "losses": 4,
+          "paired_p": 0.6875,
+          "event_gains": 5,
+          "event_losses": 9,
+          "event": 23,
+          "momentum": 27,
+          "up": 22,
+          "base": 25,
+          "macro": 23,
+          "without_event": 27
+        },
+        "POLY-3215006-0/SI=F": {
+          "n": 19,
+          "wins": 3,
+          "losses": 0,
+          "paired_p": 0.25,
+          "event_gains": 3,
+          "event_losses": 0,
+          "event": 13,
+          "momentum": 9,
+          "up": 7,
+          "base": 10,
+          "macro": 13,
+          "without_event": 10
+        },
+        "POLY-654413-0/SI=F": {
+          "n": 36,
+          "wins": 5,
+          "losses": 7,
+          "paired_p": 0.7744140625,
+          "event_gains": 3,
+          "event_losses": 5,
+          "event": 20,
+          "momentum": 25,
+          "up": 16,
+          "base": 18,
+          "macro": 16,
+          "without_event": 18
+        },
+        "POLY-906973-0/SI=F": {
+          "n": 29,
+          "wins": 3,
+          "losses": 1,
+          "paired_p": 0.625,
+          "event_gains": 5,
+          "event_losses": 4,
+          "event": 15,
+          "momentum": 13,
+          "up": 16,
+          "base": 11,
+          "macro": 13,
+          "without_event": 12
+        }
+      }
+    },
+    "gold.json": {
+      "eligible": 55,
+      "matched": 55,
+      "total": {
+        "n": 35,
+        "wins": 3,
+        "losses": 4,
+        "paired_p": 1,
+        "event_gains": 8,
+        "event_losses": 3,
+        "event": 22,
+        "momentum": 22,
+        "up": 17,
+        "base": 18,
+        "macro": 17,
+        "without_event": 12
+      },
+      "rounds": {}
+    },
+    "relative.json": {
+      "eligible": 46,
+      "matched": 46,
+      "total": {
+        "n": 26,
+        "wins": 1,
+        "losses": 2,
+        "paired_p": 1,
+        "event_gains": 0,
+        "event_losses": 2,
+        "event": 10,
+        "momentum": 12,
+        "up": 18,
+        "base": 12,
+        "macro": 11,
+        "without_event": 13
+      },
+      "rounds": {}
+    },
+    "silver.json": {
+      "eligible": 48,
+      "matched": 48,
+      "total": {
+        "n": 28,
+        "wins": 1,
+        "losses": 1,
+        "paired_p": 1,
+        "event_gains": 3,
+        "event_losses": 2,
+        "event": 15,
+        "momentum": 12,
+        "up": 10,
+        "base": 12,
+        "macro": 12,
+        "without_event": 11
+      },
+      "rounds": {}
+    }
+  },
+  "base": {
+    "signals": {
+      "transactions": 10678,
+      "failed": 1958,
+      "original": {
+        "blocks": 51,
+        "before_gas": 51,
+        "net": 25,
+        "net_2s": 2,
+        "net_60s": 0,
+        "before_gas_among_net_2s": 2,
+        "before_gas_among_net_60s": 0,
+        "selected_net": {
+          "0.07": 24,
+          "0.70": 1
+        }
+      },
+      "expanded": {
+        "blocks": 51,
+        "before_gas": 51,
+        "net": 25,
+        "net_2s": 2,
+        "net_60s": 0,
+        "before_gas_among_net_2s": 2,
+        "before_gas_among_net_60s": 0,
+        "selected_net": {
+          "0.07": 19,
+          "0.35": 4,
+          "0.02": 2
+        }
+      },
+      "0.07": {
+        "blocks": 51,
+        "before_gas": 51,
+        "net": 25,
+        "net_2s": 2,
+        "net_60s": 0,
+        "before_gas_among_net_2s": 2,
+        "before_gas_among_net_60s": 0,
+        "selected_net": {
+          "0.07": 25
+        }
+      },
+      "0.70": {
+        "blocks": 51,
+        "before_gas": 1,
+        "net": 1,
+        "net_2s": 0,
+        "net_60s": 0,
+        "before_gas_among_net_2s": 0,
+        "before_gas_among_net_60s": 0,
+        "selected_net": {
+          "0.70": 1
+        }
+      },
+      "0.02": {
+        "blocks": 51,
+        "before_gas": 51,
+        "net": 10,
+        "net_2s": 1,
+        "net_60s": 0,
+        "before_gas_among_net_2s": 1,
+        "before_gas_among_net_60s": 0,
+        "selected_net": {
+          "0.02": 10
+        }
+      },
+      "0.35": {
+        "blocks": 51,
+        "before_gas": 5,
+        "net": 5,
+        "net_2s": 0,
+        "net_60s": 0,
+        "before_gas_among_net_2s": 0,
+        "before_gas_among_net_60s": 0,
+        "selected_net": {
+          "0.35": 5
+        }
+      }
+    },
+    "previous_non_signal": {
+      "transactions": 3888,
+      "failed": 534,
+      "original": {
+        "blocks": 46,
+        "before_gas": 0,
+        "net": 0,
+        "net_2s": 0,
+        "net_60s": 0,
+        "selected_net": {}
+      },
+      "expanded": {
+        "blocks": 46,
+        "before_gas": 4,
+        "net": 0,
+        "net_2s": 0,
+        "net_60s": 0,
+        "selected_net": {}
+      },
+      "0.07": {
+        "blocks": 46,
+        "before_gas": 0,
+        "net": 0,
+        "net_2s": 0,
+        "net_60s": 0,
+        "selected_net": {}
+      },
+      "0.70": {
+        "blocks": 46,
+        "before_gas": 0,
+        "net": 0,
+        "net_2s": 0,
+        "net_60s": 0,
+        "selected_net": {}
+      },
+      "0.02": {
+        "blocks": 46,
+        "before_gas": 4,
+        "net": 0,
+        "net_2s": 0,
+        "net_60s": 0,
+        "selected_net": {}
+      },
+      "0.35": {
+        "blocks": 46,
+        "before_gas": 0,
+        "net": 0,
+        "net_2s": 0,
+        "net_60s": 0,
+        "selected_net": {}
+      }
+    }
+  },
+  "sha256": {
+    "round2/curve.jsonl": "77cd9edab5018397512862731fa7866d2176b02aec25855b64da862400878c94",
+    "round2/receipts.jsonl": "7dbdc52d000a6e5bb452147617ab80a5e66d5b0d3b6321861cc6cf5911bfb417",
+    "archive/config/replay/follow.jsonl": "541806ddc107e0e4962f37823ebc2ba4109df5988c7ece7a9336ecbe1592abb1",
+    "archive/config/replay/quotes.jsonl": "b7229d2a84a9b66b46a05e645e303e6d2e66d4d602959c72e81d2f450bee0272",
+    "CL=F-pool.json": "e8f5f8e1734efad3902c6c7bc7231c781782b7dbac73265dc0d1dc77796a0730",
+    "GC=F-pool.json": "f0b435e2515339922e26d188f00fa93ec3d6723aef9085cd6655f23180a627af",
+    "SI=F-pool.json": "672d0b3b619ae0e92022c0d553a23cf667b12c7c8ba05b748c48a971dc06cf76",
+    "metals/gold.json": "f1332984fe17846abae15df0af70f3db2cfe34165ae709cc7b815803f4c6ce2a",
+    "metals/relative.json": "0ad5e9a50991e42426f0e4f0fcb4bf125d6464a1875f3d35b5ed27b26e1fd6a8",
+    "metals/silver.json": "6fe296f04acf5114eb7a6863a65a16577c2b2dfc05f92f3c359cca5e89276434"
+  }
+}

@@ -146,6 +146,22 @@ impl Quote {
         };
         (buy, sell, before_fraction - carry)
     }
+    // slot0 is a marginal price. Do not infer any available size from it.
+    pub(super) fn spot_bps(&self, (buy, sell): (usize, usize)) -> f64 {
+        let ratio = self.pools[sell][0] as f64 / self.pools[buy][0] as f64;
+        (ratio * ratio - 1.) * 10000.
+    }
+    pub(super) fn widest_spot(&self) -> (usize, usize) {
+        (0..4)
+            .flat_map(|a| (0..4).map(move |b| (a, b)))
+            .filter(|(a, b)| a / 2 != b / 2)
+            .max_by(|&a, &b| self.spot_bps(a).total_cmp(&self.spot_bps(b)))
+            .unwrap()
+    }
+    pub(super) fn gross_bps(&self, route: (usize, usize), index: usize) -> f64 {
+        let (buy, sell, _) = self.amounts(route, index);
+        (sell - buy) as f64 / buy as f64 * 10000.
+    }
     pub fn bps(&self, route: (usize, usize), index: usize) -> f64 {
         let (buy, _, net) = self.amounts(route, index);
         usd(net) / usd(buy) * 10_000.
@@ -155,6 +171,8 @@ impl Quote {
         json!({
             "size_weth":([0.07,0.70][index]),"buy_pool":POOLS[a],"sell_pool":POOLS[z],
             "buy_usdc":usd(buy),"sell_usdc":usd(sell),"gas_usdc":usd(self.fee+self.carry),
+            "spot_gap_bps":round(self.spot_bps((a,z)),6),
+            "before_gas_usdc":usd(sell-buy),"before_gas_bps":round(self.gross_bps((a,z),index),6),
             "net_usdc":usd(net),"clears_costs":sell-buy>self.fee
         })
     }
@@ -177,8 +195,11 @@ pub fn snapshot(raw: &V, size: f64, forced: Option<(&str, &str)>) -> Result<V> {
         Some((buy, sell)) => (pool(buy)?, pool(sell)?),
     };
     ensure!(route.0 / 2 != route.1 / 2, "Expected distinct venues");
+    let spot = q.widest_spot();
     Ok(
-        json!({"block":q.b,"timestamp":q.t,"eth_usd_mid":round(q.mid,2),
+        json!({"widest_spot":{"buy_pool":POOLS[spot.0],"sell_pool":POOLS[spot.1],"bps":round(q.spot_bps(spot),6)},
+        "cost_scope":"Spot excludes fees and impact. Size quotes include LP fees and impact. Net subtracts modeled L1 and L2 costs only. No fills.",
+        "block":q.b,"timestamp":q.t,"eth_usd_mid":round(q.mid,2),
         "route":{"buy_pool":POOLS[route.0],"sell_pool":POOLS[route.1]},
         "sizes":{"0.07":q.leg(route,0),"0.70":q.leg(route,1)}}),
     )
@@ -565,6 +586,26 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
         ] {
             result[key] = best[key].clone();
         }
+        // Event attention scores have no directional valuation. Never turn
+        // them or a stale reference price into a live economic conclusion.
+        let stale = bundle["source_mode"] == "live-openshell-a"
+            && !chrono::DateTime::parse_from_rfc3339(
+                bundle["first_seen_utc"].as_str().unwrap_or_default(),
+            )
+            .ok()
+            .zip(best["observed_ts"].as_i64())
+            .is_some_and(|(seen, t)| (0..=1200).contains(&seen.timestamp().saturating_sub(t)));
+        result["evidence_incomplete"] = json!(
+            stale
+                || best["direction"] == "EVENT_WATCH"
+                || bundle["feed_errors"]
+                    .as_array()
+                    .is_some_and(|errors| errors.iter().any(|e| e
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("query1.finance.yahoo.com")
+                            || s.starts_with("gamma-api.polymarket.com"))))
+        );
+        result["score_basis"] = json!("Heuristic ranking only. No historical return estimate.");
         result["edge_style"] = json!(style);
         result["instrument"] = json!(format!(
             "{} ({})",
@@ -590,6 +631,11 @@ mod tests {
         assert_eq!(Quote::parse(&raw).unwrap().raw(), raw);
         assert_eq!(first["route"], json!({"buy_pool":"P1","sell_pool":"U5"}));
         assert_eq!(first["eth_usd_mid"], 1393.40);
+        assert_eq!(first["sizes"]["0.07"]["before_gas_usdc"], 0.06995);
+        assert!(
+            first["widest_spot"]["bps"].as_f64().unwrap()
+                >= first["sizes"]["0.07"]["spot_gap_bps"].as_f64().unwrap()
+        );
         assert_eq!(first["sizes"]["0.07"]["gas_usdc"], 0.011373);
         assert_eq!(first["sizes"]["0.07"]["net_usdc"], 0.058577);
         assert_eq!(first["sizes"]["0.70"]["net_usdc"], -0.265504);
@@ -667,6 +713,20 @@ mod tests {
         let oms = json!({"oms_state":{"restricted_symbols":["AAPL"]},"orderbook":{"NVDA":{"spread_bps":4.}}});
         let m = alpha(&b, &f, &p, &json!({"style":"mean_reversion"}), &oms).unwrap();
         assert_eq!(m["direction"], "MEAN_REVERSION_SHORT");
+        let mut live = b.clone();
+        live["source_mode"] = json!("live-openshell-a");
+        live["first_seen_utc"] = json!("2026-12-05T00:45:02Z");
+        assert_eq!(
+            alpha(&live, &f, &p, &V::Null, &oms).unwrap()["evidence_incomplete"],
+            true
+        );
+        for r in live["instruments"].as_array_mut().unwrap() {
+            r["observed_ts"] = json!(1796431500);
+        }
+        assert_eq!(
+            alpha(&live, &f, &p, &V::Null, &oms).unwrap()["evidence_incomplete"],
+            false
+        );
         assert_eq!(m["ranked_universe"][0]["symbol"], "NVDA");
         assert_eq!(m["modeled_cost_bps"], 4.);
         assert_eq!(m["ranked_universe"][1]["suggested_notional_usd"], 0.);

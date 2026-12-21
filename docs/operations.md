@@ -26,6 +26,29 @@ Choose **Local only** for notifications to keep results on the host. The chat mo
 
 Open [the local dashboard](http://127.0.0.1:18895/) and keep it private. Run other commands in a second terminal. Over SSH, use `./edgeforager dashboard --terminal` for ranked findings.
 
+## Plan from a private question
+
+In **Settings → Private instructions**, type a research question. The first preview uses local rules. Saving instructions lets an installed managed model check the question in the background. The dashboard shows inferred instruments, potential public feeds and measurements it cannot obtain. **Review suggested feed changes** merges suggestions into the current draft. Check the public preview and choose **Save collection** to change requests. Restart a running watcher after changing the private question.
+
+Use the CLI to inspect the same suggestions without editing settings. Omit the question flag to read standard input. The optional model must be a managed local llama-server model. The planner sends no inference request to a hosted service. The analyst's separate Bedrock opt-in still applies.
+
+```bash
+printf '%s\n' 'Does a drought in Brazil lead coffee futures?' | ./edgeforager evidence --model inkling-2-mini
+./edgeforager evidence --question 'How do Fed releases affect ticker TLT and gold?'
+```
+
+For less familiar symbols, write `ticker XYZ`, `$XYZ` or a futures code like `KC=F`. Use `event 770451` for a specific numeric Polymarket event. Confirm the outcome and expiry. Inferred tickers and venues can be wrong. The collector can request only supported feeds. The model cannot add a domain, submit a transaction, or turn the private question into a public search term.
+
+| Extra | Public observations | Limits |
+|---|---|---|
+| `macro` | Treasury 10-year nominal and real rates, Yahoo DX-Y.NYB | Current-year Treasury history, latest five readings. A date alone gives no intraday publication time. |
+| `releases` | BLS CPI-U and seasonally adjusted nonfarm payroll levels | Up to 13 months by series. Retains receipt time, skips missing months and caches attempts for three hours per profile to respect [API limits](https://www.bls.gov/developers/api_FAQs.htm). No vintage or consensus-surprise data. |
+| `books` | Polymarket bids and asks for both tokens and recent trades | First eight markets, up to ten levels per side and ten trades per market. Overlapping windows can repeat trades. No wallet fields. |
+| `execution` | Supplemental Base quotes at 0.02 and 0.35 WETH, RPC elapsed time and receipt counts | Same numbered block and checked pool prices. Whole-block failures and request duration cannot measure route failures or transaction inclusion latency. The two standard sizes still drive automated rechecks. |
+| `reference` | Gold API spot gold and silver for GC=F and SI=F, Coinbase ETH/USD book and trades for Base | Distinct instruments. Basis and time offsets are indicative only. |
+
+Live analysis checks receipt coverage, price age, reference skew, matching market IDs, two-sided books and recent trades. The one-hour trade and 60-second reference skew thresholds are conservative defaults. A missing required observation prevents an affirmative review. A predictive question needs a separate historical comparison. The public collection still follows the approved schedule. Supplemental observations accumulate forward in the staged archive. Use `history measurements` in the local analyst to inspect prior samples or `read_supplement` for the current snapshot.
+
 ## Choose what to collect
 
 In **Settings → Data feeds**, select the markets, enter public symbols and topics, then inspect **Public request preview** before choosing **Save collection**. Saving settings does not launch a scan. Providers can see requested symbols, topics and timing. Keep sensitive criteria in **Settings → Private instructions**.
@@ -37,7 +60,7 @@ In **Settings → Data feeds**, select the markets, enter public symbols and top
 | Prediction markets | Up to 30 numeric Polymarket event IDs, or leave blank for active events. Set the result limit from 1 to 30. |
 | Crypto | WETH/USDC on Base, both public sizes across Uniswap and PancakeSwap. Network status is optional. |
 | Discussions | Toggle Hacker News search. Enter up to 12 comma-separated terms, or leave blank for market defaults. |
-| RSS | Federal Reserve press releases (`fed`) and Hacker News front page (`hn`) |
+| RSS and Atom | Federal Reserve (`fed`), CNBC (`markets`), BLS releases (`cpi`, `jobs`) and Hacker News (`hn`). BLS Atom access can return HTTP 403. Monthly levels remain available through `--extras releases`. |
 | Schedule | Market cycles every 1–86,400 seconds. News and status every 1–604,800 seconds on eligible cycles. |
 | Public history | Zero preserves history. A positive limit up to 3,650 days deletes older Rust snapshots and eligible news revisions after successful live work. Cards, lessons and audit logs stay. |
 

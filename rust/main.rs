@@ -5,6 +5,7 @@ mod collection;
 mod control;
 mod dashboard;
 mod decisions;
+mod evidence;
 mod feed;
 mod plan;
 mod research;

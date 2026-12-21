@@ -106,6 +106,18 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
                 .is_empty()
         );
     }
+    let suggestion=client.post(format!("{url}/api/evidence"))
+        .header("Origin",&url)
+        .header("X-EdgeForager",token)
+        .json(&json!({"question":"Does CPI lead ticker XYZ and gold? private canary","settings":previous}))
+        .send()?.error_for_status()?.json::<Value>()?;
+    assert_eq!(suggestion["needs"]["stocks"], json!(["XYZ"]));
+    assert_eq!(suggestion["needs"]["commodities"], json!(["GC=F"]));
+    assert!(!suggestion["settings"].to_string().contains("canary"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path)?)?,
+        previous
+    );
     let base = format!("{url}/api/reports");
     assert_eq!(client.get(&base).send()?.json::<Value>()?, json!([]));
     let study = home.join("state/research/study-demo");

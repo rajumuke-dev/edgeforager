@@ -73,7 +73,8 @@ Use `collection --dry-run` with proposed changes to see the settings without sav
 | `--stocks`, `--commodities` | Up to 32 distinct uppercase symbols per market. Use Yahoo Finance ticker conventions. |
 | `--event-ids`, `--event-limit` | Up to 30 distinct numeric Polymarket event IDs. Leave IDs empty to request active events. The limit ranges from 1 to 30. |
 | `--topics`, `--hacker-news` | Up to 12 comma-separated public search terms. An empty list uses [market defaults](../config/sources.json). Use `--hacker-news false` to stop searches. |
-| `--rss`, `--base-status` | Approved RSS feeds are `fed` and `hn`. Pass `--rss ""` to clear both. Base status can be disabled with `--base-status false`. |
+| `--rss`, `--base-status` | Approved news feeds are `fed`, `markets`, `cpi`, `jobs` and `hn`. Pass `--rss ""` to clear them. Base status can be disabled with `--base-status false`. |
+| `--extras` | Optional `macro,releases,books,execution,reference` measurements. [See coverage and limitations](operations.md#plan-from-a-private-question). |
 | `--interval`, `--news-interval` | Target intervals in seconds. A persistent watcher checks news and status on the first eligible market cycle. A slow cycle can delay the next one. |
 | `--retention-days` | Zero retains history. A positive value of up to 3,650 deletes eligible older Rust snapshots and public news after successful scans. Cards and lessons remain. |
 

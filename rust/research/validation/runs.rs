@@ -136,7 +136,7 @@ impl Run {
                 .as_str()
                 .context("Select a local model")?
                 .to_owned();
-            let challenge = json!({"question":req.question,"mandate":m,"sizes_weth":[0.07,0.70],
+            let challenge = json!({"question":req.question,"requested_evidence":crate::evidence::requirements(req.question.as_deref().unwrap_or("")),"mandate":m,"sizes_weth":[0.07,0.70],
                 "horizon_seconds":[1,14*DAY],"venue":"base-dex","measurement":"same route net quote at horizon"});
             let response = analyst::Study::new(&model)?.design_test(&challenge)?;
             let raw = response["text"]

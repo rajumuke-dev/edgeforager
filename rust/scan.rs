@@ -116,9 +116,22 @@ pub fn examine(
         .as_object_mut()
         .context("Missing profile")?
         .remove("notifications");
+    let q = private["research_mandate"].as_str().unwrap_or("").trim();
+    if !verify && bundle["source_mode"] == "live-openshell-a" && !crate::evidence::generic(q) {
+        let hints = manager.evidence_hints(q).unwrap_or_default();
+        private["evidence_plan"] = crate::evidence::audit(q, bundle, &hints);
+        private["evidence_plan"]["semantic"] = json!(hints.is_object());
+    }
     let portfolio = &private["portfolio"];
     let fit = research::fit(bundle, portfolio)?;
-    let alpha = research::alpha(bundle, &fit, portfolio, &rules, &oms)?;
+    let mut alpha = research::alpha(bundle, &fit, portfolio, &rules, &oms)?;
+    if private["evidence_plan"]["missing"]
+        .as_array()
+        .is_some_and(|a| !a.is_empty())
+    {
+        alpha["evidence_incomplete"] = json!(true);
+        alpha["evidence_gaps"] = private["evidence_plan"]["missing"].clone();
+    }
     let (recall, outcomes) = decisions::scan_recall(bundle, strategy)?;
     let input = json!({"bundle":bundle,"profile":private,"fit":fit,"alpha_metrics":alpha,"edge_rules":rules,"oms_context":oms,"recall":recall,"prior_outcomes":outcomes,"verification":verify});
     let scored = chrono::Utc::now();

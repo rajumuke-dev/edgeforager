@@ -30,6 +30,14 @@ enum Cmd {
     /// Pair Telegram, manage private alert preferences or send a test
     #[command(subcommand)]
     Alerts(decisions::telegram::AlertCommand),
+    /// Plan public inputs privately. Reads stdin when the question is omitted.
+    Evidence {
+        #[arg(long)]
+        question: Option<String>,
+        /// Optional managed local model for semantic extraction
+        #[arg(long)]
+        model: Option<String>,
+    },
     /// Show or edit the public collection plan
     Collection(Collection),
     /// Fetch and archive public data without running an analyst
@@ -64,6 +72,8 @@ enum Cmd {
     Memory(decisions::MemoryArgs),
     /// Replay a declarative idea on historical data
     Backtest(research::BacktestArgs),
+    /// Score a signal and target against common controls offline
+    ScorePanel(research::ScorePanel),
     /// Independently validate a Base hypothesis on a reserved period
     Validate(research::validation::Args),
     /// Investigate historical evidence in an isolated local study
@@ -117,7 +127,10 @@ struct Collection {
     topics: Option<String>,
     #[arg(long)]
     hacker_news: Option<bool>,
-    /// Approved RSS feeds (fed,hn). Use an empty string to disable
+    /// Supplemental feeds (macro,releases,books,execution,reference)
+    #[arg(long)]
+    extras: Option<String>,
+    /// Approved RSS feeds (fed,cpi,jobs,markets,hn). Use an empty string to disable
     #[arg(long)]
     rss: Option<String>,
     #[arg(long)]
@@ -161,6 +174,7 @@ impl Collection {
             (&self.event_ids, &mut s.event_ids),
             (&self.topics, &mut s.topics),
             (&self.rss, &mut s.rss),
+            (&self.extras, &mut s.extras),
         ] {
             if let Some(v) = value {
                 *out = split(v);
@@ -410,6 +424,25 @@ pub fn run() -> Result<()> {
     };
     match args.command {
         Cmd::Setup(a) => setup(*a)?,
+        Cmd::Evidence { question, model } => {
+            use std::io::Read;
+            let q = match question {
+                Some(s) => s,
+                None => io::read_to_string(io::stdin().take(4097))?,
+            };
+            ensure!(
+                !q.trim().is_empty() && q.len() <= 4096,
+                "Supply a question of 1 to 4096 bytes"
+            );
+            let hints = match model {
+                Some(id) => analyst::Analyst::new(&id, None)?.evidence_hints(q.trim())?,
+                None => V::Null,
+            };
+            println!(
+                "{:#}",
+                crate::evidence::suggest(q.trim(), &Settings::load()?, &hints)?
+            );
+        }
         Cmd::Alerts(a) => decisions::telegram::command(a)?,
         Cmd::Collection(c) | Cmd::Config(Config::Collection(c)) => c.run()?,
         Cmd::Collect {
@@ -462,6 +495,7 @@ pub fn run() -> Result<()> {
         Cmd::Memory(a) => decisions::memory(a)?,
         Cmd::Validate(a) => research::validation::cli(a)?,
         Cmd::Backtest(a) => research::backtest(a)?,
+        Cmd::ScorePanel(a) => research::score_panel(a)?,
         Cmd::Research(a) => research::research(a)?,
         Cmd::Swarm(a) => research::swarm(a)?,
         Cmd::Verify(a) => verify::run(a)?,

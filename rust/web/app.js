@@ -166,7 +166,10 @@ function current() {
     result = {};
   for (const [key, before] of Object.entries(original)) {
     const raw = data.get(key);
-    if (["markets", "rss"].includes(key)) result[key] = data.getAll(key);
+    if (["markets", "rss", "extras"].includes(key)) {
+      const selected = data.getAll(key);
+      result[key] = before.filter((x) => selected.includes(x)).concat(selected.filter((x) => !before.includes(x)));
+    }
     else if (Array.isArray(before))
       result[key] = (raw || "")
         .split(",")
@@ -225,12 +228,13 @@ function preview() {
         if (!p.stocks.length && !p.commodities.length && !p.event_limit)
           row(out, "Live checks", "Both sizes for up to 5 minutes after a scan", "div");
       }
+      if (p.extras?.length) row(out, "Additional measurements", p.extras.map((s) => feedLabels[s]).join(", "), "div");
       if (p.topics.length) row(out, "Hacker News", p.topics.join(", "), "div");
       if (p.rss.length)
         row(
           out,
           "RSS",
-          p.rss.map((s) => (s === "fed" ? "Federal Reserve" : "Hacker News")).join(", "),
+          p.rss.map((s) => feedLabels[s]).join(", "),
           "div",
         );
     } catch (e) {
@@ -248,10 +252,70 @@ function fill(s) {
   }
   preview();
 }
-form.oninput = preview;
+const feedLabels = {
+  fed: "Federal Reserve", markets: "CNBC", jobs: "BLS jobs", cpi: "BLS CPI", hn: "Hacker News",
+  releases: "BLS monthly data", macro: "Treasury yields and dollar index",
+  reference: "Independent spot quotes", books: "Event books and trades", execution: "Base quotes and receipts",
+};
+let evidenceTimer, evidenceVersion = 0, lastDraft, savedQuestion;
+function planEvidence(retry = false) {
+  if (!original) return;
+  const question = privateForm.elements.mandate.value.trim(), settings = current(),
+    draft = JSON.stringify([question, settings]);
+  if (draft === lastDraft && retry !== true) return;
+  lastDraft = draft;
+  const version = ++evidenceVersion, out = $("evidence-plan"), apply = $("apply-evidence");
+  apply.disabled = true;
+  clearTimeout(evidenceTimer);
+  out.replaceChildren();
+  if (!question) return;
+  evidenceTimer = setTimeout(async () => {
+    try {
+      const result = await request("/api/evidence", {question, settings, saved: savedQuestion === question, retry: retry === true});
+      if (version !== evidenceVersion) return;
+      const n = result.needs;
+      const targets = [...n.stocks, ...n.commodities];
+      if (n.events) targets.push("Polymarket " + n.event_ids.join(", "));
+      if (n.base) targets.push("Base WETH/USDC");
+      row(out, "Targets", targets.join(" · ") || "Check the selected markets", "div");
+      const feeds = [...n.extras, ...n.rss].map((s) => feedLabels[s]);
+      if (feeds.length) row(out, "Sources", feeds.join(" · "), "div");
+      if (n.missing.length) row(out, "Still needed", n.missing.join(" "), "div");
+      if (n.checks.length) row(out, "Checks", n.checks.join(" "), "div");
+      if (!result.changed && targets.length) row(out, "Collection", "These feeds are already selected in the draft. Verify coverage after collecting.", "div");
+      if (result.pending) {
+        row(out, "Local model", "Checking the saved question for other data needs…", "div");
+        evidenceTimer = setTimeout(() => { lastDraft = null; planEvidence(); }, 3000);
+      } else if (result.fallback) {
+        row(out, "Local model", "Unavailable. Showing keyword suggestions only.", "div");
+        const again = document.createElement("button");
+        again.type = "button";
+        again.textContent = "Retry local analysis";
+        again.onclick = () => planEvidence(true);
+        out.append(again);
+      }
+      else if (result.semantic) row(out, "Local model", "Check suggested symbols and missing sources before use.", "div");
+      apply.disabled = !result.changed;
+      apply.onclick = () => {
+        if (draft !== JSON.stringify([privateForm.elements.mandate.value.trim(), current()])) return planEvidence();
+        const saved = original;
+        fill(result.settings);
+        original = saved;
+        preview();
+        planEvidence();
+        location.hash = "/collection";
+      };
+    } catch (err) {
+      if (version === evidenceVersion) out.textContent = err.message;
+    }
+  }, 300);
+}
+privateForm.elements.mandate.addEventListener("input", planEvidence);
+form.oninput = () => { preview(); planEvidence(); };
 form.onreset = (e) => {
   e.preventDefault();
   fill(original);
+  planEvidence();
   message("");
 };
 form.onsubmit = async (e) => {
@@ -284,7 +348,10 @@ privateForm.onsubmit = async (e) => {
       previous: instructions,
     });
     instructions = result.mandate;
+    savedQuestion = instructions;
+    lastDraft = null;
     privateForm.elements.mandate.value = instructions;
+    planEvidence();
     message("Private instructions saved. Restart any active watcher to use them.");
   } catch (err) {
     message(err.message, true);
@@ -304,6 +371,7 @@ async function update() {
     instructions = data.mandate;
     privateForm.elements.mandate.value = data.mandate || "";
     privateForm.querySelector("button").disabled = !data.model;
+    planEvidence();
     $("private-hint").textContent = data.model
       ? "Model · " + data.model
       : "Create a profile with ./edgeforager setup first.";

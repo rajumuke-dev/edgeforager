@@ -1,0 +1,826 @@
+{
+  "date": "2026-12-21",
+  "score_columns": [
+    "dates",
+    "missing",
+    "ties",
+    "observed",
+    "signal_correct",
+    "momentum_correct",
+    "always_up_correct",
+    "signal_alone_correct",
+    "momentum_alone_correct",
+    "paired_p"
+  ],
+  "fed": {
+    "GC=F": {
+      "fed": [
+        137,
+        51,
+        30,
+        56,
+        28,
+        25,
+        28,
+        13,
+        10,
+        0.6776394844055176
+      ],
+      "jun": [
+        90,
+        46,
+        15,
+        29,
+        16,
+        16,
+        15,
+        7,
+        7,
+        1.0
+      ],
+      "sep": [
+        90,
+        30,
+        16,
+        44,
+        21,
+        28,
+        24,
+        6,
+        13,
+        0.1670684814453126
+      ],
+      "dec": [
+        83,
+        26,
+        38,
+        19,
+        12,
+        11,
+        7,
+        5,
+        4,
+        1.0
+      ],
+      "pooled": [
+        400,
+        153,
+        99,
+        148,
+        77,
+        80,
+        74,
+        31,
+        34,
+        0.804317000193401
+      ]
+    },
+    "SI=F": {
+      "fed": [
+        137,
+        51,
+        30,
+        56,
+        32,
+        33,
+        26,
+        12,
+        13,
+        1.0
+      ],
+      "jun": [
+        90,
+        46,
+        15,
+        29,
+        15,
+        13,
+        16,
+        7,
+        5,
+        0.7744140625000002
+      ],
+      "sep": [
+        90,
+        30,
+        16,
+        44,
+        23,
+        27,
+        22,
+        7,
+        11,
+        0.4806823730468748
+      ],
+      "dec": [
+        83,
+        26,
+        37,
+        20,
+        14,
+        9,
+        8,
+        6,
+        1,
+        0.12500000000000006
+      ],
+      "pooled": [
+        400,
+        153,
+        98,
+        149,
+        84,
+        82,
+        72,
+        32,
+        30,
+        0.8990763136528547
+      ]
+    },
+    "CL=F": {
+      "fed": [
+        137,
+        53,
+        31,
+        53,
+        27,
+        29,
+        27,
+        12,
+        14,
+        0.8450189828872691
+      ],
+      "jun": [
+        90,
+        46,
+        16,
+        28,
+        14,
+        15,
+        14,
+        8,
+        9,
+        1.0
+      ],
+      "sep": [
+        90,
+        30,
+        16,
+        44,
+        22,
+        23,
+        21,
+        11,
+        12,
+        1.0
+      ],
+      "dec": [
+        83,
+        26,
+        37,
+        20,
+        9,
+        5,
+        11,
+        8,
+        4,
+        0.3876953125000001
+      ],
+      "pooled": [
+        400,
+        155,
+        100,
+        145,
+        72,
+        72,
+        73,
+        39,
+        39,
+        1.0
+      ]
+    }
+  },
+  "metals": {
+    "gold": {
+      "2025-11-01 to 2026-01-01": [
+        15,
+        6,
+        0,
+        9,
+        6,
+        4,
+        4,
+        2,
+        0,
+        0.5
+      ],
+      "2026-01-01 to 2026-02-01": [
+        20,
+        3,
+        1,
+        16,
+        9,
+        7,
+        12,
+        3,
+        1,
+        0.625
+      ],
+      "2026-02-01 to 2026-03-01": [
+        18,
+        4,
+        1,
+        13,
+        10,
+        8,
+        9,
+        3,
+        1,
+        0.625
+      ],
+      "2026-03-01 to 2026-03-26": [
+        18,
+        1,
+        0,
+        17,
+        9,
+        10,
+        5,
+        2,
+        3,
+        0.9999999999999999
+      ],
+      "2025-11-01 to 2026-03-26": [
+        71,
+        14,
+        2,
+        55,
+        34,
+        29,
+        30,
+        10,
+        5,
+        0.30175781250000044
+      ]
+    },
+    "silver": {
+      "2025-11-01 to 2026-01-01": [
+        15,
+        7,
+        0,
+        8,
+        4,
+        4,
+        3,
+        0,
+        0,
+        null
+      ],
+      "2026-01-01 to 2026-02-01": [
+        19,
+        4,
+        0,
+        15,
+        10,
+        11,
+        10,
+        1,
+        2,
+        1.0
+      ],
+      "2026-02-01 to 2026-03-01": [
+        18,
+        3,
+        2,
+        13,
+        8,
+        6,
+        6,
+        2,
+        0,
+        0.5
+      ],
+      "2026-03-01 to 2026-03-26": [
+        17,
+        4,
+        1,
+        12,
+        5,
+        5,
+        3,
+        2,
+        2,
+        1.0
+      ],
+      "2025-11-01 to 2026-03-26": [
+        69,
+        18,
+        3,
+        48,
+        27,
+        26,
+        22,
+        5,
+        4,
+        1.0
+      ]
+    },
+    "relative": {
+      "2025-11-01 to 2026-01-01": [
+        15,
+        8,
+        0,
+        7,
+        4,
+        5,
+        3,
+        1,
+        2,
+        1.0
+      ],
+      "2026-01-01 to 2026-02-01": [
+        19,
+        5,
+        1,
+        13,
+        10,
+        11,
+        6,
+        1,
+        2,
+        1.0
+      ],
+      "2026-02-01 to 2026-03-01": [
+        18,
+        4,
+        1,
+        13,
+        6,
+        6,
+        8,
+        3,
+        3,
+        1.0
+      ],
+      "2026-03-01 to 2026-03-26": [
+        17,
+        4,
+        0,
+        13,
+        4,
+        6,
+        10,
+        2,
+        4,
+        0.6875000000000002
+      ],
+      "2025-11-01 to 2026-03-26": [
+        69,
+        21,
+        2,
+        46,
+        24,
+        28,
+        27,
+        7,
+        11,
+        0.4806823730468748
+      ]
+    }
+  },
+  "max_age_3600": {
+    "gold": [
+      71,
+      44,
+      0,
+      27,
+      18,
+      16,
+      9,
+      2,
+      0,
+      0.5
+    ],
+    "silver": [
+      69,
+      38,
+      2,
+      29,
+      16,
+      15,
+      10,
+      3,
+      2,
+      0.9999999999999999
+    ],
+    "relative": [
+      69,
+      50,
+      0,
+      19,
+      10,
+      13,
+      14,
+      2,
+      5,
+      0.4531250000000002
+    ]
+  },
+  "dex": {
+    "2026-08-14T12:59:59 to 2026-09-25T12:59:59": {
+      "observations": 4032,
+      "spot_above_5bp": 85,
+      "same_route_above_5bp_2s": 50,
+      "0.07": {
+        "positive_on_spot_route": 3,
+        "positive_before_gas": 8,
+        "positive_net": 4,
+        "net_over_1bp": 1,
+        "2s": {
+          "positive_before_gas": 1,
+          "positive_net": 0,
+          "mean_net_bps": -2.607378
+        },
+        "6s": {
+          "positive_before_gas": 2,
+          "positive_net": 1,
+          "mean_net_bps": -1.641261
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -2.737184
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -3.43179
+        }
+      },
+      "same_route_above_5bp_60s": 8,
+      "0.7": {
+        "positive_on_spot_route": 1,
+        "positive_before_gas": 1,
+        "positive_net": 1,
+        "net_over_1bp": 1,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -9.066799
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -5.434802
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -8.633799
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -9.490298
+        }
+      }
+    },
+    "2026-09-25T12:59:59 to 2026-11-06T13:00:00": {
+      "observations": 4032,
+      "spot_above_5bp": 52,
+      "same_route_above_5bp_2s": 34,
+      "0.07": {
+        "positive_on_spot_route": 1,
+        "positive_before_gas": 2,
+        "positive_net": 2,
+        "net_over_1bp": 0,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -2.399427
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -3.174908
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -3.269307
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -3.099223
+        }
+      },
+      "same_route_above_5bp_60s": 5,
+      "0.7": {
+        "positive_on_spot_route": 0,
+        "positive_before_gas": 0,
+        "positive_net": 0,
+        "net_over_1bp": 0,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        }
+      }
+    },
+    "2026-11-06T13:00:00 to 2026-11-20T13:00:00": {
+      "observations": 1344,
+      "spot_above_5bp": 24,
+      "same_route_above_5bp_2s": 5,
+      "0.07": {
+        "positive_on_spot_route": 3,
+        "positive_before_gas": 11,
+        "positive_net": 5,
+        "net_over_1bp": 0,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -3.434225
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -5.060372
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -5.304067
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -4.043833
+        }
+      },
+      "same_route_above_5bp_60s": 0,
+      "0.7": {
+        "positive_on_spot_route": 0,
+        "positive_before_gas": 0,
+        "positive_net": 0,
+        "net_over_1bp": 0,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        }
+      }
+    },
+    "2026-11-20T13:00:00 to 2026-12-18T13:00:01": {
+      "observations": 2689,
+      "spot_above_5bp": 136,
+      "same_route_above_5bp_2s": 36,
+      "0.07": {
+        "positive_on_spot_route": 12,
+        "positive_before_gas": 30,
+        "positive_net": 14,
+        "net_over_1bp": 5,
+        "2s": {
+          "positive_before_gas": 4,
+          "positive_net": 2,
+          "mean_net_bps": -6.144138
+        },
+        "6s": {
+          "positive_before_gas": 3,
+          "positive_net": 0,
+          "mean_net_bps": -4.65488
+        },
+        "16s": {
+          "positive_before_gas": 1,
+          "positive_net": 0,
+          "mean_net_bps": -6.439192
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -8.009811
+        }
+      },
+      "same_route_above_5bp_60s": 8,
+      "0.7": {
+        "positive_on_spot_route": 0,
+        "positive_before_gas": 0,
+        "positive_net": 0,
+        "net_over_1bp": 0,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": null
+        }
+      }
+    },
+    "2026-08-14T12:59:59 to 2026-12-18T13:00:01": {
+      "observations": 12097,
+      "spot_above_5bp": 297,
+      "same_route_above_5bp_2s": 125,
+      "0.07": {
+        "positive_on_spot_route": 19,
+        "positive_before_gas": 51,
+        "positive_net": 25,
+        "net_over_1bp": 6,
+        "2s": {
+          "positive_before_gas": 5,
+          "positive_net": 2,
+          "mean_net_bps": -4.736697
+        },
+        "6s": {
+          "positive_before_gas": 5,
+          "positive_net": 1,
+          "mean_net_bps": -4.135402
+        },
+        "16s": {
+          "positive_before_gas": 1,
+          "positive_net": 0,
+          "mean_net_bps": -5.366255
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -6.091285
+        }
+      },
+      "same_route_above_5bp_60s": 21,
+      "0.7": {
+        "positive_on_spot_route": 1,
+        "positive_before_gas": 1,
+        "positive_net": 1,
+        "net_over_1bp": 1,
+        "2s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -9.066799
+        },
+        "6s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -5.434802
+        },
+        "16s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -8.633799
+        },
+        "60s": {
+          "positive_before_gas": 0,
+          "positive_net": 0,
+          "mean_net_bps": -9.490298
+        }
+      }
+    }
+  },
+  "SPY": {
+    "jun": [
+      90,
+      45,
+      15,
+      30,
+      11,
+      15,
+      14,
+      7,
+      11,
+      0.4806823730468748
+    ],
+    "sep": [
+      90,
+      29,
+      17,
+      44,
+      29,
+      20,
+      24,
+      14,
+      5,
+      0.06356811523437504
+    ],
+    "dec_summer": [
+      45,
+      13,
+      16,
+      16,
+      10,
+      6,
+      10,
+      7,
+      3,
+      0.3437500000000001
+    ],
+    "dec_winter": [
+      38,
+      13,
+      21,
+      4,
+      0,
+      1,
+      2,
+      0,
+      1,
+      1.0
+    ]
+  },
+  "validation": {
+    "status": "FAIL",
+    "signals": 18,
+    "observed": 18,
+    "hits": 0,
+    "mean_net_usdc": -0.08613892514444445,
+    "mean_net_bps": -7.255751628829283,
+    "evidence_sha256": "8004c830f0db762bbac3d4f03365ffd930e5a201c4a9b71c3175837f99c0d55d"
+  },
+  "live": [
+    {
+      "block": 73325774,
+      "observed": "2026-12-21T12:18:50+00:00",
+      "contracts": 5,
+      "futures": 3,
+      "request_count": 5
+    },
+    {
+      "block": 73325855,
+      "observed": "2026-12-21T12:19:06+00:00",
+      "contracts": 5,
+      "futures": 3,
+      "request_count": 5
+    },
+    {
+      "block": 73325934,
+      "observed": "2026-12-21T12:19:22+00:00",
+      "contracts": 5,
+      "futures": 3,
+      "request_count": 5
+    }
+  ],
+  "sha256": {
+    "fed/GC=F.json": "28b06d966a172c5ae19901a3c72e320e825774028b8864c56d4a695f8ed8a6c0",
+    "jun/GC=F.json": "3cbef4d4225a98bed0626c3cd484c9a45a1cea64dda0f24f101c089ee8a97dda",
+    "sep/GC=F.json": "546f3bfd77b05db3ef090d8cda46b5900548d7f380776c5da0db97b39d80212a",
+    "dec/GC=F.json": "f055f41ae19f54716f51a680d8ddeaaebeb599f4d4153f212105151ea881516f",
+    "fed/SI=F.json": "b9c0e9c42f57e8cbd9f8de76e8dfe6e4b32ea83477aaf7e1bf156a9de42ba3dd",
+    "jun/SI=F.json": "dde11b7b4f65a1badb09bca8762847bd6dd3f0dc1608d005fe46dcc56a7e0f22",
+    "sep/SI=F.json": "033db5ccd20761c5b3b95d2d3d036cf96c12744ffcd62a37a4845d9ae0ee5f8e",
+    "dec/SI=F.json": "a42e05a3927eb1a547ba549f73466be954f7ad67752f01eb49000d1cf5f7473d",
+    "fed/CL=F.json": "304bb06cb1ff584d26cb08d1d586df52c151409cf4d168c22d47adbff7d6e2cd",
+    "jun/CL=F.json": "3e8bbdd7ccf6631a0bd2b2ba46ed2efc9353769e2b09c14585f14571782b2120",
+    "sep/CL=F.json": "45f9c4a128f4b410231c4b74b551a986c244c4734bd49b197939008ab9bfed19",
+    "dec/CL=F.json": "19c18f65641aa2fdcaf64de59c49c91ab9d6b68eaeab456702e4e57b30cd25f5",
+    "metals/gold.json": "f1332984fe17846abae15df0af70f3db2cfe34165ae709cc7b815803f4c6ce2a",
+    "metals/silver.json": "6fe296f04acf5114eb7a6863a65a16577c2b2dfc05f92f3c359cca5e89276434",
+    "metals/relative.json": "0ad5e9a50991e42426f0e4f0fcb4bf125d6464a1875f3d35b5ed27b26e1fd6a8",
+    "etf-907/SPY.json": "bd8f71a2f82729ec9ec12e082d47c7a2624a0e5191e9b4a5334d8bba8356b57b",
+    "etf/SPY.json": "44934babcc03a81ba8753d44af723e6db8e11be3ed80cde8cda2e7a11adfa6a4",
+    "etf-322a/SPY.json": "592c801668be91dba934098987f96ef648eff1a71be272727cb68cfddd84e3f7",
+    "etf-322b/SPY.json": "881936cc24fe49d9ed2d14b5d98d32b50b521082b2e06ff615b3ec2f4ea6e165",
+    "archive/config/replay/follow.jsonl": "541806ddc107e0e4962f37823ebc2ba4109df5988c7ece7a9336ecbe1592abb1",
+    "archive/config/replay/quotes.jsonl": "b7229d2a84a9b66b46a05e645e303e6d2e66d4d602959c72e81d2f450bee0272"
+  }
+}

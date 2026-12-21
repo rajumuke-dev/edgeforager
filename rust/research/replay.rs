@@ -51,6 +51,9 @@ pub struct BacktestArgs {
     /// Run natively, in sequence (rust) or in parallel (parallel).
     #[arg(long,value_parser=["rust","parallel"],default_value="rust")]
     engine: String,
+    /// Marginal cross-venue gap for the unfiltered diagnostic only (basis points).
+    #[arg(long, default_value_t = 5.)]
+    spot_threshold_bps: f64,
     #[command(flatten)]
     window: Window,
 }
@@ -84,9 +87,11 @@ fn live(bundle: &V, end: i64) -> Option<Observation> {
     let count = bundle["request_capture"]["request_count"].as_u64()?;
     if count == 0
         || bundle["source_mode"] != "live-openshell-a"
-        || bundle["asset_class"] != "crypto"
-        || bundle["venue"] != "base-dex"
-        || desc["asset_class"] != "crypto"
+        || !matches!(
+            (bundle["asset_class"].as_str(), bundle["venue"].as_str()),
+            (Some("crypto"), Some("base-dex")) | (Some("all"), Some("all"))
+        )
+        || desc["asset_class"] != bundle["asset_class"]
         || desc["has_base_dex"] != true
         || desc["source_mode"] != bundle["source_mode"]
         || desc["block_or_ts"] != bundle["block"]
@@ -443,10 +448,28 @@ impl History {
             .filter(|r| r.quote.t <= target + 15.min(horizon / 10))
     }
     pub fn test(&self, idea: &Idea) -> Result<V> {
+        self.test_at_spread(idea, 5.)
+    }
+    fn test_at_spread(&self, idea: &Idea, threshold: f64) -> Result<V> {
+        ensure!(
+            threshold.is_finite() && threshold >= 0.,
+            "Expected a finite nonnegative spot threshold"
+        );
         let index = size_index(idea.size_weth)?;
         let horizon = idea.horizon_seconds;
         let lag = 15.min(horizon / 10);
         let (mut observations, mut with_news, mut matched) = (0, 0, 0);
+        let (
+            mut spot_count,
+            mut spot_seen,
+            mut spot_above,
+            mut spot_sized,
+            mut gross_count,
+            mut gross_follow,
+            mut gross_positive,
+            mut net_count,
+            mut stressed,
+        ) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
         let (mut base, mut covered, mut chosen) =
             (Summary::default(), Summary::default(), Summary::default());
         for (row, (active, matches)) in self.rows.iter().zip(windows(&self.rows, &self.news, idea))
@@ -460,6 +483,25 @@ impl History {
             let q = &row.quote;
             let route = q.best(index);
             let edge = q.bps(route, index);
+            // Separate unconditional coverage from any private filters and news.
+            let spot = q.widest_spot();
+            if q.spot_bps(spot) > threshold {
+                spot_count += 1;
+                spot_sized += usize::from(q.gross_bps(spot, index) > 0.);
+                if let Some(later) = self.follow_up(row, horizon) {
+                    spot_seen += 1;
+                    spot_above += usize::from(later.quote.spot_bps(spot) > threshold);
+                }
+            }
+            if q.gross_bps(route, index) > 0. {
+                gross_count += 1;
+                if let Some(later) = self.follow_up(row, horizon) {
+                    gross_follow += 1;
+                    gross_positive += usize::from(later.quote.gross_bps(route, index) > 0.);
+                }
+            }
+            net_count += usize::from(edge > 0.);
+            stressed += usize::from(edge > 1.);
             if edge < idea.min_net_bps || (edge == 0. && idea.min_net_bps == 0.) {
                 continue;
             }
@@ -492,6 +534,14 @@ impl History {
         };
         Ok(
             json!({"status":status,"exploratory":true,"measurement":"same_route_net_quote_after_costs",
+            "unfiltered_grid":{"spot_threshold_bps":threshold,"spot_above_threshold":spot_count,
+            "same_spot_route_positive_at_size_before_gas":spot_sized,
+            "same_spot_route_rechecks":{"observed":spot_seen,"missing":spot_count-spot_seen,"above_threshold":spot_above},
+            "before_gas_positive":gross_count,"before_gas_rechecks":{"observed":gross_follow,
+            "missing":gross_count-gross_follow,"positive":gross_positive},
+            "net_positive":net_count,"net_above_1bp":stressed,
+            "scope":"All scheduled observations. Widest marginal cross-venue price ignores fees and size. Best sized quote includes pool fees and impact. Recheck holds that route and size fixed. Net subtracts modeled gas. No fills or profit estimates."},
+            "conclusion":if chosen.observed==0 {"No comparable rechecks."} else if chosen.positive==0 {"No positive net rechecks among observed selected quotes. Missing outcomes remain unknown."} else {"Some selected quotes remained positive after modeled costs. Execution and profit are unverified."},
             "idea":idea,"as_of_ts":self.end,"horizon_seconds":horizon,"max_lag_seconds":lag,"observations":observations,
             "news_coverage":{"observations_with_news":with_news,"observations_matching_terms":matched},
             "baseline":base.json(),"covered_baseline":covered.json(),"strategy":chosen.json()}),
@@ -510,12 +560,12 @@ pub fn backtest(args: BacktestArgs) -> Result<()> {
     let mut out: Vec<_> = if args.engine == "parallel" {
         ideas
             .par_iter()
-            .map(|idea| history.test(idea))
+            .map(|idea| history.test_at_spread(idea, args.spot_threshold_bps))
             .collect::<Result<_>>()?
     } else {
         ideas
             .iter()
-            .map(|idea| history.test(idea))
+            .map(|idea| history.test_at_spread(idea, args.spot_threshold_bps))
             .collect::<Result<_>>()?
     };
     let result = if out.len() == 1 {
@@ -559,6 +609,25 @@ mod tests {
         );
         let report = history(T + 61).test(&idea).unwrap();
         assert_eq!(report["observations"], 1);
+        assert_eq!(report["unfiltered_grid"]["spot_above_threshold"], 1);
+        assert_eq!(
+            history(T + 61).test_at_spread(&idea, 1e6).unwrap()["unfiltered_grid"]["spot_above_threshold"],
+            0
+        );
+        assert!(history(T + 61).test_at_spread(&idea, f64::NAN).is_err());
+        assert_eq!(report["unfiltered_grid"]["before_gas_positive"], 1);
+        assert_eq!(
+            report["unfiltered_grid"]["before_gas_rechecks"]["positive"],
+            0
+        );
+        assert_eq!(
+            report["unfiltered_grid"]["before_gas_rechecks"]["observed"],
+            1
+        );
+        assert_eq!(
+            no_outcome.test(&idea).unwrap()["unfiltered_grid"]["before_gas_rechecks"]["missing"],
+            1
+        );
         assert_eq!(report["strategy"]["signals"], 1);
         assert_eq!(report["strategy"]["positive"], 0);
         assert_eq!(report["strategy"]["min_elapsed_seconds"], 60);
@@ -645,6 +714,11 @@ mod tests {
         merge(&mut rows, live(&b, T + 5).unwrap()).unwrap();
         assert!(!rows[&66205625].follow);
         assert_eq!(rows[&66205625].seen, T + 4);
+        b["asset_class"] = json!("all");
+        b["venue"] = json!("all");
+        assert!(live(&b, T + 5).is_none());
+        b["request_descriptor"]["asset_class"] = json!("all");
+        assert!(!live(&b, T + 5).unwrap().follow);
         b["raw_quotes"]["l1"] = json!(0);
         assert!(merge(&mut rows, live(&b, T + 5).unwrap()).is_err());
     }
