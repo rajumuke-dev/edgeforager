@@ -45,6 +45,9 @@ pub struct Watch {
     /// Public scan count, or zero to run continuously. Busy analysts take the newest pending snapshot.
     #[arg(long, default_value_t = 0)]
     cycles: u64,
+    /// For a timer service, keep collecting on schedule until the analyst catches up.
+    #[arg(long, conflicts_with = "cycles")]
+    until_idle: bool,
     #[arg(long, default_value = "watch")]
     strategy: String,
     #[arg(long)]
@@ -261,6 +264,7 @@ pub fn run(a: Run) -> Result<()> {
             asset_class: a.asset_class,
             interval: None,
             cycles: 1,
+            until_idle: false,
             strategy: a.strategy,
             no_live_decision: !a.live_decision,
             bedrock_region: a.bedrock_region,
@@ -277,11 +281,9 @@ pub fn watch(a: Watch) -> Result<()> {
         .open(state().join("watch.lock"))?;
     lock.try_lock().context("A watcher is already active")?;
 
-    if a.asset_class.is_empty() {
-        for m in crate::mandates::load()?.iter().filter(|m| m.enabled) {
-            checks(&p, &m.settings.plan("", true)?, &a.strategy)?;
-        }
-    } else {
+    // In roster mode checks run independently for each mandate, so a
+    // missing Base order size cannot block an unrelated stock scan.
+    if !a.asset_class.is_empty() {
         checks(
             &p,
             &Settings::load()?.plan(&a.asset_class, true)?,
@@ -293,20 +295,22 @@ pub fn watch(a: Watch) -> Result<()> {
 }
 
 // Unblock the other side even if a worker unwinds during a scan.
-struct SignalOnExit<'a>(&'a AtomicBool);
+struct SignalOnExit<'a>(Option<&'a AtomicBool>);
 impl Drop for SignalOnExit<'_> {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
+        if let Some(flag) = self.0 {
+            flag.store(true, Ordering::Release);
+        }
     }
 }
 
 fn live(p: V, a: Watch, watch: bool) -> Result<()> {
     let specialist = !a.no_live_decision
         && (!watch || (p["use_decision_model"] == true && a.bedrock_region.is_none()));
-    let feed = Feed::default();
+    let feed = Feed::new(a.until_idle);
     thread::scope(|scope| {
         let collector = scope.spawn(|| {
-            let _close = SignalOnExit(&feed.closed);
+            let _close = SignalOnExit(Some(&feed.closed));
             schedule::produce(
                 &feed,
                 &a.asset_class,
@@ -317,8 +321,13 @@ fn live(p: V, a: Watch, watch: bool) -> Result<()> {
             )
         });
         let result = {
-            let _cancel_unbounded = (a.cycles == 0).then(|| SignalOnExit(&feed.shutdown));
-            consume(&feed, &p, &a, specialist, watch)
+            let mut cancel = SignalOnExit((a.cycles == 0).then_some(&feed.shutdown));
+            let result = consume(&feed, &p, &a, specialist, watch);
+            // A normal timer handoff still owes its last Base checkpoints.
+            if feed.draining() {
+                cancel.0 = None;
+            }
+            result
         };
         collector
             .join()
@@ -327,8 +336,27 @@ fn live(p: V, a: Watch, watch: bool) -> Result<()> {
     })
 }
 
+// Leave thermal headroom between consecutive managed turns. Admission and
+// the independent running guard still enforce the normal resource limits.
+fn cool_between_turns() -> Result<()> {
+    for _ in 0..30 {
+        let s = analyst::resources()?;
+        if s["dgx_spark"] != true
+            || crate::stopping()
+            || crate::control::paused()?
+            || (s["gpu_temperature_c"].as_f64().is_some_and(|t| t < 60.)
+                && s["thermal_temperature_c"].as_f64().is_none_or(|t| t < 70.))
+        {
+            break;
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+    Ok(())
+}
+
 fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Result<()> {
     let mut manager = None;
+    let mut ran = false;
     let mut count = 0;
     let mut skipped = 0;
     let mut failures = 0;
@@ -355,7 +383,13 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
             let plan = &observation.plan;
             report["asset_class"] = json!(if multi { "multiple" } else { plan.asset() });
             for mandate in observation.mandates {
-                if crate::stopping() {
+                if crate::stopping() || (watch && crate::control::paused()?) {
+                    break;
+                }
+                if ran && specialist && watch {
+                    cool_between_turns()?;
+                }
+                if crate::stopping() || (watch && crate::control::paused()?) {
                     break;
                 }
                 if let Some(m) = &mandate
@@ -365,13 +399,16 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 }
                 let local = mandate.as_ref().map(|m| m.for_analysis(p));
                 let scoped = local.as_ref().unwrap_or(p);
+                let newer = mandate.as_ref().and_then(|m| feed.newer(m));
+                let (capture, plan, bundle) = match &newer {
+                    Some((n, p, b)) => (*n, p, Ok(b)),
+                    None => (count, plan, observation.result.as_ref()),
+                };
                 let result = (|| -> Result<V> {
-                    let bundle = observation
-                        .result
-                        .as_ref()
-                        .map_err(|err| anyhow::anyhow!("{err:#}"))?;
+                    let bundle = bundle.map_err(|err| anyhow::anyhow!("{err:#}"))?;
                     checks(scoped, plan, &a.strategy)?;
                     let _active = scan_activity()?;
+                    ran = true;
                     let analyst = match &manager {
                         Some(existing) => existing,
                         None => manager
@@ -397,6 +434,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                     }
                     Err(_) if crate::stopping() => break,
                     Err(err) => {
+                        manager = None;
                         failed = true;
                         eprintln!("Cycle failed. {err:#}");
                         (
@@ -405,6 +443,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                         )
                     }
                 };
+                row["collection_cycle"] = json!(capture);
                 row["mandate_id"] = scoped["mandate_id"].clone();
                 row["asset_class"] = json!(plan.asset());
                 let items = report[field].as_array_mut().unwrap();
@@ -431,7 +470,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
         report["cycles_failed"] = json!(failures);
         report["updated_ts"] = json!(now());
         save_json(state().join("audit/watch_soak.json"), &report)?;
-        if count == a.cycles {
+        if count == a.cycles || feed.caught_up(count) {
             break;
         }
     }

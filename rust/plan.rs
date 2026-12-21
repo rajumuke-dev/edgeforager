@@ -12,8 +12,38 @@ pub const MARKETS: [(&str, &str); 4] = [
     ("prediction-markets", "polymarket"),
     ("crypto", "base-dex"),
 ];
-pub const EXTRAS: [&str; 5] = ["releases", "macro", "books", "execution", "reference"];
-pub const RSS: [(&str, &str); 5] = [
+pub const EXTRAS: [&str; 7] = [
+    "downloads",
+    "tech-index",
+    "releases",
+    "macro",
+    "books",
+    "execution",
+    "reference",
+];
+pub const RSS: [(&str, &str); 12] = [
+    (
+        "anthropic",
+        "https://news.google.com/rss/search?q=site%3Aanthropic.com%2Fnews+when%3A30d&hl=en-US&gl=US&ceid=US:en",
+    ),
+    ("openai", "https://openai.com/news/rss.xml"),
+    (
+        "google-ai",
+        "https://blog.google/innovation-and-ai/technology/ai/rss/",
+    ),
+    ("huggingface", "https://huggingface.co/blog/feed.xml"),
+    (
+        "coreweave",
+        "https://investors.coreweave.com/rss/pressrelease.aspx",
+    ),
+    (
+        "oracle",
+        "https://investor.oracle.com/rss/pressrelease.aspx",
+    ),
+    (
+        "lab-usage",
+        "https://news.google.com/rss/search?q=%28%22billion+users%22+OR+%22million+users%22+OR+%22trillion+tokens%22+OR+%22weekly+active+users%22+OR+%22monthly+active+users%22+OR+%22tokens+per+day%22%29+%28ChatGPT+OR+Claude+OR+Gemini+OR+OpenAI+OR+Anthropic%29+when%3A14d&hl=en-US&gl=US&ceid=US:en",
+    ),
     ("cpi", "https://www.bls.gov/feed/cpi.rss"),
     ("jobs", "https://www.bls.gov/feed/empsit.rss"),
     (
@@ -118,7 +148,7 @@ fn feeds(ids: &[String], limit: usize, topics: &[String], rss: &[String]) -> Res
     );
     ensure!(
         list(rss, RSS.len(), |s| RSS.iter().any(|m| s == m.0)),
-        "Unknown RSS feed. Use fed, cpi, jobs, markets or hn."
+        "Unknown RSS feed. Select an approved source in Data feeds."
     );
     Ok(())
 }

@@ -4,6 +4,8 @@ use super::*;
 use std::time::Instant;
 
 enum Source<'a> {
+    Downloads,
+    TechIndex,
     Bls(&'static str),
     Yield(bool),
     Dollar,
@@ -17,6 +19,8 @@ enum Source<'a> {
 impl Source<'_> {
     fn request(&self) -> (&'static str, String, Option<String>) {
         let (host, path) = match self {
+            Self::Downloads => ("huggingface.co","/api/models?pipeline_tag=text-generation&sort=downloads&direction=-1&limit=8&expand=downloads".into()),
+            Self::TechIndex => ("query1.finance.yahoo.com","/v8/finance/chart/QQQ?range=5d&interval=1d".into()),
             Self::Bls(id) => ("api.bls.gov", format!("/publicAPI/v1/timeseries/data/{id}")),
             Self::Yield(real) => {
                 let kind = if *real { "real_" } else { "" };
@@ -69,6 +73,8 @@ impl Source<'_> {
     }
     fn key(&self) -> String {
         match self {
+            Self::Downloads => "downloads",
+            Self::TechIndex => "tech-index",
             Self::Bls("CUUR0000SA0") => "cpi",
             Self::Bls(_) => "jobs",
             Self::Yield(true) => "real_yield",
@@ -91,6 +97,34 @@ impl Source<'_> {
         let v: V = serde_json::from_slice(bytes)?;
         match self {
             Self::Yield(_) => unreachable!(),
+            Self::TechIndex => price("stocks", "QQQ", &v),
+            Self::Downloads => {
+                let mut counts = std::collections::BTreeMap::new();
+                for item in v
+                    .as_array()
+                    .context("Expected a model list")?
+                    .iter()
+                    .take(8)
+                {
+                    let id = item["id"].as_str().context("Missing public model name")?;
+                    let n = item["downloads"]
+                        .as_u64()
+                        .context("Missing download count")?;
+                    ensure!(
+                        !id.is_empty()
+                            && id.len() <= 160
+                            && id
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-._/".contains(&b))
+                            && counts.insert(id, n).is_none(),
+                        "Invalid or duplicate model name"
+                    );
+                }
+                ensure!(!counts.is_empty(), "Empty download list");
+                Ok(
+                    json!({"metric":"Top text-generation model downloads over 30 days, not users or token consumption","counts":counts,"untrusted":true}),
+                )
+            }
             Self::Bls(id) => {
                 let series = &v["Results"]["series"][0];
                 ensure!(
@@ -376,6 +410,8 @@ pub(super) fn collect(
     let mut jobs = vec![];
     for extra in &p.extras {
         match extra.as_str() {
+            "downloads" => jobs.push(Source::Downloads),
+            "tech-index" => jobs.push(Source::TechIndex),
             "releases" => jobs.extend([Source::Bls("CUUR0000SA0"), Source::Bls("CES0000000001")]),
             "macro" => jobs.extend([Source::Yield(true), Source::Yield(false), Source::Dollar]),
             "books" => {
@@ -432,6 +468,24 @@ pub(super) fn execution(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn downloads_are_bounded_public_counts() -> Result<()> {
+        let d = Source::Downloads
+            .parse(br#"[{"id":"lab/one","downloads":123,"other":"do not persist"}]"#)?;
+        assert_eq!(d["counts"], json!({"lab/one":123}));
+        assert!(!d.to_string().contains("do not persist"));
+        assert!(
+            Source::Downloads
+                .parse(br#"[{"id":"example","downloads":-3}]"#)
+                .is_err()
+        );
+        assert!(
+            Source::Downloads
+                .parse(br#"[{"id":"example","downloads":2},{"id":"example","downloads":1}]"#)
+                .is_err()
+        );
+        Ok(())
+    }
     #[test]
     fn reject_crossed_books_and_sort_depth() -> Result<()> {
         let mut data = json!({"bids":[["1","3"],["2","5"]],"asks":[["4","6"],["3","2"]]});

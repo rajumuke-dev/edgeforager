@@ -202,27 +202,40 @@ function renderAlertMandates() {
       link.textContent = new Date(check.time).toLocaleString() + " · " +
         check.verdict.replaceAll("_", " ").toLowerCase() + " · " + reason + " →";
       detail.append(link);
+    } else if (m.enabled) {
+      const waiting = document.createElement("small");
+      waiting.textContent = "Waiting for a review with these settings";
+      detail.append(waiting);
     }
     line.append(detail, state);
     list.append(line);
   }
 }
+$("mandate-search").oninput = () => drawMandates();
 function drawMandates() {
   const list = $("mandate-list");
   list.replaceChildren();
-  for (const m of roster) {
+  const search = $("mandate-search");
+  search.hidden = roster.length <= 6;
+  if (search.hidden) search.value = "";
+  const term = search.value.trim().toLowerCase();
+  const visible = term ? roster.filter(m =>
+    [m.name, marketNames(m), m.question].some(s => s.toLowerCase().includes(term))) : roster;
+  $("mandate-count").textContent = roster.filter(m => m.enabled).length + " of " + roster.length + " enabled";
+  if (!visible.length) list.textContent = "No matching mandates.";
+  for (const m of visible) {
     const button = document.createElement("button"), line = document.createElement("span"),
       name = document.createElement("strong"), status = document.createElement("span"),
       detail = document.createElement("small");
     button.type = "button";
     button.setAttribute("aria-pressed", String(selected?.id === m.id));
-    line.className = "line";
+    line.className = "mandate-info";
     name.textContent = m.name;
     status.className = "tag " + (m.enabled ? "good" : "neutral");
     status.textContent = m.enabled ? "Enabled" : "Paused";
     detail.textContent = marketNames(m);
-    line.append(name, status);
-    button.append(line, detail);
+    line.append(name, detail);
+    button.append(line, status);
     button.onclick = () => {
       if (savingMandate || m.id === selected?.id) return;
       if (draftChanged() && !confirm("Discard unsaved changes and switch mandates?")) return;
@@ -235,12 +248,13 @@ function drawMandates() {
   $("mandate-toggle").textContent = selected?.enabled ? "Pause mandate" : "Enable mandate";
   $("mandate-delete").hidden = selected?.id === "default";
   $("mandate-scope").textContent = selected?.enabled ?
-    "Instructions and data feeds apply to the selected mandate." :
-    "Paused. Review the question and public feed preview before enabling.";
+    "Editing " + selected.name + "." :
+    selected.name + " is paused. Check the public feeds before enabling.";
   renderAlertMandates();
 }
 function chooseMandate(m) {
   selected = m;
+  $("mandate-search").value = "";
   instructions = m.question;
   savedQuestion = undefined;
   lastDraft = null;
@@ -254,6 +268,12 @@ function chooseMandate(m) {
     "Schedule and history retention apply to every mandate.";
   fill(m.settings);
   drawMandates();
+  const active = $("mandate-list").querySelector('[aria-pressed="true"]');
+  const list = $("mandate-list");
+  if (active && !$("mandate-panel").hidden &&
+      (active.offsetTop < list.scrollTop || active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight)) {
+    list.scrollTop = active.offsetTop;
+  }
   planEvidence();
 }
 async function changeMandate(action, fields = {}) {
@@ -291,7 +311,7 @@ async function changeMandate(action, fields = {}) {
 $("mandate-new").onclick = () => {
   if (draftChanged()) return message("Save or reset your changes before creating a mandate.", true);
   $("mandate-create").reset();
-  $("copy-source").textContent = "Starts paused with a copy of the feeds from " + selected.name + ". Review and change them before enabling.";
+  $("copy-source").textContent = "Starts paused. If no market is identified or suggestions are off, the draft copies feeds from " + selected.name + ". Review before enabling.";
   $("create-error").textContent = "";
   $("new-mandate").showModal();
 };
@@ -300,7 +320,7 @@ $("mandate-create").onsubmit = async (e) => {
   e.preventDefault();
   const data = new FormData(e.currentTarget);
   try {
-    await changeMandate("create", {from: selected.id, name: data.get("title"), question: data.get("question")});
+    await changeMandate("create", {from: selected.id, name: data.get("title"), question: data.get("question"), suggest_feeds: data.has("suggest")});
     $("new-mandate").close();
     location.hash = "/private";
     savedQuestion = selected.question;
@@ -414,6 +434,14 @@ function fill(s) {
   preview();
 }
 const feedLabels = {
+  "tech-index": "QQQ benchmark", downloads: "Hugging Face model downloads",
+  "openai": "OpenAI news",
+  anthropic: "Anthropic announcements via Google News",
+  "google-ai": "Google AI news",
+  "huggingface": "Hugging Face blog",
+  "coreweave": "CoreWeave investor news",
+  "oracle": "Oracle investor news",
+  "lab-usage": "AI usage headlines via Google News",
   fed: "Federal Reserve", markets: "CNBC", jobs: "BLS jobs", cpi: "BLS CPI", hn: "Hacker News",
   releases: "BLS monthly data", macro: "Treasury yields and dollar index",
   reference: "Independent spot quotes", books: "Event books and trades", execution: "Base quotes and receipts",

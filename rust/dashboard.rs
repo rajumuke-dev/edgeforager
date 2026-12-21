@@ -106,6 +106,7 @@ fn activity() -> Result<V> {
         "audit/dex_alerts.jsonl",
         "audit/auto_swarm.json",
         "audit/watch_soak.json",
+        "audit/mandates",
         "memory/settlements.jsonl",
         "../profile.json",
         "../collection.json",
@@ -129,10 +130,17 @@ fn summary(limit: usize) -> Result<V> {
     let mut checks = json!({});
     for m in &roster {
         let revision = m.revision();
-        if let Some(c) = cards
+        let recent = cards
             .iter()
-            .find(|c| c["mandate_id"] == m.id && c["mandate_revision"] == revision)
-        {
+            .find(|c| c["mandate_id"] == m.id && c["mandate_revision"] == revision);
+        let indexed;
+        let last = if recent.is_some() {
+            recent
+        } else {
+            indexed = reports::latest_for_mandate(&state(), &m.id, &revision);
+            indexed.as_ref()
+        };
+        if let Some(c) = last {
             let id = txt(&c["card_id"]);
             let delivery = reports::delivery(&state(), id).unwrap_or_default();
             checks[&m.id] = json!({"id":id,"time":c["created_utc"],"verdict":c["verdict"],

@@ -28,7 +28,7 @@ Open [the local dashboard](http://127.0.0.1:18895/) and keep it private. Run oth
 
 ## Plan from a private question
 
-In **Settings → Private instructions**, type a research question. The first preview uses local rules. Saving instructions lets an installed managed model check the question in the background. The dashboard shows inferred instruments, potential public feeds and measurements it cannot obtain. **Review suggested feed changes** merges suggestions into the current draft. Check the public preview and choose **Save collection** to change requests. Restart a running watcher after changing the private question.
+In **Settings → Private instructions**, type a research question. The first preview uses local rules. Saving instructions lets an installed managed model check the question in the background. The dashboard shows inferred instruments, potential public feeds and measurements it cannot obtain. **Review suggested feed changes** merges suggestions into the current draft. Check the public preview and choose **Save collection** to change requests. The watcher reads saved changes on its next public cycle. New mandates start paused. Review suggested sources or copy the selected feeds. If no market is recognized, the draft uses the selected feeds. Use the search field above long lists to filter by name, symbol or question.
 
 Use the CLI to inspect the same suggestions without editing settings. Omit the question flag to read standard input. The optional model must be a managed local llama-server model. The planner sends no inference request to a hosted service. The analyst's separate Bedrock opt-in still applies.
 
@@ -41,6 +41,8 @@ For less familiar symbols, write `ticker XYZ`, `$XYZ` or a futures code like `KC
 
 | Extra | Public observations | Limits |
 |---|---|---|
+| `downloads` | [Hugging Face download counts](https://huggingface.co/docs/hub/main/en/models-download-stats) for the eight most downloaded text-generation models at capture time | The rolling 30-day totals are a proxy. Never add overlapping windows, assume identical cohorts, or infer distinct users, paid tokens or cloud revenue. |
+| `tech-index` | QQQ session return from Yahoo Finance, separately from stock targets | Report stock minus benchmark in percentage points only for USD quotes on the same UTC date within five minutes. Relative price moves alone cannot establish a news effect. |
 | `macro` | Treasury 10-year nominal and real rates, Yahoo DX-Y.NYB | Current-year Treasury history, latest five readings. A date alone gives no intraday publication time. |
 | `releases` | BLS CPI-U and seasonally adjusted nonfarm payroll levels | Up to 13 months by series. Retains receipt time, skips missing months and caches attempts for three hours per profile to respect [API limits](https://www.bls.gov/developers/api_FAQs.htm). No vintage or consensus-surprise data. |
 | `books` | Polymarket bids and asks for both tokens and recent trades | First eight markets, up to ten levels per side and ten trades per market. Overlapping windows can repeat trades. No wallet fields. |
@@ -61,6 +63,8 @@ In **Settings → Data feeds**, select the markets, enter public symbols and top
 | Crypto | WETH/USDC on Base, both public sizes across Uniswap and PancakeSwap. Network status is optional. |
 | Discussions | Toggle Hacker News search. Enter up to 12 comma-separated terms, or leave blank for market defaults. |
 | RSS and Atom | Federal Reserve (`fed`), CNBC (`markets`), BLS releases (`cpi`, `jobs`) and Hacker News (`hn`). BLS Atom access can return HTTP 403. Monthly levels remain available through `--extras releases`. |
+| Lab and issuer news | OpenAI (`openai`), Anthropic announcements syndicated through Google News (`anthropic`), Google AI (`google-ai`), Hugging Face (`huggingface`), CoreWeave (`coreweave`) and Oracle (`oracle`). The newest four items per feed go through screening. Investor releases provide context for financing terms and contracts. |
+| Adoption reports | `lab-usage` uses a fixed public Google News search for dated lab headlines with user or token counts. Up to six headlines are screened. Verify any number against a primary source. Reports can overlap and publication dates may differ from measurement dates. |
 | Schedule | Market cycles every 1–86,400 seconds. News and status every 1–604,800 seconds on eligible cycles. |
 | Public history | Zero preserves history. A positive limit up to 3,650 days deletes older Rust snapshots and eligible news revisions after successful live work. Cards, lessons and audit logs stay. |
 
@@ -175,7 +179,11 @@ Inspect **Activity**, the card's **Evidence and checks**, and the [sender](../ru
 
 ## Linux timers
 
-The example [scan service](../deploy/systemd/edgeforager-scan.service) runs one watch cycle every five minutes with the saved markets. It expects a default data directory and a local model. Confirm `readlink -f ~/.local/bin/edgeforager` points to this checkout and stop any foreground watcher first. A persistent watcher maintains different news and market intervals across cycles.
+The example [scan service](../deploy/systemd/edgeforager-scan.service) starts a watcher on a five-minute timer. With `watch --until-idle`, the public collector keeps its own schedule if the analyst is busy. The analyst processes enabled mandates in turn. One newer pending collection can replace stale inputs for an unstarted question of the same revision. A public plan shared by several questions is fetched once per round. Once caught up, the watcher completes any remaining Base checks and returns control to the timer. It runs without a ten-minute batch cutoff. Analysis time grows with the number of questions and available hardware. Slow public rounds skip missed slots, and alerts still expire against the original quote times.
+
+On a DGX Spark the local watcher checks for cooling headroom between consecutive live model analyses. The startup and runtime guards remain active. A failed model is released before continuing to another mandate. Check **Activity** for partial cycles and **Settings → Alerts** for the latest decision per mandate.
+
+The service expects a default data directory and a local model. Confirm `readlink -f ~/.local/bin/edgeforager` points to this checkout and stop any foreground watcher first. A persistent watcher maintains different news and market intervals across cycles.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -185,7 +193,7 @@ systemctl --user enable --now edgeforager-scan.timer
 systemctl --user list-timers edgeforager-scan.timer
 ```
 
-The optional `edgeforager-swarm.timer` checks spare capacity for local studies. Install the matching swarm files and enable that timer separately. Use `systemctl --user disable --now edgeforager-scan.timer` to stop future scans. Disable the swarm timer separately if enabled.
+The optional `edgeforager-swarm.timer` checks spare capacity for local studies. Install the matching swarm files and enable that timer separately. Use `systemctl --user disable --now edgeforager-scan.timer` to stop future scans. If the service is already running, pause research in the dashboard to let the active turn finish before disabling the timer. Disable the swarm timer separately if enabled.
 
 ## Integration tests
 

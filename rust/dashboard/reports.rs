@@ -149,6 +149,15 @@ pub(super) fn saved_card(root: &Path, id: &str) -> Option<(V, i64)> {
     document(&root.join("cards"), &format!("{id}.json")).filter(|(v, _)| v["card_id"] == id)
 }
 
+pub(super) fn latest_for_mandate(root: &Path, m: &str, revision: &str) -> Option<V> {
+    let (id, _) = document(
+        &root.join("audit/mandates"),
+        &format!("{}.json", crate::digest(m)),
+    )?;
+    let (c, _) = saved_card(root, id.as_str()?)?;
+    (c["mandate_id"] == m && c["mandate_revision"] == revision).then_some(c)
+}
+
 pub(super) fn delivery(root: &Path, id: &str) -> Option<V> {
     if !card_id(id) {
         return None;
@@ -229,6 +238,27 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
 
+    #[test]
+    fn latest_decision_index_respects_mandate_and_revision() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let id = "card-early";
+        let pointer = |m: &str| {
+            root.join("audit/mandates")
+                .join(format!("{}.json", crate::digest(m)))
+        };
+        let c = json!({"card_id":id,"mandate_id":"one","mandate_revision":"v1"});
+        save_json(root.join("cards/card-early.json"), &c)?;
+        for m in ["one", "two"] {
+            save_json(pointer(m), &json!(id))?;
+        }
+        assert_eq!(latest_for_mandate(root, "one", "v1"), Some(c));
+        assert!(latest_for_mandate(root, "one", "v2").is_none());
+        assert!(latest_for_mandate(root, "two", "v1").is_none());
+        save_json(pointer("one"), &json!("../card-early"))?;
+        assert!(latest_for_mandate(root, "one", "v1").is_none());
+        Ok(())
+    }
     #[test]
     fn only_complete_studies_are_listed_and_linked_files_are_ignored() -> Result<()> {
         let temp = tempfile::tempdir()?;

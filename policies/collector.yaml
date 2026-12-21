@@ -11,6 +11,43 @@ landlock:
 network_policies:
   public_market_feeds:
     endpoints:
+      - host: openai.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /news/rss.xml}
+      - host: blog.google
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /innovation-and-ai/technology/ai/rss/}
+      - host: huggingface.co
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /blog/feed.xml}
+          - allow: {method: GET, path: /api/models}
+      - host: investors.coreweave.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /rss/pressrelease.aspx}
+      - host: investor.oracle.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /rss/pressrelease.aspx}
+      - host: news.google.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /rss/search}
       - host: query1.finance.yahoo.com
         port: 443
         protocol: rest

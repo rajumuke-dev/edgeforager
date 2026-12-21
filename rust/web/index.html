@@ -82,9 +82,10 @@
         </div>
         <div id="mandate-panel" hidden>
           <div class="line">
-            <b>Research mandates</b>
+            <b>Research mandates <small id="mandate-count"></small></b>
             <button type="button" id="mandate-new">+ New mandate</button>
           </div>
+          <input type="search" id="mandate-search" hidden aria-label="Find a mandate" placeholder="Search by name, symbol or question" />
           <div id="mandate-list" role="group" aria-label="Select a research mandate"></div>
           <div class="line mandate-controls">
             <small id="mandate-scope"></small>
@@ -97,6 +98,7 @@
             <h2>New research mandate</h2>
             <label>Name<input name="title" maxlength="80" required placeholder="e.g. Energy and weather" /></label>
             <label>Research question<textarea name="question" rows="4" maxlength="4096" required></textarea></label>
+            <label class="check"><input type="checkbox" name="suggest" checked />Start with feeds suggested by this question</label>
             <p id="copy-source"></p>
             <p role="alert" id="create-error"></p>
             <footer><button type="button" id="create-cancel">Cancel</button>
@@ -366,6 +368,8 @@
                 </fieldset>
                 <fieldset>
                   <legend>Additional measurements</legend>
+                  <label class="check"><input type="checkbox" name="extras" value="tech-index" />QQQ benchmark only</label>
+                  <label class="check"><input type="checkbox" name="extras" value="downloads" />Hugging Face model downloads (30 days)</label>
                   <label class="check"><input type="checkbox" name="extras" value="macro" />Treasury yields and dollar index</label>
                   <label class="check"><input type="checkbox" name="extras" value="releases" />CPI and nonfarm payrolls <small>BLS · 3h cache</small></label>
                   <label class="check"><input type="checkbox" name="extras" value="books" />Polymarket depth and trades <small>First 8 markets</small></label>
@@ -374,6 +378,13 @@
                 </fieldset>
                 <fieldset>
                   <legend>Discussion and news</legend>
+                  <label class="check"><input type="checkbox" name="rss" value="openai" />OpenAI news</label>
+                  <label class="check"><input type="checkbox" name="rss" value="anthropic" />Anthropic announcements via Google News</label>
+                  <label class="check"><input type="checkbox" name="rss" value="google-ai" />Google AI news</label>
+                  <label class="check"><input type="checkbox" name="rss" value="huggingface" />Hugging Face blog</label>
+                  <label class="check"><input type="checkbox" name="rss" value="coreweave" />CoreWeave investor news</label>
+                  <label class="check"><input type="checkbox" name="rss" value="oracle" />Oracle investor news</label>
+                  <label class="check"><input type="checkbox" name="rss" value="lab-usage" />AI usage headlines via Google News</label>
                   <label class="check"><input type="checkbox" name="rss" value="markets" />CNBC markets</label>
                   <label class="check"><input type="checkbox" name="rss" value="cpi" />BLS inflation releases <small>Atom</small></label>
                   <label class="check"><input type="checkbox" name="rss" value="jobs" />BLS employment releases <small>Atom</small></label>

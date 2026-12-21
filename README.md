@@ -68,9 +68,9 @@ Run `./edgeforager dashboard` and open [the local dashboard](http://127.0.0.1:18
 
 Start with any question in **Settings → Private instructions**. [Review suggested data feeds](docs/operations.md#plan-from-a-private-question) before saving changes. See [what extra data improved in testing](docs/reports/2026-12-21-collection-rounds.md).
 
-To monitor several questions, choose **+ New mandate**. Give it a name and a private question. Each new mandate starts paused with a copy of the selected feeds. Review **Data feeds**, save any changes and select **Enable mandate**. Switch mandates on either settings tab to edit the question and feeds independently. Pausing or deleting a mandate preserves past findings. The first mandate can be renamed or paused.
+To monitor several questions, choose **+ New mandate**. Give it a name and a private question. New mandates start paused. The system suggests feeds from the question, or copies the selected feeds if no target is recognized or suggestions are disabled. Review **Data feeds**, save any changes and select **Enable mandate**. Switch mandates on either settings tab to edit the question and feeds independently. Pausing or deleting a mandate preserves past findings. The first mandate can be renamed or paused.
 
-The dashboard watcher and `./edgeforager watch` run every enabled mandate. Identical public plans share a collection, with separate private analysis and findings. The schedule, retention, portfolio, model and Telegram preferences are shared. The single-plan commands `collection`, `collect`, `run` and an explicit `watch --asset-class` use the first mandate as their starting point.
+The vertical list shows all mandates and supports search above six entries. There is no fixed mandate count. The dashboard watcher and `./edgeforager watch` run every enabled mandate. Full analyses take turns on the local model, so a busy system can collect more often than it reviews each question. Identical public plans share a collection, with separate private analysis and findings. The schedule, retention, portfolio, model and Telegram preferences are shared. The single-plan commands `collection`, `collect`, `run` and an explicit `watch --asset-class` use the first mandate as their starting point.
 
 **Pause research** lets the current scan or study finish and blocks new work until you select **Resume research**. **Stop** also requests cancellation. Once cleanup finishes, **Restart research** starts a fresh scan with the saved settings. Findings and reports stay available throughout. See [research controls](docs/getting-started.md#research-controls) for schedule and CLI behavior.
 
@@ -80,7 +80,8 @@ The dashboard watcher and `./edgeforager watch` run every enabled mandate. Ident
 | Commodity futures | Up to 32 futures symbols, including CL=F for oil and GC=F for gold |
 | Prediction markets | Active Polymarket events or specific numeric event IDs, with a limit of 1–30 |
 | Crypto | WETH/USDC on Base across Uniswap and PancakeSwap, with optional network status |
-| Discussions and news | Hacker News search topics, Federal Reserve press releases and Hacker News front-page RSS |
+| Discussions and news | Hacker News topics, macro and market news, selected AI lab announcements, adoption reports and CoreWeave and Oracle investor releases |
+| Benchmarks and adoption | QQQ as a comparison only and Hugging Face download counts as a proxy for open model adoption |
 | Schedule and history | Separate market and news intervals, plus a retention period for public history |
 
 The CLI controls the first mandate’s settings. This example saves a stock and futures watchlist, requests market scans every five minutes and checks news every thirty minutes. Both commands below work without contacting market providers.

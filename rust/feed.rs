@@ -339,7 +339,7 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
     let doc = roxmltree::Document::parse_with_options(
         std::str::from_utf8(bytes)?,
         roxmltree::ParsingOptions {
-            nodes_limit: 30000,
+            nodes_limit: if id == "openai" { 60000 } else { 30000 },
             ..Default::default()
         },
     )?;
@@ -347,7 +347,11 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
     for node in doc
         .descendants()
         .filter(|n| n.has_tag_name("item") || n.has_tag_name("entry"))
-        .take(12)
+        .take(match id {
+            "lab-usage" | "anthropic" => 100,
+            "openai" | "google-ai" | "huggingface" | "coreweave" | "oracle" => 4,
+            _ => 12,
+        })
     {
         let get = |key: &str| {
             node.children()
@@ -355,6 +359,20 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
                 .and_then(|n| n.text())
                 .unwrap_or("")
         };
+        if id == "lab-usage" {
+            static COUNT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                regex::Regex::new(
+                r"(?i)\b(?:[0-9][0-9,.]*\s*(?:trillion|billion|million|[bmt])?\s*(?:(?:monthly|daily|weekly|active)\s+){0,2}(?:users|tokens)|(?:(?:weekly|daily|monthly)\s+)?active users.{0,30}[0-9][0-9,.]*\s*(?:trillion|billion|million|[bmt]))\b"
+            ).unwrap()
+            });
+            static LAB: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                regex::Regex::new(
+                r"(?i)\b(openai|chatgpt|anthropic|claude|deepmind|gemini|deepseek|mistral|qwen|llama|grok|xai|openrouter)\b").unwrap()
+            });
+            if !LAB.is_match(get("title")) || !COUNT.is_match(get("title")) {
+                continue;
+            }
+        }
         let guid = [get("id"), get("guid"), get("link"), get("title")]
             .into_iter()
             .find(|s| !s.is_empty())
@@ -367,12 +385,37 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
                     .ok()
                     .map(|d| d.timestamp())
             });
-        let excerpt = if node.has_tag_name("entry") {
+        if id == "anthropic"
+            && !node.children().any(|x| {
+                x.has_tag_name("source")
+                    && matches!(
+                        x.attribute("url"),
+                        Some("https://www.anthropic.com" | "https://anthropic.com")
+                    )
+            })
+        {
+            continue;
+        }
+        let excerpt = if matches!(id, "lab-usage" | "anthropic") {
+            if !time.is_some_and(|t| t > 0 && t <= now()) {
+                continue;
+            }
+            get("source")
+        } else if node.has_tag_name("entry") {
             get("content")
         } else {
             get("description")
         };
-        posts.push(json!({"id":digest(guid),"platform":id,"title":get("title"),"excerpt":excerpt,"created_utc":time}));
+        let key = if id == "anthropic" {
+            digest(format!("{id}/{guid}"))
+        } else {
+            digest(guid)
+        };
+        posts.push(json!({"id":key,"platform":id,"title":get("title"),"excerpt":excerpt.chars().take(1200).collect::<String>(),"created_utc":time}));
+    }
+    if matches!(id, "lab-usage" | "anthropic") {
+        posts.sort_by_key(|p| std::cmp::Reverse(p["created_utc"].as_i64()));
+        posts.truncate(if id == "anthropic" { 4 } else { 6 });
     }
     Ok(posts)
 }
@@ -565,6 +608,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn syndicated_lab_news_requires_the_original_publisher() -> Result<()> {
+        let feed=br#"<rss><channel>
+        <item><title>Other</title><source url="https://www.anthropic.com.example.com">Anthropic</source><pubDate>Mon, 15 Dec 2025 11:00:00 GMT</pubDate></item>
+        <item><title>Update</title><source url="https://www.anthropic.com">Anthropic</source><pubDate>Mon, 15 Dec 2025 11:00:00 GMT</pubDate></item>
+        </channel></rss>"#;
+        let posts = rss("anthropic", feed)?;
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0]["title"], "Update");
+        Ok(())
+    }
+    #[test]
+    fn lab_usage_requires_a_lab_count_and_date() -> Result<()> {
+        let feed=br#"<rss><channel>
+        <item><title>WeChat reaches 2 billion users</title><pubDate>Mon, 15 Dec 2025 11:00:00 GMT</pubDate></item>
+        <item><title>OpenAI water usage</title><pubDate>Mon, 15 Dec 2025 11:00:00 GMT</pubDate></item>
+        <item><title>Claude serves 5 million users</title></item>
+        <item><title>OpenAI cites 10 million weekly users</title><pubDate>Mon, 15 Dec 2025 10:00:00 GMT</pubDate></item>
+        <item><title>Gemini serves 2 trillion tokens per day</title><pubDate>Mon, 15 Dec 2025 12:00:00 GMT</pubDate></item>
+        </channel></rss>"#;
+        let posts = rss("lab-usage", feed)?;
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0]["title"], "Gemini serves 2 trillion tokens per day");
+        Ok(())
+    }
     #[test]
     fn read_rss() {
         let p=rss("hn",br#"<rss><channel><item><title>Hi &amp; bye</title><pubDate>Mon, 15 Dec 2025 18:30:00 GMT</pubDate></item></channel></rss>"#).unwrap();

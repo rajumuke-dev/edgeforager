@@ -244,13 +244,20 @@ fn news(rows: &[V], ac: &str, t: i64, live: bool, deadline: i64) -> Result<V> {
     let mut map: BTreeMap<String, V> = BTreeMap::new();
     for r in rows.iter().take(140) {
         let src = match r["platform"].as_str() {
-            Some("cpi" | "jobs") => "www.bls.gov",
-            Some("markets") => "www.cnbc.com",
-            Some("fed") => "www.federalreserve.gov",
-            Some("hn") => "news.ycombinator.com",
             Some("hackernews") => "hn.algolia.com",
             Some("polymarket") => "gamma-api.polymarket.com",
-            _ => continue,
+            Some(id) => {
+                let Some(host) = crate::plan::RSS
+                    .iter()
+                    .find(|pair| pair.0 == id)
+                    .and_then(|(_, url)| url.strip_prefix("https://")?.split_once('/'))
+                    .map(|pair| pair.0)
+                else {
+                    continue;
+                };
+                host
+            }
+            None => continue,
         };
         let Some(id) = r["id"].as_str().filter(|s| ID.is_match(s)) else {
             continue;

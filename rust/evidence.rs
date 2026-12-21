@@ -55,6 +55,8 @@ fn infer(q: &str, hints: &V) -> Needs {
         add(&mut n.commodities, "NG=F")
     }
     for (terms, symbol) in [
+        ("coreweave crwv", "CRWV"),
+        ("oracle orcl", "ORCL"),
         ("apple", "AAPL"),
         ("tesla", "TSLA"),
         ("nvidia", "NVDA"),
@@ -120,11 +122,51 @@ fn infer(q: &str, hints: &V) -> Needs {
     if any("inflation cpi payroll payrolls jobs unemployment fomc fed") || tag("releases") {
         add(&mut n.extras, "releases")
     }
-    if fed || tag("fed") {
+    if any("fed fomc") || lower.contains("federal reserve") || tag("fed") {
         add(&mut n.rss, "fed")
     }
     if any("news headlines announcements earnings sentiment") || tag("news") {
         add(&mut n.rss, "markets")
+    }
+    for (symbol, source) in [("CRWV", "coreweave"), ("ORCL", "oracle")] {
+        if n.stocks.iter().any(|s| s == symbol)
+            && any("loans debt news financing refinancing capex contracts")
+        {
+            add(&mut n.rss, source);
+        }
+    }
+    if !n.stocks.is_empty() && any("loans debt financing refinancing") {
+        add(&mut n.extras, "macro");
+        add(
+            &mut n.checks,
+            "Separate new debt terms and dated financing disclosures from speculation. Treasury yields are not company borrowing costs.",
+        );
+    }
+    if any("openai chatgpt") {
+        add(&mut n.rss, "openai");
+    }
+    if any("anthropic claude") {
+        add(&mut n.rss, "anthropic");
+    }
+    if any("gemini deepmind") {
+        add(&mut n.rss, "google-ai");
+    }
+    if lower.contains("open model")
+        || lower.contains("open-weight")
+        || lower.contains("hugging face")
+    {
+        add(&mut n.rss, "huggingface");
+        add(&mut n.extras, "downloads");
+    }
+    if any("openai chatgpt anthropic claude gemini") && any("users tokens usage adoption") {
+        add(&mut n.rss, "lab-usage");
+        add(
+            &mut n.checks,
+            "Date each adoption figure and distinguish users, tokens and downloads. Headlines are leads only. Missing private lab usage is unknown.",
+        );
+    }
+    if lower.contains("tech benchmark") {
+        add(&mut n.extras, "tech-index");
     }
     if n.events {
         add(&mut n.extras, "books");
@@ -323,6 +365,7 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
     }
     for x in &n.extras {
         match x.as_str() {
+            "tech-index" | "downloads" => add(&mut keys, x),
             "macro" => {
                 for key in ["nominal_yield", "real_yield", "dollar"] {
                     add(&mut keys, key)
@@ -338,7 +381,12 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
     }
     for key in keys {
         let d = &extra[&key]["data"];
-        let ok = if key.starts_with("book_") {
+        let ok = if key == "downloads" {
+            d["counts"].as_object().is_some_and(|a| !a.is_empty())
+                && extra[&key]["received_ms"]
+                    .as_i64()
+                    .is_some_and(|t| fresh(&json!(t / 1000), 3600))
+        } else if key.starts_with("book_") {
             d["two_sided"] == true
                 && d["observed_ms"]
                     .as_i64()
@@ -382,7 +430,14 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
             a.iter().any(|p| {
                 p["platform"] == *id
                     && p["quarantined"] == false
-                    && fresh(&p["published_ts"], 7 * 86400)
+                    && fresh(
+                        &p["published_ts"],
+                        if matches!(id.as_str(), "coreweave" | "oracle") {
+                            45 * 86400
+                        } else {
+                            7 * 86400
+                        },
+                    )
             })
         }) {
             add(
@@ -403,6 +458,39 @@ fn recent_date(d: &V, days: i64) -> bool {
         .is_some_and(|t| (0..=days).contains(&(chrono::Utc::now().date_naive() - t).num_days()))
 }
 
+/// Summarize screened, dated news for the first analyst tool call, including
+/// when the price checks already rule out an immediate alert.
+pub fn headlines(b: &V) -> V {
+    let mut selected = std::collections::BTreeMap::<&str, Vec<&V>>::new();
+    for p in b["social_feed"]["posts"].as_array().into_iter().flatten() {
+        let Some(id) = p["platform"].as_str() else {
+            continue;
+        };
+        if p["quarantined"] == false
+            && p["published_ts"].is_i64()
+            && p["title"].is_string()
+            && matches!(
+                id,
+                "openai"
+                    | "anthropic"
+                    | "google-ai"
+                    | "huggingface"
+                    | "coreweave"
+                    | "oracle"
+                    | "lab-usage"
+            )
+        {
+            selected.entry(id).or_default().push(p);
+        }
+    }
+    let mut out = json!({});
+    for (id, mut posts) in selected {
+        posts.sort_by_key(|p| std::cmp::Reverse(p["published_ts"].as_i64()));
+        let limit = if id == "lab-usage" { 6 } else { 2 };
+        out[id]=json!(posts.iter().take(limit).map(|p|json!({"title":p["title"],"published_ts":p["published_ts"],"first_seen_ts":p["first_seen_ts"]})).collect::<Vec<_>>());
+    }
+    out
+}
 pub fn summary(b: &V) -> V {
     let mut out = json!({});
     for (key, v) in b["supplement"].as_object().into_iter().flatten() {
@@ -417,6 +505,27 @@ pub fn summary(b: &V) -> V {
             json!({"count":a.len(),"latest":a.iter().max_by_key(|x|x["ts"].as_i64())})
         } else if d["monthly"].is_array() {
             json!({"latest_month":d["monthly"][0],"units":d["units"]})
+        } else if key == "tech-index" {
+            let mut benchmark = d.clone();
+            for row in b["instruments"].as_array().into_iter().flatten() {
+                if row["asset_class"] == "stocks"
+                    && row["currency"] == "USD"
+                    && d["currency"] == "USD"
+                    && let (Some(symbol), Some(t), Some(u), Some(stock), Some(index)) = (
+                        row["symbol"].as_str(),
+                        row["observed_ts"].as_i64(),
+                        d["observed_ts"].as_i64(),
+                        row["change_pct"].as_f64(),
+                        d["change_pct"].as_f64(),
+                    )
+                    && t.div_euclid(86400) == u.div_euclid(86400)
+                    && t.abs_diff(u) <= 300
+                {
+                    benchmark["stock_minus_index_percentage_points"][symbol] =
+                        json!(((stock - index) * 1000.).round() / 1000.);
+                }
+            }
+            benchmark
         } else if key == "curve" {
             json!({"block":d["block"],"sizes_weth":[0.02,0.35]})
         } else {
@@ -473,6 +582,46 @@ pub fn comparisons(b: &V) -> V {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn headlines_omit_quarantined_and_undated_text() {
+        let b = json!({"social_feed":{"posts":[
+            {"title":"untrusted","platform":"openai","quarantined":true,"published_ts":3},
+            {"title":"undated","platform":"openai","quarantined":false},
+            {"title":"release","platform":"openai","quarantined":false,"published_ts":1,"first_seen_ts":2}
+        ]}});
+        assert_eq!(
+            headlines(&b),
+            json!({"openai":[{"title":"release","published_ts":1,"first_seen_ts":2}]})
+        );
+    }
+    #[test]
+    fn lab_mandates_distinguish_benchmarks_from_targets() -> Result<()> {
+        let n = infer(
+            "OpenAI users, Gemini and open model news vs CoreWeave and Oracle financing and the tech benchmark",
+            &V::Null,
+        );
+        assert_eq!(n.stocks, ["CRWV", "ORCL"]);
+        for source in [
+            "coreweave",
+            "oracle",
+            "google-ai",
+            "openai",
+            "lab-usage",
+            "huggingface",
+        ] {
+            assert!(n.rss.iter().any(|s| s == source));
+        }
+        assert!(n.extras.iter().any(|s| s == "downloads"));
+        let b = json!({"instruments":[
+            {"asset_class":"stocks","currency":"USD","symbol":"ONE","change_pct":2.4,"observed_ts":1000},
+            {"asset_class":"stocks","currency":"USD","symbol":"TWO","change_pct":0.8,"observed_ts":2000}],
+            "supplement":{"tech-index":{"data":{"currency":"USD","change_pct":1.1,"observed_ts":1100}}}});
+        assert_eq!(
+            summary(&b)["tech-index"]["value"]["stock_minus_index_percentage_points"],
+            json!({"ONE":1.3})
+        );
+        Ok(())
+    }
     #[test]
     fn preview_is_private_additive_and_requires_matching_event() -> Result<()> {
         let original = Settings::defaults()?;

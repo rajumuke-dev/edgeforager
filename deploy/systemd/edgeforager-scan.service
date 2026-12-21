@@ -7,8 +7,9 @@ ConditionPathExists=%h/.edgeforager/profile.json
 Type=oneshot
 Environment=PATH=%h/.local/bin:%h/.cargo/bin:%h/.local/node/current/bin:/usr/local/cuda/bin:/usr/local/bin:/usr/bin:/bin
 UMask=0077
-ExecStart=%h/.local/bin/edgeforager watch --cycles 1 --strategy watch
-TimeoutStartSec=10min
+ExecStart=%h/.local/bin/edgeforager watch --until-idle --strategy watch
+# Each mandate has bounded network and model turns. Allow the full roster to finish.
+TimeoutStartSec=infinity
 TimeoutStopSec=60
 # Full research output stays in ~/.edgeforager/, not in the system journal.
 StandardOutput=null

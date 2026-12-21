@@ -227,7 +227,7 @@ fn tools(args: &[String]) -> Result<()> {
             "recall_lessons" => staged("lessons")?,
             "read_supplement" => snap["supplement"].clone(),
             "market_overview" => {
-                json!({"snapshot_id":snap["snapshot_id"],"asset_class":snap["asset_class"],"block_or_ts":snap["block"],"observed_utc":snap["observed_utc"],"instruments":snap["instruments"],"feed_errors":snap["feed_errors"],"coverage":crate::evidence::summary(&snap),"basis_checks":snap["reference_comparisons"],"first_seen_utc":snap["first_seen_utc"],"dex_calc":snap["deterministic_calc"]})
+                json!({"snapshot_id":snap["snapshot_id"],"asset_class":snap["asset_class"],"block_or_ts":snap["block"],"observed_utc":snap["observed_utc"],"instruments":snap["instruments"],"feed_errors":snap["feed_errors"],"coverage":crate::evidence::summary(&snap),"untrusted_headlines":crate::evidence::headlines(&snap),"basis_checks":snap["reference_comparisons"],"first_seen_utc":snap["first_seen_utc"],"dex_calc":snap["deterministic_calc"]})
             }
             "compare_sizes" => {
                 json!({"snapshot_id":snap["snapshot_id"],"block":snap["block"],"observed_utc":snap["observed_utc"],"route":snap["deterministic_calc"]["route"],"sizes":snap["deterministic_calc"]["sizes"]})

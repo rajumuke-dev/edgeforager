@@ -127,10 +127,10 @@ struct Collection {
     topics: Option<String>,
     #[arg(long)]
     hacker_news: Option<bool>,
-    /// Supplemental feeds (macro,releases,books,execution,reference)
+    /// Supplemental feeds (macro,releases,books,execution,reference,tech-index,downloads)
     #[arg(long)]
     extras: Option<String>,
-    /// Approved RSS feeds (fed,cpi,jobs,markets,hn). Use an empty string to disable
+    /// Approved RSS feeds (fed,cpi,jobs,markets,hn,openai,anthropic,google-ai,huggingface,coreweave,oracle,lab-usage). Use an empty string to disable
     #[arg(long)]
     rss: Option<String>,
     #[arg(long)]

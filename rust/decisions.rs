@@ -311,6 +311,16 @@ pub fn validate(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
             .join(format!("{}.json", strval(&card["card_id"]))),
         &card,
     )?;
+    // A mandate's most recent check can fall outside the ranked window.
+    // Save only a pointer. A failed index write must not block delivery.
+    if let Some(id) = card["mandate_id"].as_str() {
+        let path = state()
+            .join("audit/mandates")
+            .join(format!("{}.json", crate::digest(id)));
+        if let Err(e) = save_json(path, &card["card_id"]) {
+            eprintln!("Could not index the mandate decision. {e}");
+        }
+    }
     Ok(card)
 }
 

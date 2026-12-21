@@ -138,6 +138,26 @@ pub fn save(data: &V) -> Result<V> {
                 !q.is_empty() && q.len() <= 4096,
                 "Write between 1 and 4096 bytes of instructions."
             );
+            if action == "create" && data["suggest_feeds"] == true {
+                // Use only local deterministic suggestions for this paused
+                // draft. Never silently import another mandate's public terms.
+                let mut empty = Settings::defaults()?;
+                empty.markets.clear();
+                empty.hacker_news = false;
+                empty.base_status = false;
+                let needs = crate::evidence::requirements(q);
+                let identified = needs["base"] == true
+                    || needs["events"] == true
+                    || ["stocks", "commodities"]
+                        .iter()
+                        .any(|k| needs[k].as_array().is_some_and(|a| !a.is_empty()));
+                if identified {
+                    let mut plan = crate::evidence::suggest(q, &empty, &V::Null)?;
+                    list[index].settings = serde_json::from_value(plan["settings"].take())?;
+                    let shared = list[0].settings.clone();
+                    list[index].shared_schedule(&shared);
+                }
+            }
             list[index].name = name.to_owned();
             list[index].question = q.to_owned();
         }

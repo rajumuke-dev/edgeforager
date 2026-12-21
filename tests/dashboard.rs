@@ -165,6 +165,15 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
     change(json!({"action":"delete","id":id,"revision":active["revision"]}))?.error_for_status()?;
     assert_eq!(roster()?, initial);
     assert_eq!(fs::read(home.join("profile.json"))?, profile);
+    let inferred=change(json!({"action":"create","from":"default","revision":initial[0]["revision"],
+        "name":"Infrastructure","suggest_feeds":true,"question":"OpenAI users, CoreWeave loans and Oracle financing news"}))?.error_for_status()?.json::<Value>()?;
+    assert_eq!(inferred["settings"]["stocks"], json!(["CRWV", "ORCL"]));
+    assert_eq!(inferred["settings"]["markets"], json!(["stocks"]));
+    assert_eq!(inferred["settings"]["topics"], json!([]));
+    assert_eq!(inferred["settings"]["interval"], previous["interval"]);
+    assert_eq!(inferred["enabled"], false);
+    change(json!({"action":"delete","id":inferred["id"],"revision":inferred["revision"]}))?
+        .error_for_status()?;
     let suggestion=client.post(format!("{url}/api/evidence"))
         .header("Origin",&url)
         .header("X-EdgeForager",token)

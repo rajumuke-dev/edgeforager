@@ -3,7 +3,7 @@
 use super::*;
 use crate::mandates::{self, Mandate};
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -27,13 +27,15 @@ struct Group {
 }
 fn groups(roster: Vec<Mandate>) -> Result<Vec<Group>> {
     let mut groups: Vec<Group> = Vec::new();
+    let mut index = HashMap::<String, usize>::new();
     for m in roster.into_iter().filter(|m| m.enabled) {
         let full = m.settings.plan("", true)?;
         let key = serde_json::to_string(&full)?;
-        if let Some(g) = groups.iter_mut().find(|g| g.key == key) {
-            g.mandates.push(Some(m));
+        if let Some(&i) = index.get(&key) {
+            groups[i].mandates.push(Some(m));
         } else {
             let quiet = m.settings.plan("", false)?;
+            index.insert(key.clone(), groups.len());
             groups.push(Group {
                 full,
                 quiet,
@@ -49,11 +51,64 @@ fn groups(roster: Vec<Mandate>) -> Result<Vec<Group>> {
 #[derive(Default)]
 pub(super) struct Feed {
     pub pending: Mutex<Option<Sample>>,
+    // In timer mode the collector and consumer agree on which public
+    // collection started last. None closes admission, not Base rechecks.
+    timer: Option<Mutex<Option<u64>>>,
     heads: Mutex<VecDeque<V>>,
     pub closed: AtomicBool,
     pub shutdown: AtomicBool,
 }
 impl Feed {
+    pub fn new(until_idle: bool) -> Self {
+        Self {
+            timer: until_idle.then(|| Mutex::new(Some(0))),
+            ..Self::default()
+        }
+    }
+    fn begin(&self, number: u64) -> bool {
+        if let Some(timer) = &self.timer {
+            let mut latest = timer.lock().unwrap();
+            if latest.is_none() {
+                return false;
+            }
+            *latest = Some(number);
+        }
+        true
+    }
+    pub fn caught_up(&self, number: u64) -> bool {
+        let Some(timer) = &self.timer else {
+            return false;
+        };
+        let mut latest = timer.lock().unwrap();
+        if *latest != Some(number) {
+            return false;
+        }
+        *latest = None;
+        true
+    }
+    pub fn draining(&self) -> bool {
+        self.timer
+            .as_ref()
+            .is_some_and(|t| t.lock().unwrap().is_none())
+    }
+    // Keep each question's turn in the current round, but take its newest
+    // unstarted capture exactly once. Other questions can share that capture.
+    pub fn newer(&self, m: &Mandate) -> Option<(u64, Plan, V)> {
+        let mut pending = self.pending.lock().unwrap();
+        let sample = pending.as_mut()?;
+        for o in &mut sample.observations {
+            if let Some(i) = o.mandates.iter().position(|other| {
+                other
+                    .as_ref()
+                    .is_some_and(|x| x.id == m.id && x.revision() == m.revision())
+            }) {
+                let bundle = o.result.as_ref().ok()?;
+                o.mandates.remove(i);
+                return Some((sample.number, o.plan.clone(), bundle.clone()));
+            }
+        }
+        None
+    }
     fn publish(&self, sample: Sample) {
         *self.pending.lock().unwrap() = Some(sample);
     }
@@ -149,7 +204,7 @@ pub(super) fn produce(
     let mut parked = false;
     while !crate::stopping() && !feed.shutdown.load(Ordering::Relaxed) {
         let paused = watch && crate::control::paused()?;
-        let finished = cycles != 0 && count >= cycles;
+        let finished = (cycles != 0 && count >= cycles) || feed.draining();
         if finished && checkpoints.next.is_none() {
             break;
         }
@@ -157,7 +212,7 @@ pub(super) fn produce(
             next = Instant::now();
         }
         parked = paused;
-        if paused && cycles == 1 && count == 0 {
+        if paused && (cycles == 1 || feed.timer.is_some()) && count == 0 {
             break;
         }
         if !finished && !paused && Instant::now() >= next {
@@ -175,10 +230,13 @@ pub(super) fn produce(
                 }]
             };
             if requested.is_empty() {
-                if cycles != 0 {
+                if cycles != 0 || feed.timer.is_some() {
                     break;
                 }
                 next = start + Duration::from_secs(2);
+                continue;
+            }
+            if !feed.begin(count + 1) {
                 continue;
             }
             last_news.retain(|key, _| requested.iter().any(|g| g.key == *key));
@@ -198,12 +256,12 @@ pub(super) fn produce(
                     if news {
                         last_news.insert(g.key, start);
                     }
-                    if plan.asset() == "crypto" {
-                        let t = b["raw_quotes"]["t"].as_i64().context("Missing Base time")?;
-                        if (now() - decisions::CAPTURE_AGE..=now()).contains(&t) {
-                            checkpoints.primary(t);
-                            feed.record(b);
-                        }
+                    if plan.asset() == "crypto"
+                        && let Some(t) = b["raw_quotes"]["t"].as_i64()
+                        && (now() - decisions::CAPTURE_AGE..=now()).contains(&t)
+                    {
+                        checkpoints.primary(t);
+                        feed.record(b);
                     }
                 }
                 observations.push(Observation {
@@ -239,6 +297,61 @@ pub(super) fn produce(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timer_drains_only_after_overlapping_collections_finish() {
+        let timer = Feed::new(true);
+        assert!(timer.begin(1));
+        assert!(timer.begin(2));
+        assert!(!timer.caught_up(1));
+        assert!(!timer.draining());
+        assert!(timer.caught_up(2));
+        assert!(!timer.begin(3));
+        assert!(!timer.shutdown.load(Ordering::Relaxed));
+        let continuous = Feed::new(false);
+        assert!(continuous.begin(1));
+        assert!(!continuous.caught_up(1));
+        assert!(continuous.begin(2));
+    }
+    #[test]
+    fn many_mandates_refresh_without_duplicate_work_or_starvation() -> Result<()> {
+        let base = Settings::defaults()?;
+        let roster = (0..300)
+            .map(|i| Mandate {
+                id: i.to_string(),
+                name: format!("Study {i}"),
+                question: format!("Private question {i}"),
+                enabled: true,
+                settings: base.clone(),
+            })
+            .collect::<Vec<_>>();
+        let mut grouped = groups(roster.clone())?;
+        assert_eq!(grouped.len(), 1);
+        let shared = grouped.pop().unwrap();
+        let feed = Feed::new(true);
+        for number in [2, 3] {
+            feed.publish(Sample {
+                number,
+                observations: vec![Observation {
+                    mandates: shared.mandates.clone(),
+                    plan: shared.full.clone(),
+                    result: Ok(json!({"fresh":number})),
+                }],
+            });
+        }
+        let mut changed = roster[1].clone();
+        changed.question = "edited".into();
+        assert!(feed.newer(&changed).is_none());
+        for m in roster.iter().skip(1) {
+            let (n, _, v) = feed.newer(m).unwrap();
+            assert_eq!(n, 3);
+            assert_eq!(v["fresh"], 3);
+            assert!(feed.newer(m).is_none());
+        }
+        let round = feed.pending.lock().unwrap().take().unwrap();
+        assert_eq!(round.observations[0].mandates.len(), 1);
+        assert_eq!(round.observations[0].mandates[0].as_ref().unwrap().id, "0");
+        Ok(())
+    }
     #[test]
     fn separate_questions_share_only_identical_public_plans() -> Result<()> {
         let m = Mandate {
