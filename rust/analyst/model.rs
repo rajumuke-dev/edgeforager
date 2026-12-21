@@ -409,11 +409,13 @@ impl Model {
         }
     }
     pub fn chat(&self, mut data: V, timeout: Duration) -> Result<(bool, Vec<u8>)> {
+        // Waiting for scan priority consumes the guest's remaining turn.
+        let deadline = Instant::now() + timeout;
         self.check()?;
         data["model"] = self.spec["alias"].clone();
         let body = serde_json::to_vec(&data)?;
         if self.study {
-            yield_to_scans()?;
+            yield_to_scans(deadline)?;
             self.check()?;
         }
         let start = Instant::now();
@@ -429,8 +431,8 @@ impl Model {
             };
             let response = request
                 .timeout(
-                    timeout
-                        .checked_sub(start.elapsed())
+                    deadline
+                        .checked_duration_since(Instant::now())
                         .context("Turn timed out")?,
                 )
                 .body(body)
@@ -507,13 +509,12 @@ fn completed(raw: &[u8]) -> bool {
             .is_some_and(|s| s.trim() == "[DONE]")
     })
 }
-pub(super) fn yield_to_scans() -> Result<()> {
+pub(super) fn yield_to_scans(until: Instant) -> Result<()> {
     fs::create_dir_all(state())?;
     let lock = fs::OpenOptions::new()
         .append(true)
         .create(true)
         .open(state().join("scan-priority.lock"))?;
-    let until = Instant::now() + Duration::from_secs(90);
     loop {
         ensure!(!crate::stopping(), "Study cancelled");
         match lock.try_lock() {

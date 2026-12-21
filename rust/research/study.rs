@@ -191,6 +191,13 @@ struct Trigger {
     card_id: String,
 }
 
+// Only scheduled work has to fit a scan window, including broker shutdown.
+fn turn_seconds(window: Option<Duration>) -> u64 {
+    window.map_or(analyst::MAX_TURN_SECONDS, |t| {
+        t.as_secs().saturating_sub(45)
+    })
+}
+
 fn execute(
     mut args: ResearchArgs,
     automatic: Option<(Trigger, Instant, History, Plan)>,
@@ -247,15 +254,7 @@ fn execute(
                 .unwrap_or("WETH"),
         )
     };
-    // Leave the broker's shutdown allowance inside the live scan deadline.
-    let remaining = || {
-        deadline.map_or(240, |t| {
-            t.saturating_duration_since(Instant::now())
-                .as_secs()
-                .saturating_sub(45)
-                .min(240)
-        })
-    };
+    let remaining = || turn_seconds(deadline.map(|t| t.saturating_duration_since(Instant::now())));
     let mut review = V::Null;
     let result = (|| -> Result<V> {
         let manifest = if let Some(p) = &panel {
@@ -813,6 +812,13 @@ pub fn swarm(args: SwarmArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn manual_turns_have_no_scan_window_and_automatic_turns_reserve_shutdown() {
+        assert_eq!(turn_seconds(None), analyst::MAX_TURN_SECONDS);
+        assert_eq!(turn_seconds(Some(Duration::from_secs(100))), 55);
+        assert_eq!(turn_seconds(Some(Duration::from_secs(12))), 0);
+    }
+
     #[test]
     fn missing_next_time_requires_an_unambiguous_relative_timer() {
         let timer = json!({"last":1_000_000_000u64,"passed":600_000_000,"next":null});

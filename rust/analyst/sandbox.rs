@@ -217,7 +217,10 @@ impl Sandbox {
         verify: bool,
     ) -> Result<V> {
         model.check()?;
-        ensure!((1..=1800).contains(&timeout), "Invalid agent timeout");
+        ensure!(
+            (1..=MAX_TURN_SECONDS).contains(&timeout),
+            "Invalid agent timeout"
+        );
         let session = Uuid::new_v4().to_string();
         let mut cfg = config(&model.spec, model.provider());
         if role == "validator" {
@@ -276,7 +279,9 @@ impl Sandbox {
                     if verify && completed == 0 {
                         probes["analyst"] = self.process()?;
                     }
-                    let budget = Duration::from_secs(limit);
+                    // The extra process grace is for returning results and cleanup.
+                    // An inference finishing in that window has no waiting guest.
+                    let budget = Duration::from_secs(timeout);
                     let time = chat_budget(role, budget, start.elapsed())?;
                     let requested = Instant::now();
                     let (stream, reply) = match model.chat(chat, time) {

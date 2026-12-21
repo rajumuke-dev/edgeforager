@@ -25,6 +25,7 @@ use std::{
 pub use triage::{candidate, triage_social};
 use uuid::Uuid;
 
+pub(crate) const MAX_TURN_SECONDS: u64 = 1800;
 const TOOLS: [&str; 5] = ["read", "write", "edit", "exec", "process"];
 const WORKER: &str = "/sandbox/agent";
 const INPUTS: &str = "/sandbox/inputs";
@@ -142,7 +143,7 @@ pub(crate) fn verify_in_c(job: &V) -> Result<V> {
 pub struct Study(Model);
 impl Study {
     pub fn new(model: &str) -> Result<Self> {
-        model::yield_to_scans()?;
+        model::yield_to_scans(Instant::now() + Duration::from_secs(90))?;
         Ok(Self(Model::new(model, None, true)?))
     }
     pub fn design_test(&self, challenge: &V) -> Result<V> {
