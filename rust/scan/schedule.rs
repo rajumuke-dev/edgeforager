@@ -54,6 +54,38 @@ fn groups(roster: Vec<Mandate>) -> Result<Vec<Group>> {
 }
 
 const STAGGER_SECONDS: u64 = 90;
+const TIMER_JITTER_GRACE_SECONDS: u64 = 5;
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct PersistedSchedule {
+    #[serde(default)]
+    mandates: HashMap<String, i64>,
+    #[serde(default)]
+    news: HashMap<String, i64>,
+}
+
+impl PersistedSchedule {
+    fn path() -> std::path::PathBuf {
+        state().join("schedule.json")
+    }
+    fn load() -> Self {
+        let path = Self::path();
+        if !path.is_file() {
+            return Self::default();
+        }
+        crate::read_json(&path)
+            .ok()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default()
+    }
+    fn save(&self) {
+        if let Ok(v) = serde_json::to_value(self)
+            && let Err(err) = save_json(Self::path(), &v)
+        {
+            eprintln!("Could not save schedule state. {err:#}");
+        }
+    }
+}
 
 struct Slot {
     interval: u64,
@@ -73,8 +105,11 @@ impl Cadence {
         &mut self,
         roster: Vec<Mandate>,
         clock: Instant,
+        wall_clock: i64,
+        persisted: Option<&HashMap<String, i64>>,
         override_interval: Option<u64>,
         stagger: bool,
+        timer_mode: bool,
     ) -> Vec<Mandate> {
         let mut active: Vec<Mandate> = roster.into_iter().filter(|m| m.enabled).collect();
         active.sort_by(|a, b| {
@@ -90,10 +125,27 @@ impl Cadence {
         for (idx, m) in active.into_iter().enumerate() {
             let step = override_interval.unwrap_or(m.settings.interval).max(1);
             let slot = self.slots.entry(m.id.clone()).or_insert_with(|| {
-                let offset = if stagger && total > 1 && idx > 0 {
-                    (idx as u64 * STAGGER_SECONDS).min(step / 2)
-                } else {
-                    0
+                let remaining = persisted
+                    .and_then(|map| map.get(&m.id).copied())
+                    .map(|last_ts| {
+                        let elapsed = (wall_clock - last_ts).max(0) as u64;
+                        let grace = if timer_mode && step >= 60 {
+                            TIMER_JITTER_GRACE_SECONDS
+                        } else {
+                            0
+                        };
+                        if elapsed + grace >= step {
+                            0
+                        } else {
+                            step - elapsed
+                        }
+                    });
+                let offset = match remaining {
+                    Some(rem) if rem > 0 => rem,
+                    _ if stagger && total > 1 && idx > 0 => {
+                        (idx as u64 * STAGGER_SECONDS).min(step / 2)
+                    }
+                    _ => 0,
                 };
                 Slot {
                     interval: step,
@@ -161,6 +213,7 @@ impl Feed {
     pub fn newer(&self, m: &Mandate) -> Option<(u64, Plan, V)> {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         let sample = pending.as_mut()?;
+        let mut found = None;
         for o in &mut sample.observations {
             if let Some(i) = o.mandates.iter().position(|other| {
                 other
@@ -169,10 +222,17 @@ impl Feed {
             }) {
                 let bundle = o.result.as_ref().ok()?;
                 o.mandates.remove(i);
-                return Some((sample.number, o.plan.clone(), bundle.clone()));
+                found = Some((sample.number, o.plan.clone(), bundle.clone()));
+                break;
             }
         }
-        None
+        if found.is_some() {
+            sample.observations.retain(|o| !o.mandates.is_empty());
+            if sample.observations.is_empty() {
+                *pending = None;
+            }
+        }
+        found
     }
     fn publish(&self, sample: Sample) {
         let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -285,13 +345,23 @@ pub(super) fn produce(
     let mut bursts = collection::Bursts::default();
     let mut checkpoints = Checkpoints::default();
     let mut cadence = Cadence::default();
-    let mut last_news = std::collections::HashMap::<String, Instant>::new();
+    let roster_mode = watch && market.is_empty();
+    let timer_mode = feed.timer.is_some();
+    let persist = roster_mode && timer_mode && cycles == 0 && interval.is_none();
+    let stagger = roster_mode && cycles == 0 && !timer_mode && interval.is_none();
+    let mut persisted = if persist {
+        PersistedSchedule::load()
+    } else {
+        PersistedSchedule::default()
+    };
+    let mut last_news = std::collections::HashMap::<String, i64>::new();
+    if persist {
+        last_news = persisted.news.clone();
+    }
     let mut next = Instant::now();
     let mut next_roster_poll = Instant::now();
     let mut count = 0;
     let mut parked = false;
-    let roster_mode = watch && market.is_empty();
-    let stagger = roster_mode && cycles == 0 && feed.timer.is_none() && interval.is_none();
     while !crate::stopping() && !feed.shutdown.load(Ordering::Relaxed) {
         let paused = watch && crate::control::paused()?;
         let finished = (cycles != 0 && count >= cycles) || feed.draining();
@@ -304,7 +374,7 @@ pub(super) fn produce(
             cadence.reset();
         }
         parked = paused;
-        if paused && (cycles == 1 || feed.timer.is_some()) && count == 0 {
+        if paused && (cycles == 1 || timer_mode) && count == 0 {
             break;
         }
         let check_now = Instant::now();
@@ -317,25 +387,42 @@ pub(super) fn produce(
             };
         if ready {
             let start = Instant::now();
+            let wall = now();
             let s = Settings::load()?;
-            let (requested, active_keys) = if roster_mode {
+            let (requested, active_keys, active_ids) = if roster_mode {
                 next_roster_poll = start + Duration::from_secs(1);
                 let roster = mandates::load()?;
                 let enabled_groups = groups(roster.clone())?;
                 if enabled_groups.is_empty() {
-                    if cycles != 0 || feed.timer.is_some() {
+                    if cycles != 0 || timer_mode {
                         break;
                     }
                     next_roster_poll = start + Duration::from_secs(2);
                     continue;
                 }
+                let active_ids: std::collections::HashSet<String> = roster
+                    .iter()
+                    .filter(|m| m.enabled)
+                    .map(|m| m.id.clone())
+                    .collect();
                 let active_keys: std::collections::HashSet<String> =
                     enabled_groups.into_iter().map(|g| g.key).collect();
-                let due = cadence.due(roster, start, interval, stagger);
+                let due = cadence.due(
+                    roster,
+                    start,
+                    wall,
+                    persist.then_some(&persisted.mandates),
+                    interval,
+                    stagger,
+                    timer_mode,
+                );
                 if due.is_empty() {
+                    if timer_mode && count == 0 {
+                        break;
+                    }
                     continue;
                 }
-                (groups(due)?, active_keys)
+                (groups(due)?, active_keys, active_ids)
             } else {
                 let full = s.plan(market, true)?;
                 let key = serde_json::to_string(&full)?;
@@ -350,27 +437,45 @@ pub(super) fn produce(
                         news_interval: s.news_interval,
                     }],
                     active_keys,
+                    std::collections::HashSet::new(),
                 )
             };
             if !feed.begin(count + 1) {
                 continue;
             }
             last_news.retain(|key, _| active_keys.contains(key));
+            if persist {
+                persisted.mandates.retain(|id, _| active_ids.contains(id));
+                persisted.news.retain(|key, _| active_keys.contains(key));
+            }
             count += 1;
             let mut observations = vec![];
             for g in requested {
                 if crate::stopping() || feed.shutdown.load(Ordering::Relaxed) {
                     break;
                 }
+                let news_grace = if timer_mode && g.news_interval >= 60 {
+                    TIMER_JITTER_GRACE_SECONDS
+                } else {
+                    0
+                };
                 let news = last_news
                     .get(&g.key)
-                    .is_none_or(|t| t.elapsed().as_secs() >= g.news_interval);
+                    .is_none_or(|&t| (wall - t).max(0) as u64 + news_grace >= g.news_interval);
                 let plan = if news { g.full } else { g.quiet };
                 eprintln!("Public cycle {count} · {} · news {news}", plan.asset());
                 let result = bursts.collect(&plan, specialist);
                 if let Ok(b) = &result {
                     if news {
-                        last_news.insert(g.key, start);
+                        last_news.insert(g.key.clone(), wall);
+                        if persist {
+                            persisted.news.insert(g.key.clone(), wall);
+                        }
+                    }
+                    if persist {
+                        for m in g.mandates.iter().flatten() {
+                            persisted.mandates.insert(m.id.clone(), wall);
+                        }
                     }
                     if plan.asset() == "crypto"
                         && let Some(t) = b["raw_quotes"]["t"].as_i64()
@@ -385,6 +490,9 @@ pub(super) fn produce(
                     plan,
                     result,
                 });
+            }
+            if persist {
+                persisted.save();
             }
             observations.sort_by_key(|o| o.plan.asset() != "crypto");
             // Observe a pause that arrived during collection before handing
@@ -554,43 +662,149 @@ mod tests {
         let mut cadence = Cadence::default();
         let ids = |list: Vec<Mandate>| list.into_iter().map(|m| m.id).collect::<Vec<_>>();
         // At t0 only the shortest-interval mandate fires immediately; others stagger.
-        assert_eq!(ids(cadence.due(roster.clone(), t0, None, true)), ["dex"]);
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0 + Duration::from_secs(89), None, true)),
+            ids(cadence.due(roster.clone(), t0, 1000, None, None, true, false)),
+            ["dex"]
+        );
+        assert_eq!(
+            ids(cadence.due(
+                roster.clone(),
+                t0 + Duration::from_secs(89),
+                1089,
+                None,
+                None,
+                true,
+                false
+            )),
             Vec::<String>::new()
         );
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0 + Duration::from_secs(90), None, true)),
+            ids(cadence.due(
+                roster.clone(),
+                t0 + Duration::from_secs(90),
+                1090,
+                None,
+                None,
+                true,
+                false
+            )),
             ["comm"]
         );
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0 + Duration::from_secs(180), None, true)),
+            ids(cadence.due(
+                roster.clone(),
+                t0 + Duration::from_secs(180),
+                1180,
+                None,
+                None,
+                true,
+                false
+            )),
             ["ai"]
         );
         // At t0+300 only dex fires again; comm and ai stay on their staggered phases.
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0 + Duration::from_secs(300), None, true)),
+            ids(cadence.due(
+                roster.clone(),
+                t0 + Duration::from_secs(300),
+                1300,
+                None,
+                None,
+                true,
+                false
+            )),
             ["dex"]
         );
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0 + Duration::from_secs(1200), None, true)),
+            ids(cadence.due(
+                roster.clone(),
+                t0 + Duration::from_secs(1200),
+                2200,
+                None,
+                None,
+                true,
+                false
+            )),
             ["dex"]
         );
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0 + Duration::from_secs(1290), None, true)),
+            ids(cadence.due(
+                roster.clone(),
+                t0 + Duration::from_secs(1290),
+                2290,
+                None,
+                None,
+                true,
+                false
+            )),
             ["comm"]
         );
         // Shortening an interval clamps next_due so the edit takes effect promptly.
         let mut faster_ai = ai.clone();
         faster_ai.settings.interval = 60;
-        let updated = vec![dex, comm, faster_ai];
+        let updated = vec![dex.clone(), comm.clone(), faster_ai];
         assert_eq!(
-            ids(cadence.due(updated.clone(), t0 + Duration::from_secs(1300), None, true)),
+            ids(cadence.due(
+                updated.clone(),
+                t0 + Duration::from_secs(1300),
+                2300,
+                None,
+                None,
+                true,
+                false
+            )),
             Vec::<String>::new()
         );
         assert_eq!(
-            ids(cadence.due(updated, t0 + Duration::from_secs(1360), None, true)),
+            ids(cadence.due(
+                updated,
+                t0 + Duration::from_secs(1360),
+                2360,
+                None,
+                None,
+                true,
+                false
+            )),
             ["ai"]
+        );
+        // Persisted schedule across separate systemd timer invocations (--until-idle).
+        let mut persisted = HashMap::new();
+        persisted.insert("dex".into(), 1000);
+        persisted.insert("comm".into(), 1000);
+        persisted.insert("ai".into(), 1000);
+        let mut fresh_process = Cadence::default();
+        // 296s later (within 5s timer jitter grace): only dex (300s) is due.
+        assert_eq!(
+            ids(fresh_process.due(
+                roster.clone(),
+                t0,
+                1296,
+                Some(&persisted),
+                None,
+                false,
+                true
+            )),
+            ["dex"]
+        );
+        // 1200s later: dex and comm are due; ai (1800s) is still skipped.
+        let mut fresh_process_2 = Cadence::default();
+        assert_eq!(
+            ids(fresh_process_2.due(
+                roster.clone(),
+                t0,
+                2200,
+                Some(&persisted),
+                None,
+                false,
+                true
+            )),
+            ["dex", "comm"]
+        );
+        // 1800s later: all three are due.
+        let mut fresh_process_3 = Cadence::default();
+        assert_eq!(
+            ids(fresh_process_3.due(roster, t0, 2800, Some(&persisted), None, false, true)),
+            ["dex", "comm", "ai"]
         );
         Ok(())
     }

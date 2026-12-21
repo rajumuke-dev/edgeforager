@@ -228,27 +228,54 @@ fn compact_social(feed: &V) -> V {
             out.insert(k.clone(), v.clone());
         }
     }
-    let mut posts: Vec<&V> = obj
+    let mut by_platform: std::collections::BTreeMap<&str, Vec<&V>> =
+        std::collections::BTreeMap::new();
+    let mut total = 0usize;
+    for p in obj
         .get("posts")
         .and_then(V::as_array)
         .into_iter()
         .flatten()
         .filter(|p| p["quarantined"] != true)
-        .collect();
-    posts.sort_by_key(|p| {
-        std::cmp::Reverse(
-            p["published_ts"]
+    {
+        total += 1;
+        let key = p["platform"].as_str().unwrap_or("");
+        by_platform.entry(key).or_default().push(p);
+    }
+    for group in by_platform.values_mut() {
+        group.sort_by_key(|p| {
+            let noise = p["triage"]["relevance"].as_str() == Some("noise");
+            let ts = p["published_ts"]
                 .as_i64()
                 .or_else(|| p["created_utc"].as_i64())
                 .or_else(|| p["first_seen_ts"].as_i64())
-                .unwrap_or(0),
-        )
-    });
-    let total = posts.len();
-    let omitted = total.saturating_sub(MAX_SOCIAL_POSTS);
-    let compact: Vec<V> = posts
+                .unwrap_or(0);
+            (noise, std::cmp::Reverse(ts))
+        });
+    }
+    let mut selected: Vec<&V> = Vec::with_capacity(MAX_SOCIAL_POSTS.min(total));
+    let mut queues: Vec<std::collections::VecDeque<&V>> = by_platform
+        .into_values()
+        .map(std::collections::VecDeque::from)
+        .collect();
+    while selected.len() < MAX_SOCIAL_POSTS {
+        let mut progressed = false;
+        for q in &mut queues {
+            if let Some(p) = q.pop_front() {
+                selected.push(p);
+                progressed = true;
+                if selected.len() == MAX_SOCIAL_POSTS {
+                    break;
+                }
+            }
+        }
+        if !progressed {
+            break;
+        }
+    }
+    let omitted = total.saturating_sub(selected.len());
+    let compact: Vec<V> = selected
         .into_iter()
-        .take(MAX_SOCIAL_POSTS)
         .map(|p| {
             let mut item = serde_json::Map::new();
             for key in ["id", "platform", "source", "title", "first_seen_ts"] {
@@ -498,6 +525,33 @@ mod tests {
             kept[0]["excerpt"].as_str().unwrap().chars().count(),
             MAX_EXCERPT_CHARS + 3
         );
+    }
+
+    #[test]
+    fn compact_social_balances_platforms_so_noisy_feeds_cannot_crowd_out_primary() {
+        let mut posts = Vec::new();
+        for i in 0..25 {
+            posts.push(json!({
+                "id": format!("cnbc-{i}"),
+                "platform": "markets",
+                "title": format!("CNBC {i}"),
+                "published_ts": 5000 + i,
+                "quarantined": false,
+                "triage": {"relevance": "noise"}
+            }));
+        }
+        posts.push(json!({
+            "id": "fed-1",
+            "platform": "fed",
+            "title": "FOMC Statement",
+            "published_ts": 1000,
+            "quarantined": false,
+            "triage": {"relevance": "signal"}
+        }));
+        let out = compact_social(&json!({"posts": posts}));
+        let kept = out["posts"].as_array().unwrap();
+        assert_eq!(kept.len(), MAX_SOCIAL_POSTS);
+        assert!(kept.iter().any(|p| p["id"] == "fed-1"));
     }
 
     #[test]
