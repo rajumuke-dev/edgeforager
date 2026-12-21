@@ -13,6 +13,7 @@
     <script defer src="/timeline.js"></script>
     <script defer src="/reports.js"></script>
     <script defer src="/validation.js"></script>
+    <script defer src="/research-status.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -22,27 +23,17 @@
         <a class="brand" href="#/findings"
           ><img src="/logo.svg" alt="EdgeForager" width="188" height="41"
         /></a>
-        <nav>
-          <button data-view="findings" class="on">Findings <span id="count"></span></button
-          ><button data-view="validation">Validation</button><button data-view="reports">Reports</button
-          ><button data-view="collection">Collection</button
-          ><button data-view="private">Private instructions</button
-          ><button data-view="system">Activity</button>
+        <nav aria-label="Main">
+          <button data-view="findings" class="on">Findings <span id="count"></span></button>
+          <button data-view="validation">Test an idea</button>
+          <button data-view="collection">Settings</button>
+          <button data-view="system">Activity</button>
         </nav>
-        <span class="local"
-          ><svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-          >
-            <rect x="3" y="4" width="18" height="13" rx="2" />
-            <path d="M8 21h8m-4-4v4" /></svg
-          >Local dashboard</span
-        >
+        <a class="local" id="run-status" href="#/system" data-state="checking" title="View activity">
+          <span class="run-dot" aria-hidden="true"></span>
+          <span role="status" aria-atomic="true"><strong id="run-label">Checking…</strong>
+            <span id="run-detail">Local dashboard</span></span>
+        </a>
       </header>
       <div class="wrap banner">
         <div class="pitch">
@@ -53,7 +44,7 @@
             <button class="primary" id="research-toggle" hidden></button>
             <button id="research-stop" aria-label="Stop research" hidden>Stop</button>
             <a href="#/collection"
-              >Edit collection
+              >Edit data feeds
               <svg
                 width="18"
                 height="18"
@@ -79,16 +70,85 @@
     <div class="wrap content">
       <div id="message" role="alert" hidden></div>
       <main>
-        <section id="findings">
-          <div class="line">
-            <h2>Ranked findings</h2>
-            <span id="markets"></span>
-          </div>
+        <div class="subnav" role="navigation" aria-label="Findings" data-parent="findings" hidden>
+          <a href="#/findings">Ranked findings</a>
+          <a href="#/reports">Saved reports</a>
+          <span id="markets"></span>
+        </div>
+        <div class="subnav" role="navigation" aria-label="Settings" data-parent="collection" hidden>
+          <a href="#/collection">Data feeds</a>
+          <a href="#/private">Private instructions</a>
+          <a href="#/alerts">Alerts</a>
+        </div>
+        <section id="findings" aria-label="Ranked findings">
           <div id="cards"></div>
+        </section>
+        <section id="alerts" hidden>
+          <div class="line">
+            <h2>Telegram alerts</h2>
+            <span class="tag" id="a-state">Checking owner…</span>
+          </div>
+          <p id="a-route"></p>
+          <div class="layout">
+            <form id="a-form" hidden autocomplete="off">
+              <article>
+                <div class="line"><b>When to notify me</b></div>
+                <div id="a-mode" role="group" aria-label="Delivery frequency">
+                  <button type="button" data-mode="instant">Immediate</button>
+                  <button type="button" data-mode="daily">Daily digest</button>
+                  <button type="button" data-mode="muted">Muted</button>
+                </div>
+                <p id="a-description"></p>
+                <div class="a-fields">
+                  <label>Minimum score
+                    <input type="number" min="45" max="100" id="a-score" step="any" required />
+                  </label>
+                  <label id="a-wait">Cooldown in minutes
+                    <input type="number" min="1" max="1440" id="a-minutes" step="any" required />
+                  </label>
+                </div>
+                <label class="check"><input type="checkbox" id="a-private" />Send a private reminder only</label>
+                <small>Only fresh, validated findings that fit your portfolio qualify. Holdings, position sizes and analyst notes stay local.</small>
+              </article>
+              <article>
+                <div class="line"><b>Owner approval</b></div>
+                <p>Run <code>edgeforager alerts code</code> on the Spark. The code works once and expires in five minutes.</p>
+                <div id="a-actions">
+                  <input id="a-code" type="password" autocomplete="off" aria-label="Owner code" placeholder="One-time code" required />
+                  <button class="primary" id="a-save">Save alerts</button>
+                </div>
+                <small id="a-result" role="status"></small>
+              </article>
+            </form>
+            <div>
+              <article class="preview" id="a-card" hidden>
+                <div class="eyebrow">Phone preview</div>
+                <div id="a-bubble">
+                  <img src="/mo-solo.png" width="52" height="52" alt="" />
+                  <div><strong>EdgeForager</strong><p id="a-text"></p></div>
+                </div>
+                <small id="a-disclosure"></small>
+              </article>
+              <article>
+                <div class="line"><b>Private delivery</b></div>
+                <p id="a-receipt"></p>
+                <p id="a-test">Send a test from the Spark with <code>edgeforager alerts test</code>.</p>
+                <details id="a-pair">
+                  <summary>Pair a dedicated bot</summary>
+                  <ol>
+                    <li>In Telegram, open @BotFather and use <code>/newbot</code>. Use <code>/setjoingroups</code> to disable groups.</li>
+                    <li>Open the new bot and tap <strong>Start</strong>.</li>
+                    <li>Run <code>edgeforager alerts pair</code> on the Spark. Enter the new token at the hidden prompt, then confirm the code on your phone.</li>
+                  </ol>
+                  <small>Use a new bot. Keep its token out of chats and command arguments. Pairing replaces the alert sender.</small>
+                </details>
+              </article>
+            </div>
+          </div>
         </section>
         <section id="validation" hidden>
           <div class="line">
-            <h2>Validate an idea</h2>
+            <h2>Test an idea</h2>
             <span class="tag">OpenShell C · Private</span>
           </div>
           <p>
@@ -228,12 +288,12 @@
         </section>
         <section id="collection" hidden>
           <div class="line">
-            <h2>Collection settings</h2>
+            <h2>Data feeds and schedule</h2>
             <span class="tag">OpenShell A</span>
           </div>
           <p>
             Choose what to request from your data feeds. Providers can see the symbols, topics and timing. Keep
-            personal details in Private instructions.
+            personal details in <a class="report-link" href="#/private">Private instructions</a>.
           </p>
           <form id="public-form">
             <div class="layout">
@@ -364,11 +424,7 @@
             </fieldset>
           </form>
         </section>
-        <section id="reports" hidden>
-          <div class="line">
-            <h2>Research reports</h2>
-            <span class="tag">Local archive</span>
-          </div>
+        <section id="reports" aria-label="Saved reports" hidden>
           <p id="report-status" role="status">Loading reports…</p>
           <div class="report-layout">
             <aside>
@@ -390,8 +446,9 @@
         <section id="system" hidden>
           <div class="line">
             <h2>Activity</h2>
-            <a class="report-link" href="#/reports">Research reports →</a>
+            <a class="report-link" href="#/alerts">Alert settings →</a>
           </div>
+          <p id="system-status">Checking the latest activity…</p>
           <div class="grid" id="metrics"></div>
           <h2>Model catalog</h2>
           <div id="models"></div>

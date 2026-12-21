@@ -28,7 +28,7 @@ Open [the local dashboard](http://127.0.0.1:18895/) and keep it private. Run oth
 
 ## Choose what to collect
 
-In **Collection**, select the markets, enter public symbols and topics, then inspect **Public request preview** before choosing **Save collection**. Saving settings does not launch a scan. Providers can see requested symbols, topics and timing. Keep sensitive criteria in **Private instructions**.
+In **Settings → Data feeds**, select the markets, enter public symbols and topics, then inspect **Public request preview** before choosing **Save collection**. Saving settings does not launch a scan. Providers can see requested symbols, topics and timing. Keep sensitive criteria in **Settings → Private instructions**.
 
 | Control | Available choices |
 |---|---|
@@ -98,7 +98,7 @@ A single run uses deterministic screening by default. `--live-decision` requests
 
 ### Change the research rules
 
-Save the analyst's question in **Private instructions**. Restart any active watcher after changing the mandate, model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
+Save the analyst's question in **Settings → Private instructions**. Restart any active watcher after changing the mandate, model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
 
 ```bash
 ./edgeforager config show
@@ -129,9 +129,22 @@ Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan require
 
 Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data directory. It rereads the public settings each cycle. A command-line `--interval` takes precedence. News runs on the first cycle, after relevant plan changes and on the first eligible cycle after the news interval. Slow public feeds can exceed the target interval. Missed collection slots are skipped. The watcher reuses the selected model. Local specialist screening depends on the saved profile and can be disabled with `--no-live-decision`.
 
-### Connect Telegram or WhatsApp
+### Private Telegram alerts
 
-Run `./edgeforager setup --alerts-only` and select the account, destination and message type. Opting into a setup test sends a real message. Select **Local only** to stop external delivery. The host rereads notification settings before delivery. Templates omit holdings, private sizes and analyst prose. The topic and timing can still disclose interests.
+Open [Settings → Alerts](http://127.0.0.1:18895/#/alerts) on the host. New profiles start with local delivery only. The preview uses an illustrative quote. It never sends a message.
+
+* **Immediate** sends each qualifying market once per cooldown. The defaults are a score of 70 or higher and 60 minutes per market.
+* **Daily digest** counts distinct qualifying markets in a 24-hour period ending at 08:00 UTC. The first completed watch cycle after the cutoff checks the previous period and skips empty days. A paused scanner cannot send a digest. Only the most recent complete period is eligible. Changes to the destination or settings can exclude earlier observations.
+* **Muted** pauses automatic delivery. A manual test still sends a real message.
+* **Send a private reminder only** omits public market details and counts. Telegram still sees the time and destination. The other templates share public market facts or the digest count. Holdings, order sizes and analyst text stay out of alerts.
+
+Run `edgeforager alerts code` in the owner's terminal to save preferences. Paste the single-use code into **Owner approval** within five minutes. The dashboard cannot set a recipient or a bot token. Keep the host account private. Anyone able to execute commands as that operating-system user can manage alerts. The loopback dashboard session alone does not authenticate an individual.
+
+**Existing OpenClaw bot.** Run `./edgeforager setup --alerts-only` to select an existing connection. Telegram requires a single matching owner and allowed sender on the default account with the direct-message policy set to `allowlist`. The host rechecks this before sending. Group destinations and other recipients are blocked. Other uses of the shared OpenClaw bot, including inbound commands, retain their existing policies.
+
+**Dedicated send-only bot.** After profile setup, create a fresh bot in [BotFather](https://t.me/BotFather) with `/newbot`. Use [`/setjoingroups`](https://core.telegram.org/bots/features#botfather) to disable group invitations and tap **Start** in the new private chat. Keep this bot separate from gateways, webhooks and other clients. Run `edgeforager alerts pair` in a local Linux terminal with `systemd-ask-password`. Enter the new token at the hidden prompt, then enter the verification code from Telegram. When no existing OpenClaw owner is available, supply your own numeric Telegram user ID. Pairing switches delivery to the dedicated bot and enables private reminders. The host stores the token in an owner-only `telegram-bot.json` in the profile directory. EdgeForager does not poll for incoming commands. Revoke the token in BotFather if you retire the bot.
+
+Use `edgeforager alerts status` for a redacted check or `edgeforager alerts test` to send one real Telegram message. A receipt means Telegram accepted the message. Check the phone to confirm it arrived. For WhatsApp or local-only delivery, use `./edgeforager setup --alerts-only`.
 
 ### Why was an alert withheld?
 

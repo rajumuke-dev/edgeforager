@@ -4,6 +4,7 @@ mod alerts;
 mod channels;
 mod memory;
 mod settings;
+pub mod telegram;
 
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
@@ -188,7 +189,7 @@ fn authoritative(bundle: &Value, fit: &Value) -> Value {
 }
 
 use crate::{home, now, read_json, research, root, save_json, state};
-pub use alerts::{deliver, demo_alert, demo_preview, notifications};
+pub use alerts::{deliver, demo_alert, demo_preview, digest_due, notifications};
 pub use channels::configure_alerts;
 pub use memory::{MemoryArgs, memory, memory_md, recall, scan_recall, settle, settle_follow};
 pub use settings::{ConnectArgs, EdgeArgs, connect, default_rules, edge, oms, rules};

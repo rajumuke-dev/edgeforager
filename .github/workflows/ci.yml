@@ -25,7 +25,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo test --locked --all-targets
-          node --test tests/timeline.test.cjs
+          node --test tests/*.test.cjs
           python3 -m unittest discover -s tests -p "test_*.py"
       - name: Exercise release installer and replay through a symlink
         run: |

@@ -129,6 +129,15 @@ pub fn examine(
     let card = decisions::validate(&input, &turn, strategy)?;
     Ok(json!({"card":card,"probes":turn["probes"],"rules":rules}))
 }
+// Include analyst startup in the scan so a slow model load does not
+// look like idle time between collection and the first decision.
+fn scan_activity() -> Result<tempfile::NamedTempFile> {
+    let active = tempfile::Builder::new()
+        .prefix("scan-")
+        .tempfile_in(state().join("activity"))?;
+    active.as_file().lock()?;
+    Ok(active)
+}
 fn cycle(
     p: &V,
     plan: &Plan,
@@ -144,10 +153,6 @@ fn cycle(
         .append(true)
         .open(state().join("scan-priority.lock"))?;
     priority.lock_shared()?;
-    let active = tempfile::Builder::new()
-        .prefix("scan-")
-        .tempfile_in(state().join("activity"))?;
-    active.as_file().lock()?;
     ensure!(!crate::stopping(), "Scan cancelled");
     let dex = feed.is_some() && plan.asset() == "crypto" && decisions::production(strategy);
     if feed.is_some() {
@@ -224,6 +229,7 @@ pub fn run(a: Run) -> Result<()> {
     let region = a.bedrock_region.as_deref();
     analyst::validate_route(model(&p)?, region)?;
     if archived {
+        let _active = scan_activity()?;
         let manager = Analyst::new(model(&p)?, region)?;
         cycle(
             &p,
@@ -323,6 +329,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
         let plan = sample.plan;
         let result = sample.result.and_then(|bundle| {
             checks(p, &plan, &a.strategy)?;
+            let _active = scan_activity()?;
             let analyst = match &manager {
                 Some(existing) => existing,
                 None => manager.insert(Analyst::new(model(p)?, a.bedrock_region.as_deref())?),
@@ -339,6 +346,9 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
         });
         if !watch {
             return result.map(|_| ());
+        }
+        if !crate::stopping() && decisions::digest_due().is_err() {
+            eprintln!("Could not check the alert digest.");
         }
         let (field, row) = match result {
             Ok(row) => ("cards_generated", row),

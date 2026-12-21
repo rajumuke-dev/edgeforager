@@ -75,6 +75,7 @@ fn latest(path: PathBuf) -> V {
 fn activity() -> Result<V> {
     let mut scans = 0;
     let mut study = false;
+    let mut collecting = false;
     for p in fs::read_dir(state().join("activity"))
         .into_iter()
         .flatten()
@@ -83,7 +84,11 @@ fn activity() -> Result<V> {
         if let Ok(f) = fs::File::open(p.path())
             && matches!(f.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
         {
-            if p.file_name().to_string_lossy().starts_with("study-") {
+            let name = p.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("collect-") {
+                collecting = true
+            } else if name.starts_with("study-") {
                 study = true
             } else {
                 scans += 1
@@ -106,7 +111,7 @@ fn activity() -> Result<V> {
             .ok()
     });
     Ok(
-        json!({"scans":scans,"study":study,"revision":digest(format!("{times:?}")),
+        json!({"scans":scans,"study":study,"collecting":collecting,"revision":digest(format!("{times:?}")),
         "research":crate::control::status()?}),
     )
 }
@@ -173,6 +178,9 @@ fn summary(limit: usize) -> Result<V> {
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
+    if path == "/api/alerts" {
+        return crate::decisions::telegram::update(data);
+    }
     if path == "/api/validation" {
         return validation::start(data);
     }
@@ -236,7 +244,8 @@ fn handler(
         ensure!(
             matches!(
                 path.as_str(),
-                "/api/collection"
+                "/api/alerts"
+                    | "/api/collection"
                     | "/api/preview"
                     | "/api/mandate"
                     | "/api/research"
@@ -285,6 +294,10 @@ fn handler(
             "text/javascript",
             include_bytes!("web/validation.js").to_vec(),
         ),
+        "/research-status.js" => (
+            "text/javascript",
+            include_bytes!("web/research-status.js").to_vec(),
+        ),
         "/app.js" => ("text/javascript", include_bytes!("web/app.js").to_vec()),
         "/timeline.js" => (
             "text/javascript",
@@ -315,6 +328,10 @@ fn handler(
             include_bytes!("../src/assets/mo.js").to_vec(),
         ),
         "/mo.png" => ("image/png", include_bytes!("../src/assets/mo.png").to_vec()),
+        "/api/alerts" => (
+            json_type,
+            serde_json::to_vec(&crate::decisions::telegram::summary()?)?,
+        ),
         "/api/validation" => (json_type, serde_json::to_vec(&validation::list()?)?),
         "/mo.json" => (json_type, serde_json::to_vec(&activity()?)?),
         "/api/summary" => (json_type, serde_json::to_vec(&summary(limit)?)?),

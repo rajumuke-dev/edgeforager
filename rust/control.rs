@@ -103,6 +103,7 @@ pub fn status() -> Result<Value> {
     Ok(json!({
         "mode": mode()?,
         "watching": occupied("watch.lock")?,
+        "validating": occupied("validation.lock")?,
         "workers": occupied("research-workers.lock")?,
         "scheduled": scheduled(),
         "configured": home().join("profile.json").is_file(),

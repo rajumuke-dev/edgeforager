@@ -33,6 +33,89 @@ function message(text, error = false) {
   el.hidden = !text;
   if (text) el.scrollIntoView({ block: "nearest" });
 }
+function alertPanel() {
+  const form = $("a-form");
+  const modes = [...$("a-mode").querySelectorAll("button")];
+  const descriptions = {
+    instant: "Send one alert per market, then wait for its cooldown before sending another.",
+    daily: "Summarise qualifying markets on the first scan after 08:00 UTC. Skip empty days.",
+    muted: "Keep research on this device. Automatic Telegram alerts are paused.",
+  };
+  let saved, mode;
+  function preview() {
+    const quiet = mode === "muted", daily = mode === "daily", privateOnly = $("a-private").checked;
+    for (const b of modes) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    $("a-description").textContent = descriptions[mode];
+    $("a-minutes").disabled = mode !== "instant";
+    $("a-private").disabled = $("a-score").disabled = quiet;
+    $("a-text").textContent = quiet ? "No automatic messages" :
+      privateOnly ? (daily ? "Daily digest · " : "") + saved.preview.replace(/^EdgeForager · /, "") :
+      daily ? "Daily digest · 3 markets qualified in the past 24 hours. Review them on your local dashboard." :
+      "Research alert · NVDA · $150.00\nThe latest quote is up 2.40% from the chart’s reference close. The move passed the cost screen.";
+    $("a-disclosure").textContent = quiet ? "You can still send a manual test." :
+      privateOnly ? "The timing of this reminder can still reveal activity." :
+      daily ? "Example only. The digest shares a market count and the time." :
+      "Illustrative quote. Telegram will receive public market facts and the time.";
+  }
+  function render(data) {
+    saved = data;
+    mode = data.delivery;
+    $("a-state").className = data.authorized ? "tag good" : "tag neutral";
+    $("a-state").textContent = data.authorized ? "Owner only · Private chat" : data.configured ? "Delivery blocked" : "Setup needed";
+    $("a-route").textContent = !data.authorized ? "Pair a private Telegram chat from your local terminal to enable alerts." :
+      data.dedicated ? "Dedicated bot · EdgeForager sends alerts and ignores replies." :
+      "Your existing OpenClaw bot sends alerts to the owner’s private chat. This bot can also receive commands.";
+    $("a-pair").open = !data.authorized;
+    $("a-receipt").textContent = data.test ?
+      (data.test.sent ? "Telegram accepted a test on " : "Unconfirmed test on ") +
+      new Date(data.test.at).toUTCString().replace("GMT", "UTC") + "." :
+      data.authorized ? "No test recorded for this chat yet." : "The sender needs a verified owner.";
+    $("a-receipt").className = data.test?.sent ? "good" : "";
+    form.hidden = $("a-card").hidden = $("a-test").hidden = !data.authorized;
+    if (!data.authorized) return;
+    $("a-score").value = data.min_score;
+    $("a-minutes").value = data.cooldown_seconds / 60;
+    $("a-private").checked = data.private;
+    preview();
+  }
+  for (const b of modes) b.onclick = () => { mode = b.dataset.mode; preview(); };
+  $("a-private").onchange = preview;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    $("a-save").disabled = true;
+    const result = $("a-result");
+    result.textContent = "";
+    try {
+      const payload = {
+        revision: saved.revision, code: $("a-code").value.trim(), delivery: mode,
+        min_score: $("a-score").valueAsNumber, private: $("a-private").checked,
+        cooldown_seconds: Math.round($("a-minutes").valueAsNumber * 60),
+      };
+      $("a-code").value = "";
+      render(await request("/api/alerts", payload));
+      result.className = "good";
+      result.textContent = "Alert settings saved.";
+    } catch (error) {
+      result.className = "error";
+      result.textContent = error.message;
+    } finally {
+      $("a-save").disabled = false;
+    }
+  };
+  return async (visible) => {
+    $("a-code").value = "";
+    if (!visible) return;
+    $("a-result").textContent = "";
+    try { render(await request("/api/alerts")); }
+    catch (error) {
+      $("a-state").textContent = "Unavailable";
+      $("a-route").textContent = error.message;
+      form.hidden = $("a-card").hidden = $("a-test").hidden = true;
+      $("a-pair").open = true;
+    }
+  };
+}
+const showAlerts = alertPanel();
 function showTab(name) {
   const [page, reportId] = name.split("/");
   name = page;
@@ -40,12 +123,24 @@ function showTab(name) {
   if (!sections.some((s) => s.id === name)) name = "findings";
   document.body.dataset.page = name;
   validation.show(name === "validation");
+  showAlerts(name === "alerts");
   reports.show(name === "reports", reportId);
   window.scrollTo(0, 0);
   for (const s of sections) s.hidden = s.id !== name;
+  // Preserve direct links to reports, notifications and private settings.
+  let parent = name;
+  for (const group of document.querySelectorAll(".subnav")) {
+    const current = group.querySelector('a[href="#/' + name + '"]');
+    group.hidden = !current;
+    group.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    if (current) {
+      current.setAttribute("aria-current", "page");
+      parent = group.dataset.parent;
+    }
+  }
   for (const b of document.querySelectorAll("nav button")) {
-    b.classList.toggle("on", b.dataset.view === name);
-    b.setAttribute("aria-pressed", String(b.dataset.view === name));
+    b.classList.toggle("on", b.dataset.view === parent);
+    b.setAttribute("aria-pressed", String(b.dataset.view === parent));
   }
   message("");
 }
@@ -280,7 +375,6 @@ async function update() {
     (data.watch.completed || 0) + " completed · " + (data.watch.failed || 0) + " failed",
   );
   row(out, "Latest Base alert check", data.dex?.stage || "No check recorded");
-  row(out, "Alerts", data.alerts || "Local only");
   row(out, "Automatic research", data.study?.reason || "No automatic study recorded");
   if (data.study?.last_decision) row(out, "Last research decision", data.study.last_decision);
   row(out, "Latest outcome", data.memory?.outcome_class || "No outcomes recorded");
@@ -301,9 +395,15 @@ const pitch = document.querySelector(".pitch"),
 let pending = false,
   controlVersion = 0,
   hosted = false;
+function displayRunStatus([state, label, detail]) {
+  $("run-status").dataset.state = state;
+  if ($("run-label").textContent !== label) $("run-label").textContent = label;
+  if ($("run-detail").textContent !== detail) $("run-detail").textContent = detail;
+}
 function showActivity(a) {
+  displayRunStatus(researchStatus(a));
   const { mode, scheduled, watching, workers, configured } = a.research;
-  const busy = a.scans || a.study;
+  const busy = a.scans || a.study || (a.collecting && watching);
   const stopping = mode === "stopped" && (workers || watching || busy);
   const active = scheduled || watching || workers || busy;
   const action = mode === "paused" ? "resume" : mode === "stopped" ? "restart" : active ? "pause" : "start";
@@ -321,6 +421,7 @@ function showActivity(a) {
       : "Start a continuous watcher with saved settings.";
   toggle.hidden = (!configured && !active) || (hosted && action === "start");
   toggle.disabled = stopping;
+  stopResearch.disabled = false;
   stopResearch.hidden = mode === "stopped" || action === "start";
   stopResearch.title = "Cancel current work and prevent new scans and studies.";
   let status;
@@ -334,6 +435,8 @@ function showActivity(a) {
     status = "Mo is checking the latest snapshot…";
   } else if (a.study) {
     status = "Mo is researching past observations…";
+  } else if (a.collecting) {
+    status = "Mo is collecting public market data…";
   } else if (!configured) {
     status = "Create a profile to start research.";
   } else if (hosted && !watching) {
@@ -345,6 +448,7 @@ function showActivity(a) {
   } else {
     status = workers ? "Mo is preparing research…" : "Start monitoring with your saved collection.";
   }
+  $("system-status").textContent = a.research.validating ? "Testing an idea against saved quotes. " + status : status;
   if ($("activity").textContent !== status) $("activity").textContent = status;
   if (!celebration) motion(a.study || a.scans > 1 ? "team" : busy ? "searching" : "idle");
 }
@@ -353,11 +457,14 @@ async function changeResearch(action) {
   const previous = pitch.dataset.mode;
   pending = true;
   controlVersion++;
+  const transition = { start: "Starting", resume: "Resuming", restart: "Restarting", stop: "Stopping", pause: "Pausing" };
+  displayRunStatus(["pending", transition[action], "Updating research"]);
   toggle.disabled = stopResearch.disabled = true;
   message("");
   try {
     showActivity(await request("/api/research", { action, previous }));
   } catch (e) {
+    displayRunStatus(researchStatus(null));
     message(e.message, true);
     toggle.disabled = false;
   } finally {
@@ -374,13 +481,22 @@ async function poll() {
     if (!document.hidden && !pending) {
       const a = await request("/mo.json");
       if (version === controlVersion) showActivity(a);
-      if (!original || a.revision !== revision) {
-        await update();
-        if (version === controlVersion) showActivity(a);
+      if (version === controlVersion && (!original || a.revision !== revision)) {
+        try {
+          await update();
+          if (version === controlVersion) showActivity(a);
+        } catch (error) {
+          if (version === controlVersion) $("activity").textContent = "Dashboard refresh failed. " + error.message;
+        }
       }
     }
   } catch (e) {
-    if (version === controlVersion) $("activity").textContent = e.message;
+    if (version === controlVersion) {
+      displayRunStatus(researchStatus(null));
+      $("system-status").textContent = $("activity").textContent = "Cannot reach the dashboard. Retrying…";
+      toggle.disabled = stopResearch.disabled = true;
+      if (!celebration) motion("idle");
+    }
   }
   setTimeout(poll, 2000);
 }
