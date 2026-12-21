@@ -68,8 +68,16 @@ fn chart(a: &V) -> Option<String> {
         return None;
     }
     let scale = gross.abs().max(cost).max(net.abs()).max(0.01);
-    let mut out = String::from(
-        r#"<figure class="edge-chart"><figcaption>Estimated edge <span>1 bp = 0.01%</span></figcaption>"#,
+    let heading = if a["score_basis"]
+        .as_str()
+        .is_some_and(|s| s.starts_with("Heuristic"))
+    {
+        "Heuristic ranking"
+    } else {
+        "Estimated edge"
+    };
+    let mut out = format!(
+        r#"<figure class="edge-chart"><figcaption>{heading} <span>1 bp = 0.01%</span></figcaption>"#
     );
     for (label, value) in [
         ("Before costs", gross),
@@ -341,7 +349,7 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
     {
         entry(
             "Model assumption",
-            "Each 1% price move counts as 15 bp of potential edge before costs, capped at 120 bp."
+            "Each percentage point of movement (relative to QQQ when shown) contributes 15 bp before costs, capped at 120 bp. This rule ranks findings. It does not forecast returns."
                 .into(),
         );
     }
@@ -384,6 +392,10 @@ pub(super) fn render(c: &V, dir: &Path) -> String {
             "No validation record.".into()
         },
     );
+    entry("Missing evidence", list(&a["evidence_gaps"]));
+    if let Some(rel) = top["relative_change_pct"].as_f64() {
+        entry("Relative to QQQ", format!("{rel:+.3} percentage points"));
+    }
     if reason != field(&c["analyst_summary"]) {
         entry("Analyst summary", field(&c["analyst_summary"]));
     }

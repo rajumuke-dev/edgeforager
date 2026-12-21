@@ -418,6 +418,13 @@ pub(super) fn produce(
                 );
                 if due.is_empty() {
                     if timer_mode && count == 0 {
+                        // An early wake just before the next slot must not lose
+                        // an entire timer period. Poll through the short gap.
+                        if cadence.slots.values().any(|slot| {
+                            slot.next.saturating_duration_since(start) <= Duration::from_secs(15)
+                        }) {
+                            continue;
+                        }
                         break;
                     }
                     continue;

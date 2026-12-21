@@ -125,7 +125,7 @@ A single run uses deterministic screening by default. `--live-decision` requests
 
 ### Change the research rules
 
-Save the analyst's question in **Settings → Private instructions**. The watcher reloads enabled mandates and their public feeds each cycle. New mandates start paused. Each can be edited or paused separately. Restart any active watcher after changing the model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
+Save the analyst's question in **Settings → Private instructions**. The watcher reloads enabled mandates and their public feeds each cycle. Market and news intervals are independent per mandate. The timer uses saved due times and can wait up to 15 seconds for an imminent slot. Only continuous watch staggers the initial turns. On a skipped RSS refresh, non-crypto scans can use cached, screened headlines from selected sources known before the cutoff. These are marked cached and do not count as fresh catalysts. New mandates start paused. Each can be edited or paused separately. Restart any active watcher after changing the model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
 
 ```bash
 ./edgeforager config show
@@ -176,6 +176,16 @@ Use `edgeforager alerts status` for a redacted check or `edgeforager alerts test
 ### Why was an alert withheld?
 
 Inspect **Activity**, the card's **Evidence and checks**, and the [sender](../rust/decisions/alerts.rs). Default gates include a verified `REVIEW`, portfolio fit, freshness, score of at least 70, duplicate suppression and a one-hour cooldown. Prediction events are observation-only. Base also requires a fresh, funded recheck on the original route and size after the decision. A late analyst turn can miss this window.
+
+## Diagnosing incomplete scans
+
+Check **Activity** for each enabled mandate’s last result and last valid card. A completed scan may legitimately report insufficient evidence. Validation failures and execution failures are separate. The local run log lives in `state/audit/mandate_runs.jsonl`. It records the mandate ID and revision, capture, status, card ID if any and completion time. It omits prompts and raw provider errors. The latest invocation summary in `state/audit/watch_soak.json` can be replaced by a later invocation.
+
+For mixed futures and event feeds, contract volume alone cannot qualify a future. Delayed metal prices need a spot observation within 60 seconds of their timestamp. An interval longer than the feed delay can leave gaps. Check the reported time difference before interpreting the comparison.
+
+An explicit alternative such as “or diverges at least 1.5 pp from QQQ” can qualify a stock using aligned quotes. The private minimum still applies. For CoreWeave and Oracle mandates asking for same-session news corroboration, a review requires a screened headline from the issuer or naming the issuer or ticker on the quote's UTC date, no later than the quote. This conservative check does not establish causation. A prior-day disclosure or an industry story without the issuer can still provide background.
+
+Named live scans recall outcomes from the same mandate revision. Stock and futures paper results start at the first matching fresh quote observed after the delivery check, within one hour. The subsequent quote must fall from the requested horizon through five minutes later. Missing or late observations stay unscored. The result records elapsed time. Prices are observations, not fills. Existing settlements are retained.
 
 ## Linux timers
 

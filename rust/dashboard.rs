@@ -27,9 +27,46 @@ fn cards() -> Result<Vec<V>> {
     Ok(cards)
 }
 fn rank(cards: &mut Vec<V>, limit: usize) {
-    cards.sort_by(|a, b| score(b).total_cmp(&score(a)));
+    let mut seen = std::collections::HashSet::new();
+    cards.retain(|c| observation_key(c).is_none_or(|k| seen.insert(k)));
+    cards.sort_by(|a, b| {
+        degraded(a)
+            .cmp(&degraded(b))
+            .then_with(|| score(b).total_cmp(&score(a)))
+    });
     cards.truncate(limit);
 }
+fn degraded(c: &V) -> bool {
+    c["alpha_metrics"]["evidence_incomplete"] == true
+        || c["verdict"] == "INSUFFICIENT_EVIDENCE"
+        || c["rejected_by_validator"] == true
+        || c["sandbox_checks_matched"] == false
+}
+fn observation_key(c: &V) -> Option<(String, String, i64)> {
+    if c["source_mode"] != "live-openshell-a" {
+        return None;
+    }
+    let top = &c["alpha_metrics"]["ranked_universe"][0];
+    Some((
+        c["mandate_id"].as_str()?.to_owned(),
+        top["symbol"].as_str()?.to_owned(),
+        top["observed_ts"].as_i64()?,
+    ))
+}
+fn fresh_lead(c: &V, clock: i64, max_age: i64) -> bool {
+    if degraded(c) {
+        return false;
+    }
+    let observed = c["alpha_metrics"]["ranked_universe"][0]["observed_ts"]
+        .as_i64()
+        .or_else(|| {
+            chrono::DateTime::parse_from_rfc3339(c["observed_utc"].as_str()?)
+                .ok()
+                .map(|t| t.timestamp())
+        });
+    observed.is_some_and(|t| (0..=max_age).contains(&clock.saturating_sub(t)))
+}
+
 fn score(c: &V) -> f64 {
     c["alpha_metrics"]["alpha_score"]
         .as_f64()
@@ -180,6 +217,7 @@ fn activity() -> Result<V> {
         "audit/auto_swarm.json",
         "audit/watch_soak.json",
         "audit/mandates",
+        "audit/runs",
         "memory/settlements.jsonl",
         "../profile.json",
         "../collection.json",
@@ -201,8 +239,18 @@ fn summary(limit: usize, act: V) -> Result<V> {
     // A low-scoring or rejected finding can be absent from the ranked list.
     // Still show its delivery decision for the exact saved mandate.
     let mut checks = json!({});
+    let mut runs = json!({});
+    let mut latest_cards = vec![];
     for m in &roster {
         let revision = m.revision();
+        if let Ok(run) = read_json(
+            state()
+                .join("audit/runs")
+                .join(format!("{}.json", crate::digest(&m.id))),
+        ) && run["revision"] == revision
+        {
+            runs[&m.id] = run;
+        }
         let recent = cards
             .iter()
             .find(|c| c["mandate_id"] == m.id && c["mandate_revision"] == revision);
@@ -214,11 +262,19 @@ fn summary(limit: usize, act: V) -> Result<V> {
             indexed.as_ref()
         };
         if let Some(c) = last {
+            if m.enabled {
+                latest_cards.push(c.clone());
+            }
             let id = txt(&c["card_id"]);
             let delivery = reports::delivery(&state(), id).unwrap_or_default();
             checks[&m.id] = json!({"id":id,"time":c["created_utc"],"verdict":c["verdict"],
                 "reason":delivery["reason"],"sent":delivery["sent"]});
         }
+    }
+    // Give each active question space even if another mandate generated
+    // the last 100 cards. Keep offline examples for a fresh installation.
+    if cards.iter().any(|c| c["mandate_id"].is_string()) || !latest_cards.is_empty() {
+        cards = latest_cards;
     }
     rank(&mut cards, limit);
     let staged = state().join("staged");
@@ -239,7 +295,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
             )
         } else {
             (
-                "Use the research controls above or run a single scan in a terminal.",
+                "Check Activity for the latest attempt. Earlier decisions are available in saved reports.",
                 "run --live",
             )
         };
@@ -271,6 +327,17 @@ fn summary(limit: usize, act: V) -> Result<V> {
         .filter(|c| {
             c["source_mode"] == "live-openshell-a"
                 && c["verdict"] == "REVIEW"
+                && c["mandate_id"].as_str().is_some_and(|id| {
+                    checks[id]["id"] == c["card_id"]
+                        && (runs[id].is_null() || runs[id]["card_id"] == c["card_id"])
+                })
+                && fresh_lead(
+                    c,
+                    crate::now(),
+                    p["notifications"]["max_age_seconds"]
+                        .as_i64()
+                        .unwrap_or(1200),
+                )
                 && c["rejected_by_validator"] == false
                 && c["sandbox_checks_matched"] == true
                 && (c["asset_class"] != "crypto"
@@ -279,7 +346,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
         .max_by_key(|c| txt(&c["created_utc"]))
         .map(|c| txt(&c["card_id"]));
     Ok(
-        json!({"activity":act,"lead":lead,"count":cards.len(),"filters":filters::counts(&state())?,"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
+        json!({"activity":act,"lead":lead,"count":cards.len(),"filters":filters::counts(&state())?,"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"mandate_runs":runs,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
@@ -615,4 +682,16 @@ fn evidence_preview(data: &V) -> Result<V> {
     }
     result["pending"] = json!(true);
     Ok(result)
+}
+
+#[test]
+fn duplicate_stale_prices_cannot_displace_valid_findings() {
+    let stale = json!({"source_mode":"live-openshell-a","mandate_id":"a","verdict":"INSUFFICIENT_EVIDENCE","alpha_metrics":{"alpha_score":92.0,"ranked_universe":[{"symbol":"CRWV","observed_ts":100}]}});
+    let fresh = json!({"verdict":"REVIEW","alpha_metrics":{"alpha_score":50.0,"ranked_universe":[{"symbol":"ORCL","observed_ts":201}]}});
+    let mut cards = vec![stale.clone(), stale.clone(), fresh.clone()];
+    rank(&mut cards, 15);
+    assert_eq!(cards, vec![fresh.clone(), stale.clone()]);
+    assert!(!fresh_lead(&stale, 101, 20));
+    assert!(fresh_lead(&fresh, 211, 20));
+    assert!(!fresh_lead(&fresh, 222, 20));
 }

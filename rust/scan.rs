@@ -76,6 +76,25 @@ fn checks(p: &V, plan: &Plan, strategy: &str) -> Result<()> {
     }
     Ok(())
 }
+fn relative_trigger(q: &str) -> Option<f64> {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+        r"(?i)\bor\s+diverge(?:s)?\s+(?:at least\s+)?([0-9]+(?:\.[0-9]+)?)\s*(?:pp|percentage points?)\s+(?:from|vs\.?)\s+QQQ\b"
+    ).unwrap()
+    });
+    RE.captures(q)?[1]
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.)
+}
+#[test]
+fn divergence_must_be_an_explicit_alternative() {
+    assert_eq!(
+        relative_trigger("A stock moves 2% or diverges at least 2.25 pp from QQQ"),
+        Some(2.25)
+    );
+    assert_eq!(relative_trigger("CRWV or ORCL must diverge from QQQ"), None);
+}
 pub fn examine(
     bundle: &V,
     p: &V,
@@ -119,15 +138,40 @@ pub fn examine(
         .as_object_mut()
         .context("Missing profile")?
         .remove("notifications");
-    let q = private["research_mandate"].as_str().unwrap_or("").trim();
+    let q = p["research_mandate"].as_str().unwrap_or("").trim();
     if !verify && bundle["source_mode"] == "live-openshell-a" && !crate::evidence::generic(q) {
-        let hints = manager.evidence_hints(q).unwrap_or_default();
-        private["evidence_plan"] = crate::evidence::audit(q, bundle, &hints);
-        private["evidence_plan"]["semantic"] = json!(hints.is_object());
+        // Model-generated feed suggestions belong in the settings preview.
+        // Do not turn unrelated suggestions into mandatory live gates.
+        let mut plan = crate::evidence::audit(q, bundle, &V::Null);
+        // Preserve alias resolution for questions without a recognized target.
+        if plan["stocks"] == json!([])
+            && plan["commodities"] == json!([])
+            && plan["base"] == false
+            && plan["events"] == false
+            && let Ok(hints) = manager.evidence_hints(q)
+        {
+            plan = crate::evidence::audit(q, bundle, &hints);
+            plan["semantic"] = json!(true);
+        } else {
+            plan["semantic"] = json!(false);
+        }
+        private["evidence_plan"] = plan;
+    }
+    // Allow divergence only when the question explicitly asks for it.
+    if bundle["asset_class"] == "stocks"
+        && private["portfolio"].is_object()
+        && let Some(min) = relative_trigger(q)
+    {
+        private["portfolio"]["relative_trigger_pp"] = json!(min);
     }
     let portfolio = &private["portfolio"];
     let fit = research::fit(bundle, portfolio)?;
     let mut alpha = research::alpha(bundle, &fit, portfolio, &rules, &oms)?;
+    if let Some(gap) = crate::evidence::corroboration_gap(q, bundle, &alpha["ranked_universe"][0])
+        && let Some(missing) = private["evidence_plan"]["missing"].as_array_mut()
+    {
+        missing.push(json!(gap));
+    }
     if private["evidence_plan"]["missing"]
         .as_array()
         .is_some_and(|a| !a.is_empty())
@@ -135,7 +179,7 @@ pub fn examine(
         alpha["evidence_incomplete"] = json!(true);
         alpha["evidence_gaps"] = private["evidence_plan"]["missing"].clone();
     }
-    let (recall, outcomes) = decisions::scan_recall(bundle, strategy)?;
+    let (recall, outcomes) = decisions::scan_recall(bundle, strategy, &private)?;
     let input = json!({"bundle":bundle,"profile":private,"fit":fit,"alpha_metrics":alpha,"edge_rules":rules,"oms_context":oms,"recall":recall,"prior_outcomes":outcomes,"verification":verify});
     let scored = chrono::Utc::now();
     let mut turn = manager.analyze(&input, live_decision, probe)?;
@@ -222,7 +266,7 @@ fn cycle(
         json!({"card":card,"delivery":delivery,"feed_errors":b["feed_errors"]})
     );
     Ok(
-        json!({"card_id":card["card_id"],"verdict":card["verdict"],"alpha_score":card["alpha_metrics"]["alpha_score"],"delivery_reason":delivery["reason"],"dex_screen":delivery["dex_screen"]}),
+        json!({"card_id":card["card_id"],"verdict":card["verdict"],"invalid_output":card["rejected_by_validator"]==true || card["sandbox_checks_matched"]==false,"alpha_score":card["alpha_metrics"]["alpha_score"],"delivery_reason":delivery["reason"],"dex_screen":delivery["dex_screen"]}),
     )
 }
 pub fn run(a: Run) -> Result<()> {
@@ -354,6 +398,40 @@ fn cool_between_turns() -> Result<()> {
     Ok(())
 }
 
+// The invocation summary is replaced by the next timer tick. Retain a
+// per-revision last result and a small, sanitized append-only run ledger.
+fn record_attempt(m: &crate::mandates::Mandate, row: &V, snapshot: Option<&V>) -> Result<()> {
+    use std::io::Write;
+    let path = state()
+        .join("audit/runs")
+        .join(format!("{}.json", crate::digest(&m.id)));
+    let error = row["error"].as_str();
+    let status = match error {
+        Some(s) if s.contains("context window exceeded") => "Model context exceeded",
+        Some(_) if snapshot.is_none() => "Collection failed",
+        Some(_) => "Analysis failed",
+        None if row["invalid_output"] == true => "Validation failed",
+        None => "Completed",
+    };
+    let mut item = json!({"mandate_id":m.id,"revision":m.revision(),"time":chrono::Utc::now().to_rfc3339(),
+        "status":status,"card_id":row["card_id"],"verdict":row["verdict"],
+        "snapshot_id":snapshot.map(|b|&b["snapshot_id"]),"captured":snapshot.map(|b|&b["first_seen_utc"])});
+    if status == "Completed" {
+        item["last_success"] = item["time"].clone();
+    } else if let Ok(prior) = crate::read_json(&path)
+        && prior["revision"] == item["revision"]
+    {
+        item["last_success"] = prior["last_success"].clone();
+    }
+    save_json(path, &item)?;
+    let mut log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state().join("audit/mandate_runs.jsonl"))?;
+    log.write_all(format!("{item}\n").as_bytes())?;
+    Ok(())
+}
+
 fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Result<()> {
     let mut manager = None;
     let mut ran = false;
@@ -405,7 +483,18 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                     None => (count, plan, observation.result.as_ref()),
                 };
                 let result = (|| -> Result<V> {
-                    let bundle = bundle.map_err(|err| anyhow::anyhow!("{err:#}"))?;
+                    let mut bundle = bundle.map_err(|err| anyhow::anyhow!("{err:#}"))?.clone();
+                    if let Some(m) = &mandate
+                        && plan.rss.is_empty()
+                        && !m.settings.rss.is_empty()
+                        && plan.asset() != "crypto"
+                    {
+                        // Keep cached items separate from public receipts and catalyst scores.
+                        if let Ok(items) = research::history::cached_news(&bundle, &m.settings.rss)
+                        {
+                            bundle["cached_news"] = json!(items);
+                        }
+                    }
                     checks(scoped, plan, &a.strategy)?;
                     let _active = scan_activity()?;
                     ran = true;
@@ -420,7 +509,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                         &a.strategy,
                         analyst,
                         specialist,
-                        bundle.clone(),
+                        bundle,
                         Some(feed),
                     )
                 })();
@@ -429,7 +518,11 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 }
                 let (field, mut row) = match result {
                     Ok(row) => {
-                        succeeded = true;
+                        if row["invalid_output"] == true {
+                            failed = true;
+                        } else {
+                            succeeded = true;
+                        }
                         ("cards_generated", row)
                     }
                     Err(_) if crate::stopping() => break,
@@ -446,6 +539,11 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 row["collection_cycle"] = json!(capture);
                 row["mandate_id"] = scoped["mandate_id"].clone();
                 row["asset_class"] = json!(plan.asset());
+                if let Some(m) = &mandate
+                    && let Err(e) = record_attempt(m, &row, bundle.ok())
+                {
+                    eprintln!("Could not save mandate status. {e}");
+                }
                 let items = report[field].as_array_mut().unwrap();
                 items.push(row);
                 if items.len() > 200 {

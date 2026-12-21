@@ -180,6 +180,35 @@ pub(crate) fn worker(job: &V) -> Result<V> {
     Ok(out)
 }
 
+// Give C the same eligibility inputs as the host, without the full portfolio.
+fn decision_input(b: &V, fit: &V, draft: &str, a: &V) -> V {
+    json!({
+        "snapshot_id":b["snapshot_id"],"block":b["block"],"draft":draft,
+        "fits_portfolio":fit["fits_portfolio"],"qualifying_symbols":fit["qualifying_symbols"],
+        "ranked_universe":[{"symbol":a["ranked_universe"][0]["symbol"]}],
+        "expected_edge_bps":a["expected_edge_bps"],"conviction_tier":a["conviction_tier"],
+        "evidence_incomplete":a["evidence_incomplete"]
+    })
+}
+
+#[test]
+fn validator_checks_eligibility_of_the_leading_instrument() {
+    let b = json!({"snapshot_id":"test","block":1});
+    let draft = json!({"snapshot_id":"test","block":1,"verdict":"REVIEW"}).to_string();
+    let fit = json!({"fits_portfolio":true,"qualifying_symbols":["AAA"]});
+    for (symbol, verdict) in [("BBB", "REJECT"), ("AAA", "REVIEW")] {
+        let metrics = json!({"expected_edge_bps":10,"conviction_tier":"HIGH",
+            "ranked_universe":[{"symbol":symbol}]});
+        let input = decision_input(&b, &fit, &draft, &metrics);
+        let result = worker(&json!({"decision":input})).unwrap();
+        assert_eq!(
+            result["checks"],
+            decisions::check(&b, &fit, &draft, &metrics)
+        );
+        assert_eq!(result["checks"]["verdict"], verdict);
+    }
+}
+
 pub(crate) fn check_scan(input: &V, turn: &mut V) -> Result<()> {
     let b = &input["bundle"];
     let fit = &input["fit"];
@@ -205,8 +234,7 @@ pub(crate) fn check_scan(input: &V, turn: &mut V) -> Result<()> {
         job = replay_job(&[case], end - 30 * DAY, end)?;
         job["current"] = b["raw_quotes"].clone();
     }
-    job["decision"] = json!({"snapshot_id":b["snapshot_id"],"block":b["block"],"draft":draft,
-        "fits_portfolio":fit["fits_portfolio"],"expected_edge_bps":a["expected_edge_bps"],"conviction_tier":a["conviction_tier"],"evidence_incomplete":a["evidence_incomplete"]});
+    job["decision"] = decision_input(b, fit, &draft, a);
     let verified = analyst::verify_in_c(&job)?;
     turn["decision_checks"] = verified["result"]["checks"].clone();
     turn["validator_sandbox"] = verified["sandbox"].clone();
