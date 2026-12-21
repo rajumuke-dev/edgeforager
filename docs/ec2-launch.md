@@ -59,7 +59,7 @@ The dashboard's copied `./edgeforager` commands run **on the instance**. Use `./
 
 **Existing chat.** The local option requires a working EdgeForager CLI and paired owner in this checkout's environment. Only the verification result crosses the tunnel during this check. The bot token, chat ID and card contents stay on their respective hosts. The command allows one send attempt per trial. EC2 alert settings remain unchanged.
 
-**New bot.** Follow the [dedicated bot instructions](../README.md#pair-a-dedicated-bot). Disable group invitations, enter the new token only at the hidden terminal prompt, scan the private QR code, tap **Start** and enter the verification code on the host. The host stores the dedicated token. Never reuse the main OpenClaw token. After pairing, you can run `./edgeforager alerts test` from the remote checkout to send a real test alert. Termination removes the trial disk and pairing. Revoke the test token through BotFather when finished.
+**New bot.** Follow the [dedicated bot instructions](telegram.md#pair-a-dedicated-bot). Disable group invitations, enter the new token only at the hidden terminal prompt, scan the private QR code, tap **Start** and enter the verification code on the host. The host stores the dedicated token. Never reuse the main OpenClaw token. After pairing, you can run `./edgeforager alerts test` from the remote checkout to send a real test alert. Termination removes the trial disk and pairing. Revoke the test token through BotFather when finished.
 
 ## Finish the trial
 

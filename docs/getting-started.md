@@ -1,21 +1,18 @@
-# Getting started on a DGX Spark or Amazon EC2
+# Installation by environment
 
-EdgeForager runs on the Linux host where you enter commands. The Rust CLI can replay historical quotes, collect live data or ask OpenClaw to analyze a snapshot.
+[README](../README.md) · [Features and dashboard](features.md) · [FAQ](faq.md) · [Troubleshooting](#troubleshooting)
 
-**Have a Linux GPU?** [Run the native GPU setup](linux-gpu.md) with `./install.sh --gpu` or pass your own GGUF file.
+Run EdgeForager on a Linux host. Choose a setup below, then run commands from the repository root or the extracted package directory.
 
-**Need an AWS workspace?** [Launch a temporary EC2 trial with Amazon Bedrock](ec2-launch.md).
+| Your environment | Where to start | What to look for |
+|---|---|---|
+| Linux with Rust and [build tools](rust-install.md) | [Replay the bundled quotes](#first-replay) without a GPU, model or gateway | One signal with a one-minute follow-up |
+| Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
+| Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |
+| Existing Ubuntu EC2 instance | [Use the prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) with KVM access and `./install.sh --developer`, or [build from source](#prepare-a-fresh-ubuntu-ec2-instance) | A quote on the [forwarded dashboard](ec2-developer.md#open-the-dashboard) |
+| New Amazon EC2 workspace | [Launch a temporary trial](ec2-launch.md) with your team’s launcher | A private dashboard and a live NVDA quote |
 
-**Already have EC2 access?** [Check what you can run and open the dashboard](ec2-developer.md). Use `./install.sh --developer` with the prebuilt Ubuntu package and KVM access, or `./install.sh --preview` with an existing gateway. Both skip the setup wizard and AWS sign-in.
-
-| Goal | What you need |
-|---|---|
-| [Replay a recorded example](#first-replay) | A Linux checkout and the [Rust build tools](rust-install.md) |
-| [Preview public requests](#collection-controls) | A built CLI and `./edgeforager collect --dry-run` |
-| [Fetch live quotes](ec2-developer.md#open-the-dashboard) | A built CLI and a connected OpenShell gateway |
-| [Keep inference local](#local-inference) | OpenClaw, OpenShell and a tool-capable local model |
-| [Use Amazon Bedrock](#amazon-bedrock) | OpenClaw, OpenShell, AWS CLI v2 and authorized Bedrock access |
-| [Compare multiple ideas](#parallel-backtests) | The same native CLI and historical data |
+For analysis, choose a [local model or endpoint](#local-inference) or [Amazon Bedrock](#amazon-bedrock). EC2 resources and Bedrock calls can incur charges. Hosted inference sends prompts and tool results to AWS, including any private data they contain.
 
 ## Choose a host
 
@@ -182,7 +179,7 @@ export EDGEFORAGER_HOME="$HOME/.edgeforager-ergo-demo"
 ./edgeforager run --live --model bedrock-ergo --bedrock-region eu-west-1
 ```
 
-For [private phone alerts](../README.md#pair-a-dedicated-bot), run `./edgeforager alerts pair --qr` on the host. Phone delivery is optional.
+For [private phone alerts](telegram.md#pair-a-dedicated-bot), run `./edgeforager alerts pair --qr` on the host. Phone delivery is optional.
 
 ### GPT-OSS
 

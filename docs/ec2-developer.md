@@ -105,7 +105,7 @@ If access is denied, keep using the public preview. Ask your platform team to ch
 
 ## Optional phone alerts
 
-Once you have a profile, [pair a dedicated Telegram bot](../README.md#pair-a-dedicated-bot) with `./edgeforager alerts pair --qr` in a private terminal. You need a bot token and confirmation on your phone. Keep the token and QR code private. Pairing uses outbound Telegram access and requires no public dashboard port. Pairing configures delivery. Run research to produce alerts.
+Once you have a profile, [pair a dedicated Telegram bot](telegram.md#pair-a-dedicated-bot) with `./edgeforager alerts pair --qr` in a private terminal. You need a bot token and confirmation on your phone. Keep the token and QR code private. Pairing uses outbound Telegram access and requires no public dashboard port. Pairing configures delivery. Run research to produce alerts.
 
 
 ## Build a package for your team

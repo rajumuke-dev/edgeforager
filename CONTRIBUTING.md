@@ -8,6 +8,8 @@ Start with the [offline replay](README.md#try-it-offline) and [architecture](ARC
 ./install.sh --check --replay
 cargo fmt --all -- --check
 cargo test --locked --all-targets
+node --test tests/*.test.cjs
+python3 -B -m unittest discover -s tests -p "test_*.py"
 ./edgeforager --help
 ```
 
@@ -29,7 +31,7 @@ The [analyst integration test](tests/analyst.rs) includes a separate opt-in test
 
 ## Change public collection
 
-For a personal watchlist, use [Collection settings](README.md#choose-what-to-collect). Changing the default instruments for new installations belongs in [config/sources.json](config/sources.json).
+For a personal watchlist, use [Collection settings](docs/features.md#choose-what-to-collect). Changing the default instruments for new installations belongs in [config/sources.json](config/sources.json).
 
 1. When adding a feed, define supported public fields and bounds in `Settings` and `Plan`. Validate both the host configuration and the worker input. Keep private instructions, positions, model details and notification settings out of the serialized plan.
 2. Add the request and response parser in [the worker](rust/feed.rs). Limit the [collector policy](policies/collector.yaml) to the required host, HTTP method and path. Keep the [analyst policy](policies/agent.yaml) closed to public destinations.
@@ -52,3 +54,7 @@ Keep costs, funding checks and position limits deterministic. Test exact thresho
 You retain copyright in your original work. Under section 5 of the [Apache License 2.0](LICENSE), contributions intentionally submitted for inclusion in EdgeForager are licensed under the same terms unless you explicitly state otherwise or a separate agreement applies.
 
 Submit only material you have the right to contribute. For third-party code or data, include its source, applicable license and any required notices in your pull request.
+
+## Third-party terms
+
+EdgeForager’s original code and documentation use the [Apache License 2.0](LICENSE). The embedded [Inter](rust/web/inter-OFL.txt), [JetBrains Mono](rust/web/jetbrainsmono-OFL.txt) and [Source Serif 4](rust/web/sourceserif4-OFL.txt) fonts include their Open Font Licenses. Third-party software, model weights and market data remain subject to their own terms. Check the relevant provider’s permissions before collecting or redistributing data.

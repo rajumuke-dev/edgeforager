@@ -49,7 +49,7 @@ export EDGEFORAGER_LLAMA_SERVER="$PWD/build/bin/llama-server"
 
 - `./install.sh --check --gpu` checks a current build, device visibility, model files, available host memory, thermal limits and gateway connectivity. It skips installation, model loading and market requests. Include the same `=MODEL_ID` or `=/path/to/chat.gguf` option if needed.
 - `./install.sh --gpu` loads the model and checks a streamed tool call with a synthetic question before showing quotes. On success a custom path is saved as `gpu-model.json` in the active data directory. Next time use just `--gpu`. With no saved model, the installer prefers the catalog default when installed, then the smallest installed local chat preset.
-- In **Activity**, check the chosen model and feed status. A public quote alone verifies collection. Look for a research card in **Findings** after running a scan. **Connect Telegram** is optional. Follow the [private pairing guide](../README.md#set-up-telegram-alerts) for phone alerts.
+- In **Activity**, check the chosen model and feed status. A public quote alone verifies collection. Look for a research card in **Findings** after running a scan. **Connect Telegram** is optional. Follow the [private pairing guide](telegram.md) for phone alerts.
 - To finish continuous research, select **Stop** and wait for cleanup. Press Ctrl+C in the dashboard terminal. If you installed a dedicated gateway for this trial, stop it separately with `systemctl --user stop openshell-gateway`.
 
 ## If setup stops
