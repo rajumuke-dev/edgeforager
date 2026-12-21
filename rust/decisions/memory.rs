@@ -68,12 +68,20 @@ fn visible(r: &Value, b: &Value, strategy: &str) -> bool {
     }
 }
 pub fn recall(bundle: &Value, strategy: &str) -> Result<Value> {
-    Ok(scan_recall(bundle, strategy)?.0)
+    Ok(scan_recall(bundle, strategy, &Value::Null)?.0)
 }
 
-pub fn scan_recall(bundle: &Value, strategy: &str) -> Result<(Value, Vec<Value>)> {
+fn same_mandate(row: &Value, profile: &Value) -> bool {
+    profile["mandate_id"].is_null()
+        || (row["mandate_id"] == profile["mandate_id"]
+            && row["mandate_revision"] == profile["mandate_revision"])
+}
+pub fn scan_recall(bundle: &Value, strategy: &str, profile: &Value) -> Result<(Value, Vec<Value>)> {
     let live = bundle["source_mode"] == LIVE;
-    let all = ledger("settlements.jsonl")?;
+    let mut all = ledger("settlements.jsonl")?;
+    if live {
+        all.retain(|r| same_mandate(r, profile));
+    }
     let selected: Vec<_> = all
         .iter()
         .filter(|r| visible(r, bundle, strategy))
@@ -214,6 +222,7 @@ fn outcome(
         "CORRECT_REJECT"
     };
     let mut row = json!({"settled_utc":Utc::now().to_rfc3339(),"card_id":card["card_id"],"snapshot_id":card["snapshot_id"],
+        "mandate_id":card["mandate_id"],"mandate_revision":card["mandate_revision"],
         "block":card["block"],"available_block":block,"quote_evidence":evidence,"verification":verification,
         "source_mode":card["source_mode"],"strategy_id":card["strategy_id"],"asset_class":a.get("asset_class").unwrap_or(&card["asset_class"]),
         "instrument":evidence.get("symbol").unwrap_or(&a["instrument"]),"original_verdict":card["verdict"],
@@ -409,7 +418,10 @@ fn fresh(item: &Value, when: i64) -> Option<i64> {
     let t = item["observed_ts"].as_i64()?.checked_mul(1000)?;
     (t > 0 && t <= when && when - t <= 1000 * QUOTE_AGE && positive(&item["price"])).then_some(t)
 }
-fn general(card: &Value, b: &Value, imported: i64) -> Option<Value> {
+// Price moves before a decision (or before an immediate alert) cannot
+// count toward its result. Save the first eligible subsequent observation
+// once, then measure from that quote on the original instrument.
+fn general(card: &Value, b: &Value, imported: i64, root: &Path) -> Option<Value> {
     let top = &card["alpha_metrics"]["ranked_universe"][0];
     let decision = stamp(&card["created_utc"])?;
     let seen = stamp(&card["first_seen_utc"])?;
@@ -435,24 +447,67 @@ fn general(card: &Value, b: &Value, imported: i64) -> Option<Value> {
         .get("settlement_horizon_seconds")
         .map_or(Some(60), Value::as_i64)?;
     let cost = number(&top["modeled_cost_bps"])?;
+    let later_ms = fresh(later, imported)?;
     if matches.next().is_some()
         || cost < 0.
-        || horizon < 60
-        || fresh(later, imported)? < decision.checked_add(horizon.checked_mul(1000)?)?
+        || !(60..=86400).contains(&horizon)
+        || later_ms <= decision
+        || later_ms - decision > (3600 + horizon + 300) * 1000
     {
         return None;
     }
+    let id = card["card_id"].as_str()?;
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+    {
+        return None;
+    }
+    let path = root.join("memory/entries").join(format!("{id}.json"));
+    if !path.try_exists().ok()? {
+        let delivery = read_json(root.join("delivery").join(format!("{id}.json"))).ok()?;
+        if delivery["card_id"] != id {
+            return None;
+        }
+        let start = decision.max(stamp(&delivery["checked_utc"])?);
+        if later_ms <= start || later_ms - start > 3_600_000 {
+            return None;
+        }
+        save_json(path,&json!({"price":later["price"],"observed_ts":later["observed_ts"],"snapshot_id":b["snapshot_id"],"sent":delivery["sent"],"start_ms":start})).ok()?;
+        return None;
+    }
+    let entry = read_json(&path).ok()?;
+    let entry_ms = entry["observed_ts"].as_i64()?.checked_mul(1000)?;
+    if entry_ms <= decision || entry_ms <= entry["start_ms"].as_i64()? || !positive(&entry["price"])
+    {
+        return None;
+    }
+    let elapsed = (later_ms - entry_ms) / 1000;
+    if !(horizon..=horizon + 300).contains(&elapsed) {
+        return None;
+    }
     let net =
-        round2((number(&later["price"])? / number(&top["price"])? - 1.) * 10000. * sign - cost);
-    let mut key = vec![card["strategy_id"].clone()];
-    for k in fields.into_iter().chain(["observed_ts", "direction"]) {
+        round2((number(&later["price"])? / number(&entry["price"])? - 1.) * 10000. * sign - cost);
+    let mut key = vec![
+        card["strategy_id"].clone(),
+        card["mandate_revision"].clone(),
+    ];
+    for k in fields {
         key.push(top[k].clone());
     }
-    let q = json!({"entry_key":identity(&key),"symbol":top["symbol"],"entry_observed_ts":top["observed_ts"],"later_observed_ts":later["observed_ts"],"later_imported_utc":b["first_seen_utc"],"horizon_seconds":horizon});
+    key.extend([
+        entry["observed_ts"].clone(),
+        top["direction"].clone(),
+        json!(horizon),
+    ]);
+    let q = json!({"entry_key":identity(&key),"symbol":top["symbol"],"signal_observed_ts":top["observed_ts"],
+        "entry_observed_ts":entry["observed_ts"],"entry_price":entry["price"],"entry_snapshot":entry["snapshot_id"],"alert_sent":entry["sent"],
+        "later_observed_ts":later["observed_ts"],"later_imported_utc":b["first_seen_utc"],"horizon_seconds":horizon,"elapsed_s":elapsed});
     let note = format!(
-        "Requoted {} from {} to {}, net {net:+.2} bps after {cost:.2} bps modeled cost.",
+        "Paper re-quote of {} from {} to {} over {elapsed}s after the decision, net {net:+.2} bps after {cost:.2} bps modeled cost.",
         strval(&top["symbol"]),
-        top["price"],
+        entry["price"],
         later["price"]
     );
     outcome(
@@ -496,7 +551,7 @@ pub fn settle(bundle: &Value, strategy: &str) -> Result<Value> {
         }
         let result = match strval(&card["authoritative_numbers"]["mode"]) {
             "base-dex" => dex(&card, bundle, imported, now_ms),
-            "multi-asset" => general(&card, bundle, imported),
+            "multi-asset" => general(&card, bundle, imported, &state()),
             _ => None,
         };
         if let Some(r) = result {
@@ -644,16 +699,45 @@ mod tests {
             "verdict":"REVIEW","model_verdict":"REVIEW","validator_flags":[],"rejected_by_validator":false,
             "alpha_metrics":{"expected_edge_bps":23.,"ranked_universe":[{"direction":"MOMENTUM_SHORT","symbol":"ABC","venue":"equities-public","asset_class":"stocks","currency":"USD","observed_ts":1796431500,"modeled_cost_bps":10,"price":10.0}]}});
         let mut b = json!({"instruments":[{"symbol":"ABC","venue":"equities-public","asset_class":"stocks","currency":"USD","observed_ts":1796431560,"price":11.}]});
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        card["card_id"] = json!("card-test");
+        save_json(
+            root.join("delivery/card-test.json"),
+            &json!({"card_id":"card-test","sent":true,"checked_utc":"2026-12-05T00:46:00Z"}),
+        )
+        .unwrap();
         let t = 1796431560000;
+        assert!(general(&card, &b, t, root).is_none());
+        assert!(!root.join("memory/entries/card-test.json").exists());
+        b["instruments"][0]["observed_ts"] = json!(1796431561);
+        assert!(general(&card, &b, t + 1000, root).is_none());
+        b["instruments"][0]["observed_ts"] = json!(1796431620);
+        assert!(general(&card, &b, t + 60000, root).is_none());
+        b["instruments"][0]["observed_ts"] = json!(1796431621);
         assert_eq!(
-            general(&card, &b, t).unwrap()["settlement"]["realized_edge_bps"],
-            -1010.
+            general(&card, &b, t + 61000, root).unwrap()["settlement"]["realized_edge_bps"],
+            -10.
         );
-        b["instruments"][0]["observed_ts"] = json!(1796431559);
-        assert!(general(&card, &b, t).is_none());
-        b["instruments"][0]["observed_ts"] = json!(1796431560);
+        b["instruments"][0]["observed_ts"] = json!(1796431922);
+        assert!(general(&card, &b, t + 362000, root).is_none());
+        b["instruments"][0]["observed_ts"] = json!(1796431621);
         card["alpha_metrics"]["ranked_universe"][0]["currency"] = json!("GBP");
-        assert!(general(&card, &b, t).is_none());
+        assert!(general(&card, &b, t + 61000, root).is_none());
+    }
+    #[test]
+    fn named_memory_requires_both_id_and_revision() {
+        let current = json!({"mandate_id":"same","mandate_revision":"rev2"});
+        assert!(same_mandate(&current, &current));
+        assert!(!same_mandate(
+            &json!({"mandate_id":"other","mandate_revision":"rev2"}),
+            &current
+        ));
+        assert!(!same_mandate(
+            &json!({"mandate_id":"same","mandate_revision":"rev1"}),
+            &current
+        ));
+        assert!(!same_mandate(&Value::Null, &current));
     }
     #[test]
     fn archived_replay_and_live_quote() -> Result<()> {

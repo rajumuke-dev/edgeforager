@@ -113,7 +113,8 @@ fn review_checks(bundle: &Value, fit: &Value, p: &Value, metrics: &Value) -> Val
     json!({
         "snapshot":!strval(&p["snapshot_id"]).is_empty() && p["snapshot_id"]==bundle["snapshot_id"],
         "block":p["block"].is_u64() && p["block"]==bundle["block"],
-        "portfolio":fit["fits_portfolio"]==true,
+        "portfolio":fit["fits_portfolio"]==true && fit["qualifying_symbols"].as_array()
+            .is_none_or(|xs| xs.contains(&metrics["ranked_universe"][0]["symbol"])),
         "positive_edge":positive(&metrics["expected_edge_bps"]),
         "conviction":matches!(strval(&metrics["conviction_tier"]), "HIGH" | "MEDIUM" | "LOW")
     })
@@ -269,7 +270,7 @@ fn build_card(input: &Value, turn: &Value, strategy: &str) -> Result<Value> {
     "verdict":result["verdict"],"model_verdict":result["model_verdict"],
     "rejected_by_validator":!rows(&result["flags"]).is_empty(),"validator_flags":result["flags"],
     "sandbox_checks_matched":matched,"validator_sandbox":turn["validator_sandbox"],"validation":turn["validation"],"alpha_metrics":metrics,"authoritative_numbers":authoritative(bundle,fit),
-    "analyst_summary":comment("summary",&text.chars().take(500).collect::<String>()),
+    "analyst_summary":comment("summary","The analyst returned an incomplete or invalid response. No usable summary was recorded."),
     "strongest_objection":comment("strongest_objection","Not provided by model."),
     "next_check":comment("next_check","Re-check on subsequent settled snapshot."),"runtime":turn["runtime"]}))
 }
@@ -284,7 +285,7 @@ pub(crate) fn snapshot_summary(b: &Value) -> Value {
         "measurements":crate::evidence::summary(b),"reference_comparisons":b["reference_comparisons"],
         "status_source":b["status_feed"]["source"],"status_available":b["status_feed"]["available"],
         "news_source":social["source"],"news_available":social["available"],
-        "posts":social["posts"].as_array().map(Vec::len),"quarantined":social["quarantined_count"],
+        "posts":social["posts"].as_array().map(Vec::len),"cached_headlines":crate::evidence::headlines(b).as_object().map(|m|m.values().flat_map(rows).filter(|p|p["cached"]==true).count()),"quarantined":social["quarantined_count"],
         "feed_errors":b["feed_errors"]})
 }
 

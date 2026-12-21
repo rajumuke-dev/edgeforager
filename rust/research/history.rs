@@ -35,6 +35,24 @@ fn quotes(end: i64, block: u64) -> Result<Vec<V>> {
 }
 
 fn news(path: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
+    news_rows(path, asset, end, None)
+}
+
+// Local-only context between public RSS polls. Preserve original first-seen
+// times, restrict by the active plan and never revive superseded versions.
+pub(crate) fn cached_news(b: &V, rss: &[String]) -> Result<Vec<V>> {
+    let end = timestamp(&b["observed_utc"])
+        .context("Missing observation time")?
+        .min(timestamp(&b["first_seen_utc"]).context("Missing import time")?);
+    news_rows(
+        &crate::state().join("news.sqlite3"),
+        b["asset_class"].as_str().context("No asset class")?,
+        end,
+        Some(rss),
+    )
+}
+
+fn news_rows(path: &Path, asset: &str, end: i64, rss: Option<&[String]>) -> Result<Vec<V>> {
     if !path.try_exists()? {
         return Ok(vec![]);
     }
@@ -60,6 +78,27 @@ fn news(path: &Path, asset: &str, end: i64) -> Result<Vec<V>> {
                 .as_i64()
                 .is_some_and(|t| t > 0 && t <= seen)
         {
+            continue;
+        }
+        if let Some(selected) = rss {
+            if !selected.iter().any(|p| v["platform"] == *p)
+                || v["triage"]["flagged_hostile"] != false
+            {
+                continue;
+            }
+            let max_days = if matches!(v["platform"].as_str(), Some("coreweave" | "oracle")) {
+                45
+            } else {
+                7
+            };
+            if v["published_ts"]
+                .as_i64()
+                .is_none_or(|t| t < end - max_days * 86400)
+            {
+                continue;
+            }
+            out.push(json!({"first_seen_ts":seen,"published_ts":v["published_ts"],"version":row.get::<_,i64>(0)?,
+                "platform":v["platform"],"source":v["source"],"id":v["id"],"title":v["title"],"quarantined":false,"cached":true,"untrusted":true}));
             continue;
         }
         out.push(json!({"ts":seen,"published_ts":v["published_ts"],"version":row.get::<_,i64>(0)?,
@@ -408,4 +447,31 @@ mod tests {
         assert!(rows[0].get("secret").is_none());
         Ok(())
     }
+}
+
+#[test]
+fn quiet_poll_only_uses_selected_screened_pre_cutoff_headlines() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("news.sqlite3");
+    let db = Connection::open(&path)?;
+    db.execute_batch("CREATE TABLE news(version INTEGER PRIMARY KEY,asset TEXT,source TEXT,item TEXT,seen INTEGER,payload TEXT);")?;
+    for (id, platform, seen, blocked) in [
+        (1, "oracle", 91, false),
+        (1, "oracle", 99, true),
+        (2, "coreweave", 90, false),
+        (3, "oracle", 95, false),
+        (4, "oracle", 100, false),
+    ] {
+        let p = json!({"id":id,"platform":platform,"published_ts":80,"title":"news","quarantined":blocked,"triage":{"flagged_hostile":false}});
+        db.execute(
+            "INSERT INTO news(asset,source,item,seen,payload) VALUES('stocks','issuer',?,?,?)",
+            (id, seen, p.to_string()),
+        )?;
+    }
+    let items = news_rows(&path, "stocks", 100, Some(&["oracle".into()]))?;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], 3);
+    assert_eq!(items[0]["first_seen_ts"], 95);
+    assert_eq!(items[0]["cached"], true);
+    Ok(())
 }

@@ -123,7 +123,7 @@ function alertPanel() {
     }
   };
 }
-let roster = [], lastChecks = {}, selected, currentModel, telegramState, savingMandate = false;
+let runHealth = {}, roster = [], lastChecks = {}, selected, currentModel, telegramState, savingMandate = false;
 const showAlerts = alertPanel();
 function bindCopy() {
   const copy = $("copy");
@@ -194,9 +194,9 @@ async function loadFindings(page = 1) {
     $("finding-prev").disabled = findingPage === 1;
     $("finding-next").disabled = findingPage === data.pages;
     if (reviews) $("review-count").textContent = data.count;
-    status.textContent = !filtered ? "" : !data.count
+    status.textContent = !filtered ? (roster.length > 1 ? "Latest decision per active mandate · Choose a mandate for history" : "") : !data.count
       ? reviews ? "No findings flagged for review." : "No findings for this mandate."
-      : (reviews ? "Newest first" : "Highest score first") +
+      : (reviews ? "Newest first" : "Complete evidence first, then highest score") +
         (data.pages > 1 ? " · Page " + findingPage + " of " + data.pages : "");
     renderCards(cards, data.html);
     bindCopy();
@@ -646,6 +646,7 @@ async function update() {
   if (!savingMandate) {
     roster = data.mandates;
     lastChecks = data.mandate_checks || {};
+    runHealth = data.mandate_runs || {};
     const match = roster.find((m) => m.id === selected?.id) || roster[0];
     if (!selected || (!draftChanged() && selected.revision !== match.revision)) chooseMandate(match);
     else drawMandates();
@@ -697,6 +698,12 @@ async function update() {
     "Watch cycles",
     (data.watch.completed || 0) + " completed (" + (data.watch.partial || 0) + " partial) · " + (data.watch.failed || 0) + " failed",
   );
+  for (const m of data.mandates.filter(m => m.enabled)) {
+    const run = data.mandate_runs?.[m.id];
+    const last = run?.last_success;
+    const detail = run ? run.status + " · " + new Date(run.time).toLocaleTimeString() : "No run recorded yet";
+    row(out, m.name, detail + (last ? " · Last valid card " + new Date(last).toLocaleString() : ""));
+  }
   row(out, "Latest Base alert check", data.dex?.stage || "No check recorded");
   row(out, "Automatic research", data.study?.reason || "No automatic study recorded");
   if (data.study?.last_decision) row(out, "Last research decision", data.study.last_decision);
@@ -765,7 +772,8 @@ function showActivity(a) {
   } else if (hosted && !watching) {
     status = "Start Bedrock research in a terminal with --bedrock-region.";
   } else if (watching || scheduled) {
-    status = lead
+    const failed = roster.filter(m => m.enabled && runHealth[m.id] && runHealth[m.id].status !== "Completed");
+    status = failed.length ? "Research on · Check Activity for " + failed.map(m => m.name).join(", ") : lead
       ? "Research on · A validated finding is ready for review."
       : "Research on · Waiting for the next scan.";
   } else {

@@ -12,6 +12,8 @@ struct Entry {
     name: String,
     review: bool,
     score: f64,
+    degraded: bool,
+    observation: Option<(String, String, i64)>,
 }
 
 fn mandate(card: &V) -> &str {
@@ -62,6 +64,8 @@ fn index(root: &Path) -> Result<Vec<Entry>> {
                         .collect(),
                     review: card["verdict"] == "REVIEW",
                     score: score(&card),
+                    degraded: degraded(&card),
+                    observation: observation_key(&card),
                 }
             }
         };
@@ -112,7 +116,17 @@ pub(super) fn page(root: &Path, query: &str, limit: usize) -> Result<Vec<u8>> {
     if !reviews {
         // Use the same ranking window, scoped to this mandate.
         items.truncate(100);
-        items.sort_by(|a, b| b.score.total_cmp(&a.score));
+        let mut seen = std::collections::HashSet::new();
+        items.retain(|i| {
+            i.observation
+                .as_ref()
+                .is_none_or(|k| seen.insert(k.clone()))
+        });
+        items.sort_by(|a, b| {
+            a.degraded
+                .cmp(&b.degraded)
+                .then_with(|| b.score.total_cmp(&a.score))
+        });
     }
     let size = limit.clamp(1, 100);
     let pages = items.len().div_ceil(size).max(1);

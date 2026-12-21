@@ -397,13 +397,9 @@ impl Model {
             model.origin = format!("http://127.0.0.1:{port}");
             model.key = hex::encode(rand::random::<[u8; 24]>());
             let mut args: Vec<String> = serde_json::from_value(spec["extra_args"].clone())?;
-            if study {
-                if let Some(i) = args.iter().position(|v| v == "--parallel") {
-                    *args.get_mut(i + 1).context("Invalid --parallel")? = "1".into();
-                } else {
-                    args.extend(["--parallel".into(), "1".into()]);
-                }
-            }
+            // The relay serves one model request at a time. Give its single slot
+            // the same context window we advertise to the guest.
+            single_slot(&mut args)?;
             let mut command = clean(executable.to_str().context("Invalid llama-server path")?);
             command
                 .args([
@@ -569,6 +565,26 @@ impl Model {
         result
     }
 }
+fn single_slot(args: &mut Vec<String>) -> Result<()> {
+    if let Some(i) = args.iter().position(|v| v == "--parallel" || v == "-np") {
+        *args.get_mut(i + 1).context("Invalid --parallel")? = "1".into();
+    } else if let Some(arg) = args.iter_mut().find(|v| v.starts_with("--parallel=")) {
+        *arg = "--parallel=1".into();
+    } else {
+        args.extend(["--parallel".into(), "1".into()]);
+    }
+    Ok(())
+}
+
+#[test]
+fn one_complete_context_per_relay() {
+    for mut args in [vec![], vec!["--parallel".into(), "2".into()]] {
+        single_slot(&mut args).unwrap();
+        assert_eq!(args, ["--parallel", "1"]);
+    }
+    assert!(single_slot(&mut vec!["--parallel".into()]).is_err());
+}
+
 fn completed(raw: &[u8]) -> bool {
     std::str::from_utf8(raw).is_ok_and(|s| {
         s.lines()

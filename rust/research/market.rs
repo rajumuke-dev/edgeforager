@@ -288,7 +288,29 @@ pub fn fit(bundle: &V, p: &V) -> Result<V> {
     )
 }
 
+fn relative_move(row: &V, tech: &V) -> Option<f64> {
+    let t = row["observed_ts"].as_i64()?;
+    let u = tech["observed_ts"].as_i64()?;
+    if row["asset_class"] != "stocks"
+        || tech["symbol"] != "QQQ"
+        || t.div_euclid(86400) != u.div_euclid(86400)
+        || t.abs_diff(u) > 300
+    {
+        return None;
+    }
+    Some(round(
+        row["change_pct"].as_f64()? - tech["change_pct"].as_f64()?,
+        3,
+    ))
+}
+
 fn general_fit(bundle: &V, p: &V) -> Result<V> {
+    let prices = bundle["instruments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|r| matches!(r["asset_class"].as_str(), Some("stocks" | "commodities")));
+    let mut qualifying = vec![];
     let max = val(p, "max_position_usd", 2500.)?;
     let min = val(p, "min_move_pct_for_review", 1.5)?;
     let mut held = vec![];
@@ -303,10 +325,17 @@ fn general_fit(bundle: &V, p: &V) -> Result<V> {
         }
         let change = optional(&row["change_pct"]);
         let noteworthy = if row["asset_class"] == "prediction-markets" {
-            optional(&row["volume_usd"]) >= 50_000.
+            !prices && optional(&row["volume_usd"]) >= 50_000.
         } else {
             change.abs() >= min
+                || p["relative_trigger_pp"].as_f64().is_some_and(|threshold| {
+                    relative_move(row, &bundle["supplement"]["tech-index"]["data"])
+                        .is_some_and(|v| v.abs() >= min.max(threshold))
+                })
         };
+        if noteworthy {
+            qualifying.push(sym);
+        }
         if count == 0 || change.abs() > optional(&top["change_pct"]).abs() {
             top = json!({"symbol":sym,"name":row["name"],"asset_class":row["asset_class"],"price":row["price"],
                 "change_pct":change,"noteworthy":noteworthy,"held_qty":qty});
@@ -328,7 +357,7 @@ fn general_fit(bundle: &V, p: &V) -> Result<V> {
         reasons.push(format!("{noteworthy_count} instrument(s) cleared private move/liquidity threshold within ${max:.0} max position."));
     }
     Ok(
-        json!({"mode":"multi-asset","instrument_count":count,"noteworthy_count":noteworthy_count,"top_mover":top,
+        json!({"mode":"multi-asset","instrument_count":count,"noteworthy_count":noteworthy_count,"qualifying_symbols":qualifying,"top_mover":top,
         "held_exposure":held,"max_position_usd":max,"min_move_pct_for_review":min,"fits_portfolio":fits,
         "recommended_verdict":if fits{"REVIEW"}else{"REJECT"},"reasons":reasons}),
     )
@@ -502,19 +531,7 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
             .unwrap_or("multi-asset");
         let price = optional(&row["price"]);
         let change = optional(&row["change_pct"]);
-        let relative_change = if ac == "stocks"
-            && let (Some(t), Some(u), Some(idx)) = (
-                row["observed_ts"].as_i64(),
-                tech["observed_ts"].as_i64(),
-                tech["change_pct"].as_f64(),
-            )
-            && t.div_euclid(86400) == u.div_euclid(86400)
-            && t.abs_diff(u) <= 300
-        {
-            Some(round(change - idx, 3))
-        } else {
-            None
-        };
+        let relative_change = relative_move(row, tech);
         let effective_change = relative_change.unwrap_or(change);
         let horizon = if matches!(ac, "stocks" | "commodities") {
             3600
@@ -615,8 +632,14 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
     candidates.sort_by(|a, b| {
         let a_watch = a["direction"] == "EVENT_WATCH";
         let b_watch = b["direction"] == "EVENT_WATCH";
+        let qualifies = |row: &V| {
+            fit["qualifying_symbols"]
+                .as_array()
+                .is_some_and(|xs| xs.contains(&row["symbol"]))
+        };
         a_watch
             .cmp(&b_watch)
+            .then_with(|| qualifies(b).cmp(&qualifies(a)))
             .then_with(|| optional(&b["alpha_score"]).total_cmp(&optional(&a["alpha_score"])))
             .then_with(|| {
                 optional(&b["expected_edge_bps"]).total_cmp(&optional(&a["expected_edge_bps"]))
@@ -839,4 +862,26 @@ mod tests {
             assert_eq!(round(val, places), expected);
         }
     }
+}
+
+#[test]
+fn a_reference_contract_cannot_qualify_a_below_threshold_future() {
+    let b = json!({"asset_class":"all","instruments":[
+      {"asset_class":"prediction-markets","symbol":"POLY","volume_usd":500000},
+      {"asset_class":"commodities","symbol":"SI=F","change_pct":-1.25}]});
+    let f = fit(&b, &json!({})).unwrap();
+    assert_eq!(f["noteworthy_count"], 0);
+    assert_eq!(f["fits_portfolio"], false);
+}
+
+#[test]
+fn a_relative_trigger_requires_explicit_opt_in_and_aligned_qqq() {
+    let mut b = json!({"asset_class":"stocks","instruments":[
+        {"asset_class":"stocks","symbol":"CRWV","observed_ts":1796431500,"change_pct":-1.0}],
+        "supplement":{"tech-index":{"data":{"symbol":"QQQ","observed_ts":1796431501,"change_pct":1.0}}}});
+    let p = json!({"relative_trigger_pp":1.5});
+    assert_eq!(fit(&b, &json!({})).unwrap()["fits_portfolio"], false);
+    assert_eq!(fit(&b, &p).unwrap()["qualifying_symbols"], json!(["CRWV"]));
+    b["supplement"]["tech-index"]["data"]["observed_ts"] = json!(1796431801);
+    assert_eq!(fit(&b, &p).unwrap()["fits_portfolio"], false);
 }

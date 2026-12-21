@@ -351,6 +351,39 @@ fn compact_supplement(sup: &V) -> V {
     V::Object(out)
 }
 
+// Large token identifiers and duplicated depth dominate the combined tool
+// response. Keep market identity, outcome, prices and timestamps in the
+// overview. Full records remain in the read-only snapshot.
+fn overview_instruments(snap: &V) -> V {
+    let mut rows = snap["instruments"].clone();
+    for row in rows.as_array_mut().into_iter().flatten() {
+        if row["asset_class"] == "prediction-markets" {
+            if let Some(obj) = row.as_object_mut() {
+                for k in ["outcome_id", "outcomes", "condition_id", "rules_sha256"] {
+                    obj.remove(k);
+                }
+            }
+        }
+    }
+    rows
+}
+
+fn overview_score(mut a: V) -> V {
+    if let Some(rows) = a["ranked_universe"].as_array_mut() {
+        for r in rows {
+            if r["direction"] == "EVENT_WATCH" {
+                r.as_object_mut().unwrap().retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "symbol" | "market_id" | "direction" | "alpha_score"
+                    )
+                });
+            }
+        }
+    }
+    a
+}
+
 fn tools(args: &[String]) -> Result<()> {
     if args.first().is_some_and(|s| s == "history") {
         println!(
@@ -369,13 +402,14 @@ fn tools(args: &[String]) -> Result<()> {
     let ops = if args.is_empty() { &defaults[..] } else { args };
     for op in ops {
         answer[op] = match op.as_str() {
+            "edge_score" if ops.len() > 1 => overview_score(staged("alpha_metrics")?),
             "edge_score" => staged("alpha_metrics")?,
             "read_edge_rules" => staged("edge_rules")?,
             "read_oms" => staged("private_oms")?,
             "recall_lessons" => staged("lessons")?,
             "read_supplement" => compact_supplement(&snap["supplement"]),
             "market_overview" => {
-                json!({"snapshot_id":snap["snapshot_id"],"asset_class":snap["asset_class"],"block_or_ts":snap["block"],"observed_utc":snap["observed_utc"],"instruments":snap["instruments"],"feed_errors":snap["feed_errors"],"coverage":crate::evidence::summary(&snap),"untrusted_headlines":crate::evidence::headlines(&snap),"basis_checks":snap["reference_comparisons"],"first_seen_utc":snap["first_seen_utc"],"dex_calc":snap["deterministic_calc"]})
+                json!({"snapshot_id":snap["snapshot_id"],"asset_class":snap["asset_class"],"block_or_ts":snap["block"],"observed_utc":snap["observed_utc"],"instruments":overview_instruments(&snap),"feed_errors":snap["feed_errors"],"coverage":crate::evidence::summary(&snap),"untrusted_headlines":crate::evidence::headlines(&snap),"basis_checks":snap["reference_comparisons"],"first_seen_utc":snap["first_seen_utc"],"dex_calc":snap["deterministic_calc"]})
             }
             "compare_sizes" => {
                 json!({"snapshot_id":snap["snapshot_id"],"block":snap["block"],"observed_utc":snap["observed_utc"],"route":snap["deterministic_calc"]["route"],"sizes":snap["deterministic_calc"]["sizes"]})

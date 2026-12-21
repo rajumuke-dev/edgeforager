@@ -458,20 +458,18 @@ pub fn audit(q: &str, b: &V, hints: &V) -> V {
         }
     }
     for id in &n.rss {
-        if !b["social_feed"]["posts"].as_array().is_some_and(|a| {
-            a.iter().any(|p| {
-                p["platform"] == *id
-                    && p["quarantined"] == false
-                    && fresh_at(
-                        &p["published_ts"],
-                        if matches!(id.as_str(), "coreweave" | "oracle") {
-                            45 * 86400
-                        } else {
-                            7 * 86400
-                        },
-                        ref_now,
-                    )
-            })
+        if !news_items(b).any(|p| {
+            p["platform"] == *id
+                && p["quarantined"] == false
+                && fresh_at(
+                    &p["published_ts"],
+                    if matches!(id.as_str(), "coreweave" | "oracle") {
+                        45 * 86400
+                    } else {
+                        7 * 86400
+                    },
+                    ref_now,
+                )
         }) {
             add(
                 &mut n.missing,
@@ -498,11 +496,19 @@ fn recent_date(d: &V, days: i64) -> bool {
         .is_some_and(|t| (0..=days).contains(&(chrono::Utc::now().date_naive() - t).num_days()))
 }
 
+fn news_items(b: &V) -> impl Iterator<Item = &V> {
+    b["social_feed"]["posts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(b["cached_news"].as_array().into_iter().flatten())
+}
+
 /// Summarize screened, dated news for the first analyst tool call, including
 /// when the price checks already rule out an immediate alert.
 pub fn headlines(b: &V) -> V {
     let mut selected = std::collections::BTreeMap::<&str, Vec<&V>>::new();
-    for p in b["social_feed"]["posts"].as_array().into_iter().flatten() {
+    for p in news_items(b) {
         let Some(id) = p["platform"].as_str() else {
             continue;
         };
@@ -539,6 +545,9 @@ pub fn headlines(b: &V) -> V {
                 .take(limit)
                 .map(|p| {
                     let mut item = json!({"title":p["title"],"first_seen_ts":p["first_seen_ts"]});
+                    if p["cached"] == true {
+                        item["cached"] = json!(true);
+                    }
                     if p["source"] == "www.anthropic.com" {
                         item["published_date"] = json!(
                             p["published_ts"]
@@ -855,4 +864,54 @@ mod tests {
         assert_eq!(h["fed"][0]["title"], "FOMC statement");
         assert_eq!(h["markets"][0]["title"], "Oil moves");
     }
+}
+
+// A same-session stock move cannot be corroborated merely by having an
+// older issuer story somewhere in the 45-day archive. This check establishes
+// timing and subject only. The analyst must still establish relevance.
+pub fn corroboration_gap(q: &str, b: &V, top: &V) -> Option<String> {
+    let words = q.to_lowercase();
+    if b["asset_class"] != "stocks"
+        || !words.contains("same-session")
+        || !words.contains("corroborat")
+        || !(words.contains("news") || words.contains("disclosure"))
+    {
+        return None;
+    }
+    let (ticker, issuer) = match top["symbol"].as_str()? {
+        "CRWV" => ("crwv", "coreweave"),
+        "ORCL" => ("orcl", "oracle"),
+        _ => return None,
+    };
+    let quote = top["observed_ts"].as_i64()?;
+    let cutoff = reference_now(b).min(quote);
+    let found = news_items(b).any(|p| {
+        let title = p["title"].as_str().unwrap_or_default().to_lowercase();
+        !title.trim().is_empty()
+            && p["quarantined"] == false
+            && p["triage"]["flagged_hostile"] != true
+            && p["published_ts"].as_i64().is_some_and(|t| {
+                t > 0 && t <= cutoff && t.div_euclid(86400) == quote.div_euclid(86400)
+            })
+            && (p["platform"] == issuer
+                || title
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|w| w == ticker || w == issuer))
+    });
+    (!found).then(||format!("No screened {} headline dated on the quote's UTC day at or before the quote. Older disclosures are context only.",ticker.to_uppercase()))
+}
+
+#[test]
+fn dated_corroboration_matches_the_selected_stock() {
+    let q = "Same-session move and news must corroborate";
+    let top = json!({"symbol":"CRWV","observed_ts":1796431500});
+    let mut b = json!({"asset_class":"stocks","first_seen_utc":"2026-12-05T00:46:00Z",
+        "social_feed":{"posts":[{"platform":"coreweave","title":"Financing","published_ts":1796345100,"quarantined":false}]}});
+    assert!(corroboration_gap(q, &b, &top).is_some());
+    b["social_feed"]["posts"][0]["published_ts"] = json!(1796431501);
+    assert!(corroboration_gap(q, &b, &top).is_some());
+    b["social_feed"]["posts"][0]["published_ts"] = json!(1796431499);
+    assert!(corroboration_gap(q, &b, &top).is_none());
+    b["social_feed"]["posts"][0]["platform"] = json!("oracle");
+    assert!(corroboration_gap(q, &b, &top).is_some());
 }
