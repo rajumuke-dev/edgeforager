@@ -166,15 +166,19 @@ pub(super) fn delivery(root: &Path, id: &str) -> Option<V> {
     (v["card_id"] == id).then_some(v)
 }
 
+pub(super) fn completed(c: &V, modified: i64) -> i64 {
+    c["created_utc"]
+        .as_str()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map_or(modified, |t| t.timestamp_millis())
+}
+
 fn decision(root: &Path, id: &str, detail: bool) -> Option<V> {
     let load = |dir: &str| {
         document(&root.join(dir), &format!("{id}.json")).filter(|(v, _)| v["card_id"] == id)
     };
     let (c, time) = saved_card(root, id)?;
-    let completed = c["created_utc"]
-        .as_str()
-        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
-        .map_or(time, |t| t.timestamp_millis());
+    let completed = completed(&c, time);
     let mut entry = json!({"id":id,"completed":completed,"decision":true,
         "title":c["alpha_metrics"]["instrument"],"verdict":c["verdict"],"block":c["block"]});
     if detail {

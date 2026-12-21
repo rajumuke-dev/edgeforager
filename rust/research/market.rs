@@ -600,6 +600,13 @@ fn general_alpha(bundle: &V, fit: &V, p: &V, r: &V, oms: &V, cat: &V) -> Result<
             "gross_edge_bps":gross,"modeled_cost_bps":cost,"expected_edge_bps":net,
             "edge_to_cost_ratio":ratio,"suggested_notional_usd":notional,"expected_pnl_usd":round(notional*(net/10000.),2),
             "alpha_score":score,"conviction_tier":tier});
+        // Preserve the source's public price levels with this exact quote.
+        // Recovering the close from the rounded change can shift it by a tick.
+        for field in ["prev_close", "day_low", "day_high"] {
+            if row[field].is_number() {
+                item[field] = row[field].clone();
+            }
+        }
         if let Some(rel) = relative_change {
             item["relative_change_pct"] = json!(rel);
         }
@@ -803,7 +810,7 @@ mod tests {
             "source_mode": "live-openshell-a",
             "first_seen_utc": "2026-12-05T00:45:02Z",
             "instruments": [
-                {"asset_class":"stocks","symbol":"ORCL","name":"ORCL","price":122.0,"change_pct":2.0,"observed_ts":now_ts}
+                {"asset_class":"stocks","symbol":"ORCL","name":"ORCL","price":122.0,"change_pct":2.0,"observed_ts":now_ts,"day_high":123.5,"day_low":119.5,"prev_close":119.61}
             ],
             "supplement": {
                 "tech-index": {"data": {"symbol": "QQQ", "change_pct": 0.5, "observed_ts": now_ts}}
@@ -812,6 +819,9 @@ mod tests {
         let sf = fit(&sb, &p).unwrap();
         let sm = alpha(&sb, &sf, &p, &json!({"style":"balanced"}), &V::Null).unwrap();
         assert_eq!(sm["ranked_universe"][0]["relative_change_pct"], 1.5);
+        for field in ["prev_close", "day_low", "day_high"] {
+            assert_eq!(sm["ranked_universe"][0][field], sb["instruments"][0][field]);
+        }
         assert_eq!(sm["direction"], "MOMENTUM_LONG");
         assert_eq!(sm["gross_edge_bps"], 22.5);
     }
