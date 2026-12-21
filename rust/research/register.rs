@@ -34,6 +34,7 @@ impl Counts {
 
 #[derive(Default, Serialize)]
 struct Memory {
+    reviewed: bool,
     reviews: usize,
     last_cutoff: i64,
     result: Counts,
@@ -43,7 +44,7 @@ struct Memory {
     finding: &'static str,
 }
 
-fn key(size: f64, min: f64, seconds: i64) -> String {
+pub(super) fn key(size: f64, min: f64, seconds: i64) -> String {
     format!("{size} WETH / {min} bp / {seconds}s")
 }
 
@@ -115,6 +116,7 @@ fn remember(book: &mut BTreeMap<String, Memory>, r: &V, end: i64) {
         item.reviews += 1;
         if t > item.last_cutoff {
             item.last_cutoff = t;
+            item.reviewed = r["knowledge"] == "hypothesis";
             item.finding = if result.observed == 0 {
                 "no follow-ups"
             } else if result.positive == 0 {
@@ -146,6 +148,18 @@ fn remember(book: &mut BTreeMap<String, Memory>, r: &V, end: i64) {
                 .map(str::to_owned);
         }
     }
+}
+
+pub(super) fn cards(root: &Path, end: i64) -> Result<Vec<V>> {
+    Ok(previous(root, end)?
+        .into_iter()
+        .map(|(rule, m)| {
+            json!({
+                "level":if m.reviewed {"hypothesis"}else{"observation"},
+                "rule":rule,"as_of":m.last_cutoff,"counts":m.result
+            })
+        })
+        .collect())
 }
 
 fn previous(root: &Path, end: i64) -> Result<BTreeMap<String, Memory>> {
@@ -458,6 +472,28 @@ mod tests {
     }
     fn publish(dir: &Path, r: &V) {
         crate::save_json(dir.join("study-one/report.json"), r).unwrap();
+    }
+
+    #[test]
+    fn search_cards_exclude_unpublished_results_holdouts_and_free_text() {
+        let root = tempfile::tempdir().unwrap();
+        let h = series(5, &[1]);
+        let plan = review(&h, root.path()).unwrap().next.unwrap();
+        let mut r = report(&h, &plan);
+        publish(root.path(), &r);
+        assert!(cards(root.path(), h.end + 1).unwrap().is_empty());
+        let saved = cards(root.path(), h.end + 2).unwrap();
+        assert_eq!(saved[0]["level"], "observation");
+        assert!(!saved[0].to_string().contains("UNTRUSTED"));
+        r["knowledge"] = json!("hypothesis");
+        publish(root.path(), &r);
+        assert_eq!(
+            cards(root.path(), h.end + 2).unwrap()[0]["level"],
+            "hypothesis"
+        );
+        r["holdout_from"] = json!(h.end - 1);
+        publish(root.path(), &r);
+        assert!(cards(root.path(), h.end + 2).unwrap().is_empty());
     }
 
     #[test]

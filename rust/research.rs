@@ -1,7 +1,9 @@
 //! Deterministic market calculations and research on public historical evidence.
 //! Agent output can propose a bounded rule. It cannot supply prices or orders.
 pub(crate) mod history;
+mod knowledge;
 mod market;
+mod panel;
 mod register;
 mod replay;
 mod study;
