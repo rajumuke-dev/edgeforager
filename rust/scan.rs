@@ -380,22 +380,54 @@ fn live(p: V, a: Watch, watch: bool) -> Result<()> {
     })
 }
 
-// Leave thermal headroom between consecutive managed turns. Admission and
-// the independent running guard still enforce the normal resource limits.
-fn cool_between_turns() -> Result<()> {
+// A new timer process can inherit heat from previous work. Check the first
+// turn too. Admission and the running guard still enforce the hard limits.
+fn has_headroom(s: &V) -> bool {
+    s["dgx_spark"] != true
+        || (s["gpu_temperature_c"].as_f64().is_some_and(|t| t < 60.)
+            && s["thermal_temperature_c"].as_f64().is_none_or(|t| t < 70.))
+}
+
+fn cool_before_turn() -> Result<()> {
     for _ in 0..30 {
         let s = analyst::resources()?;
-        if s["dgx_spark"] != true
-            || crate::stopping()
-            || crate::control::paused()?
-            || (s["gpu_temperature_c"].as_f64().is_some_and(|t| t < 60.)
-                && s["thermal_temperature_c"].as_f64().is_none_or(|t| t < 70.))
-        {
+        if has_headroom(&s) || crate::stopping() || crate::control::paused()? {
             break;
         }
         thread::sleep(Duration::from_secs(2));
     }
     Ok(())
+}
+
+fn attempt_status(row: &V, captured: bool) -> &'static str {
+    let error = row["error"].as_str();
+    match error {
+        Some(s) if s.contains("context window exceeded") => "Model context exceeded",
+        Some(_) if !captured => "Collection failed",
+        Some(analyst::TEMPERATURE_LIMIT) => "Temperature limit reached",
+        Some(_) => "Analysis failed",
+        None if row["invalid_output"] == true => "Validation failed",
+        None => "Completed",
+    }
+}
+
+#[test]
+fn watcher_checks_cooling_and_reports_thermal_stops() {
+    let mut sample = json!({"dgx_spark":true,"gpu_temperature_c":59,"thermal_temperature_c":69});
+    assert!(has_headroom(&sample));
+    sample["gpu_temperature_c"] = json!(60);
+    assert!(!has_headroom(&sample));
+    sample["gpu_temperature_c"] = json!(59);
+    sample["thermal_temperature_c"] = json!(70);
+    assert!(!has_headroom(&sample));
+    assert!(has_headroom(&json!({"dgx_spark":false})));
+    let row = json!({"error":analyst::TEMPERATURE_LIMIT});
+    assert_eq!(attempt_status(&row, true), "Temperature limit reached");
+    assert_eq!(attempt_status(&row, false), "Collection failed");
+    assert_eq!(
+        attempt_status(&json!({"error":"private details"}), true),
+        "Analysis failed"
+    );
 }
 
 // The invocation summary is replaced by the next timer tick. Retain a
@@ -405,14 +437,7 @@ fn record_attempt(m: &crate::mandates::Mandate, row: &V, snapshot: Option<&V>) -
     let path = state()
         .join("audit/runs")
         .join(format!("{}.json", crate::digest(&m.id)));
-    let error = row["error"].as_str();
-    let status = match error {
-        Some(s) if s.contains("context window exceeded") => "Model context exceeded",
-        Some(_) if snapshot.is_none() => "Collection failed",
-        Some(_) => "Analysis failed",
-        None if row["invalid_output"] == true => "Validation failed",
-        None => "Completed",
-    };
+    let status = attempt_status(row, snapshot.is_some());
     let mut item = json!({"mandate_id":m.id,"revision":m.revision(),"time":chrono::Utc::now().to_rfc3339(),
         "status":status,"card_id":row["card_id"],"verdict":row["verdict"],
         "snapshot_id":snapshot.map(|b|&b["snapshot_id"]),"captured":snapshot.map(|b|&b["first_seen_utc"])});
@@ -434,7 +459,6 @@ fn record_attempt(m: &crate::mandates::Mandate, row: &V, snapshot: Option<&V>) -
 
 fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Result<()> {
     let mut manager = None;
-    let mut ran = false;
     let mut count = 0;
     let mut skipped = 0;
     let mut failures = 0;
@@ -464,8 +488,8 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 if crate::stopping() || (watch && crate::control::paused()?) {
                     break;
                 }
-                if ran && specialist && watch {
-                    cool_between_turns()?;
+                if specialist && watch {
+                    cool_before_turn()?;
                 }
                 if crate::stopping() || (watch && crate::control::paused()?) {
                     break;
@@ -497,7 +521,6 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                     }
                     checks(scoped, plan, &a.strategy)?;
                     let _active = scan_activity()?;
-                    ran = true;
                     let analyst = match &manager {
                         Some(existing) => existing,
                         None => manager

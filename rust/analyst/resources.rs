@@ -61,6 +61,8 @@ fn memory() -> Option<(u64, u64)> {
     }
     Some((total, avail))
 }
+pub(crate) const TEMPERATURE_LIMIT: &str = "Temperature reached the application limit";
+
 fn reason(sample: &V, reserve: u64, start: bool) -> Option<&'static str> {
     if sample["supported"] != true {
         return None;
@@ -78,7 +80,7 @@ fn reason(sample: &V, reserve: u64, start: bool) -> Option<&'static str> {
     let margin = if start { 5.0 } else { 0.0 };
     for (field, limit) in [("gpu_temperature_c", 80.), ("thermal_temperature_c", 85.)] {
         if sample[field].as_f64().is_some_and(|v| v >= limit - margin) {
-            return Some("Temperature reached the application limit");
+            return Some(TEMPERATURE_LIMIT);
         }
     }
     None
