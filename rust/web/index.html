@@ -116,6 +116,36 @@
               <button type="button" id="finding-next">Next</button>
             </div>
           </div>
+          <article id="welcome" hidden>
+            <div class="line">
+              <b id="welcome-title">Your first scan</b>
+              <a id="welcome-phone" href="#/alerts">Connect Telegram →</a>
+            </div>
+            <div id="quote-strip"></div>
+            <p id="welcome-note"></p>
+            <div class="line" id="quote-tools" hidden>
+              <button type="button" class="primary" id="refresh-quotes">Refresh quotes</button>
+              <a href="#/collection">Choose data feeds</a>
+            </div>
+            <details id="profile-options" hidden>
+              <summary>Add research and phone alerts</summary>
+              <p>Optional · Create a paper profile in a second terminal on this host. Select a model below and copy the command. Setup keeps delivery local and makes no model requests.</p>
+              <label>Research model<select id="starter-model"></select></label>
+              <p id="starter-hint"></p>
+              <div id="starter-command"></div>
+            </details>
+            <div id="first-commands"></div>
+            <div id="aws-guide" hidden>
+              <label>Bedrock region<input id="aws-region" type="text" placeholder="e.g. eu-west-1" maxlength="30" autocomplete="off" /></label>
+              <div>
+                <b id="aws-model"></b>
+                <p>Both commands can incur charges. The probe uses synthetic data. A scan sends your private instructions, portfolio and tool results to AWS.</p>
+                <p id="global-warning" hidden>AWS may process Ergo requests worldwide, including outside your selected region.</p>
+              </div>
+            </div>
+            <div id="aws-commands"></div>
+            <small id="command-note">Run commands in a second terminal on the same host, in the same checkout and profile. <a href="#/system">Check activity</a></small>
+          </article>
           <div id="cards"></div>
         </section>
         <section id="alerts" hidden>
@@ -152,7 +182,7 @@
               </article>
               <article>
                 <div class="line"><b>Owner approval</b></div>
-                <p>Run <code>edgeforager alerts code</code> on the Spark. The code works once and expires in five minutes.</p>
+                <p>Run <code>./edgeforager alerts code</code> on the host. The code works once and expires in five minutes.</p>
                 <div id="a-actions">
                   <input id="a-code" type="password" autocomplete="off" aria-label="Owner code" placeholder="One-time code" required />
                   <button class="primary" id="a-save">Save alerts</button>
@@ -172,13 +202,14 @@
               <article>
                 <div class="line"><b>Private delivery</b></div>
                 <p id="a-receipt"></p>
-                <p id="a-test">Send a test from the Spark with <code>edgeforager alerts test</code>.</p>
+                <p id="a-test">Send one test with <code>./edgeforager alerts test</code>.</p>
                 <details id="a-pair">
                   <summary>Pair a dedicated bot</summary>
                   <ol>
-                    <li>In Telegram, open @BotFather and use <code>/newbot</code>. Use <code>/setjoingroups</code> to disable groups.</li>
-                    <li>Open the new bot and tap <strong>Start</strong>.</li>
-                    <li>Run <code>edgeforager alerts pair</code> on the Spark. Enter the new token at the hidden prompt, then confirm the code on your phone.</li>
+                    <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and use <code>/newbot</code>. Use <code>/setjoingroups</code> to disable groups.</li>
+                    <li>On your host, run <button class="copy-command">Copy<code>./edgeforager alerts pair --qr</code></button> Enter the token only at the hidden prompt.</li>
+                    <li>Scan the terminal QR code with your phone, tap <strong>Start</strong>, then press Enter on the host. If an OpenClaw owner is already set, open the new bot and tap Start directly.</li>
+                    <li>Type the eight-digit Telegram code in the same terminal. This page will update automatically.</li>
                   </ol>
                   <small>Use a new bot. Keep its token out of chats and command arguments. Pairing replaces the alert sender.</small>
                 </details>

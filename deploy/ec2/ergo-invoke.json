@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModelWithResponseStream",
+        "bedrock:InvokeModel"
+      ],
+      "Resource": "arn:aws:bedrock:eu-west-1:ACCOUNT_ID:inference-profile/global.amazon.ergo-1.0"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModelWithResponseStream",
+        "bedrock:InvokeModel"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:eu-west-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:::foundation-model/amazon.ergo-1.0"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "bedrock:InferenceProfileArn": "arn:aws:bedrock:eu-west-1:ACCOUNT_ID:inference-profile/global.amazon.ergo-1.0"
+        }
+      }
+    }
+  ]
+}

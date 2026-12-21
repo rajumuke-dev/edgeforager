@@ -1,4 +1,4 @@
-//! Host-only Telegram delivery. No update polling, inbound commands or agent text.
+//! Host-only Telegram delivery. Optional one-shot QR lookup. No command listener or agent text.
 use super::*;
 use crate::{digest, profile};
 use std::{
@@ -48,7 +48,11 @@ fn entities(text: &str) -> Vec<Value> {
 #[derive(clap::Subcommand)]
 pub enum AlertCommand {
     /// Pair a new send-only Telegram bot with a private owner chat
-    Pair,
+    Pair {
+        /// Scan a one-time link instead of looking up a Telegram ID
+        #[arg(long)]
+        qr: bool,
+    },
     /// Issue a single-use dashboard settings code, valid for five minutes
     Code,
     /// Send one clearly labelled private Telegram test
@@ -146,15 +150,7 @@ fn send_direct(
     before_send: impl FnOnce() -> Option<&'static str>,
 ) -> Result<&'static str> {
     ensure!(private_id(id), "Private Telegram ID required");
-    let me = call("getMe", json!({}))?;
-    ensure!(
-        me["is_bot"] == true && me["can_join_groups"] == false,
-        "Disable group invitations using /setjoingroups in BotFather"
-    );
-    ensure!(
-        call("getWebhookInfo", json!({}))?["url"] == "",
-        "Use a dedicated bot without a webhook"
-    );
+    check_bot(&mut call)?;
     if let Some(reason) = before_send() {
         return Ok(reason);
     }
@@ -164,6 +160,19 @@ fn send_direct(
     )?;
     ensure!(private_receipt(&result, id), "No private message receipt");
     Ok("sent")
+}
+
+fn check_bot(mut call: impl FnMut(&str, Value) -> Result<Value>) -> Result<Value> {
+    let me = call("getMe", json!({}))?;
+    ensure!(
+        me["is_bot"] == true && me["can_join_groups"] == false,
+        "Disable group invitations using /setjoingroups in BotFather"
+    );
+    ensure!(
+        call("getWebhookInfo", json!({}))?["url"] == "",
+        "Use a dedicated bot without a webhook"
+    );
+    Ok(me)
 }
 fn private_receipt(result: &Value, id: &str) -> bool {
     result["chat"]["type"] == "private"
@@ -197,24 +206,102 @@ fn expiry_status(expires_at: Option<i64>) -> Option<&'static str> {
         .map(|_| "stale-quote")
 }
 
-fn pair() -> Result<()> {
+// A fresh dedicated bot only. Never acknowledge updates, persist message
+// bodies, accept forwarded links, or infer an owner from the last sender.
+fn linked_owner(updates: &Value, nonce: &str) -> Result<String> {
+    let command = format!("/start {nonce}");
+    let mut owner = None;
+    for update in rows(updates) {
+        let m = &update["message"];
+        if m["text"] != command
+            || m["chat"]["type"] != "private"
+            || m["from"]["is_bot"] != false
+            || m["from"]["id"] != m["chat"]["id"]
+            || m.get("forward_origin").is_some()
+            || m.get("via_bot").is_some()
+        {
+            continue;
+        }
+        let Some(id) = m["chat"]["id"]
+            .as_u64()
+            .map(|n| n.to_string())
+            .filter(|id| private_id(id))
+        else {
+            continue;
+        };
+        ensure!(
+            owner.as_ref().is_none_or(|old| old == &id),
+            "Link used by multiple chats. Start again."
+        );
+        owner = Some(id);
+    }
+    owner.context("No matching private chat. Scan a fresh link, tap Start, then press Enter. Use alerts pair without --qr for manual entry.")
+}
+
+fn scan_link(token: &str) -> Result<String> {
+    use qrcode::{QrCode, render::unicode::Dense1x2};
+    let me = check_bot(|method, body| api(token, method, body))?;
+    let name = strval(&me["username"]);
+    ensure!(
+        (5..=32).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            && name.to_ascii_lowercase().ends_with("bot"),
+        "Invalid Telegram bot username"
+    );
+    let nonce = Uuid::new_v4().simple().to_string();
+    let link = format!("https://t.me/{name}?start={nonce}");
+    // Black modules on a white quiet zone, including on dark terminals.
+    let qr = QrCode::new(&link)?
+        .render::<Dense1x2>()
+        .dark_color(Dense1x2::Light)
+        .light_color(Dense1x2::Dark)
+        .build();
+    let start = std::time::Instant::now();
+    println!(
+        "Scan with your phone and tap Start in Telegram within five minutes. Keep this link private.\n{qr}\n{link}"
+    );
+    channels::ask("Press Enter after tapping Start.")?;
+    let valid = || start.elapsed() < Duration::from_secs(300);
+    ensure!(valid(), "Link expired. Pair again.");
+    let updates = api(token, "getUpdates", json!({"limit":100,"timeout":0}))?;
+    ensure!(valid(), "Link expired. Pair again.");
+    linked_owner(&updates, &nonce)
+}
+
+fn pair(qr: bool) -> Result<()> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "Pair in a local terminal"
     );
     let initial = profile()?;
-    let id = if let Some(id) = channels::owner("") {
-        println!("Using the single OpenClaw owner's private Telegram chat.");
-        id
-    } else {
-        channels::ask("Enter your own private numeric Telegram user ID")?
-    };
-    ensure!(private_id(&id), "Expected a private numeric Telegram ID");
+    let known = channels::owner("");
     println!(
-        "Create a separate bot with @BotFather via /newbot, disable groups via /setjoingroups, and press Start in its private chat. Never reuse the main bot token."
+        "Create a separate bot at https://t.me/BotFather with /newbot and disable groups with /setjoingroups. Never reuse the main bot token."
+    );
+    let id = if let Some(id) = known {
+        println!(
+            "Using the single OpenClaw owner's private Telegram chat. Tap Start in the new bot."
+        );
+        Some(id)
+    } else if qr {
+        println!(
+            "QR pairing reads pending updates from the new bot once to match your private Start link. No messages are saved."
+        );
+        None
+    } else {
+        println!(
+            "Tap Start in the new bot. To scan a link instead, use ./edgeforager alerts pair --qr."
+        );
+        let id = channels::ask("Enter your own private numeric Telegram user ID")?;
+        ensure!(private_id(&id), "Expected a private numeric Telegram ID");
+        Some(id)
+    };
+    ensure!(
+        std::path::Path::new("/usr/bin/systemd-ask-password").is_file(),
+        "Install systemd-ask-password on this host to enter the token securely."
     );
     if !channels::yes(
-        "Send one verification code to this private chat and enable alerts after verification?",
+        "Send one verification code and replace the alert destination after verification?",
     )? {
         return Ok(());
     }
@@ -228,11 +315,15 @@ fn pair() -> Result<()> {
         .ok()
         .context("Invalid token")?
         .trim();
+    let id = match id {
+        Some(id) => id,
+        None => scan_link(token)?,
+    };
     let code = format!("{:08}", rand::random_range(0..100_000_000u32));
     send_direct(
         &id,
         &format!(
-            "EdgeForager · Pairing code {code}\nEnter this only in the Spark terminal within five minutes. Never share it."
+            "EdgeForager · Pairing code {code}\nEnter this only in the pairing terminal within five minutes. Never share it."
         ),
         |method, body| api(token, method, body),
         || None,
@@ -333,7 +424,7 @@ fn preferences_lock() -> Result<fs::File> {
 
 pub fn command(cmd: AlertCommand) -> Result<()> {
     match cmd {
-        AlertCommand::Pair => pair()?,
+        AlertCommand::Pair { qr } => pair(qr)?,
         AlertCommand::Status => {
             let mut status = summary()?;
             status.as_object_mut().unwrap().remove("examples");
@@ -423,6 +514,27 @@ pub fn update(data: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pairing_link_requires_a_unique_private_sender_and_exact_nonce() {
+        let msg = |id: u64| json!({"message":{"chat":{"type":"private","id":id},"from":{"id":id,"is_bot":false},"text":"/start fresh"}});
+        let one = msg(123456);
+        assert_eq!(linked_owner(&json!([one]), "fresh").unwrap(), "123456");
+        assert!(linked_owner(&json!([one]), "old").is_err());
+        assert!(linked_owner(&json!([one, msg(654321)]), "fresh").is_err());
+        for (key, value) in [
+            ("chat", json!({"id":123456,"type":"group"})),
+            ("from", json!({"id":123456,"is_bot":true})),
+            ("from", json!({"id":654321,"is_bot":false})),
+            ("forward_origin", json!({})),
+            ("via_bot", json!({})),
+            ("text", json!("/start fresh-more")),
+        ] {
+            let mut bad = one.clone();
+            bad["message"][key] = value;
+            assert!(linked_owner(&json!([bad]), "fresh").is_err());
+        }
+    }
+
     #[test]
     fn require_matching_private_owner_and_closed_dm_policy() {
         let cfg = json!({"commands":{"ownerAllowFrom":["telegram:123456"]},"channels":{"telegram":{"dmPolicy":"allowlist","allowFrom":[123456]}}});

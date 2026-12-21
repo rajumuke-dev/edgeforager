@@ -15,7 +15,7 @@ Meet [Mo](docs/mascot.md), your market scout. Choose your data feeds, then give 
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders. Research cards appear on the local dashboard.
 
-[Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [Telegram alerts](#set-up-telegram-alerts) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
+[Start on AWS](docs/ec2-launch.md) · [Install Rust](docs/rust-install.md) · [Try it offline](#try-it-offline) · [Validate an idea](docs/validation.md) · [Choose what to collect](#choose-what-to-collect) · [Run a live scan](#run-a-live-scan) · [Telegram alerts](#set-up-telegram-alerts) · [DGX Spark and EC2 setup](docs/getting-started.md) · [Contributing](CONTRIBUTING.md)
 
 [![Example archive finding in the local dashboard with Findings, Test an idea, Settings and Activity](docs/dashboard.png)](docs/dashboard.png)
 
@@ -31,6 +31,22 @@ The dashboard has four tabs.
 | [Activity](http://127.0.0.1:18895/#/system) | Check scan progress, feed errors, available models and system resources. |
 
 View [research history and coverage](docs/research-vault.md#research-register-and-experiment-selection) with `./edgeforager swarm --register`. Automatic studies run when an eligible question has enough evidence. Public collection continues while the model waits.
+
+## First live snapshot on EC2
+
+**Need a new instance?** Use the [developer launch template](docs/ec2-launch.md) to start a dedicated, time-limited trial with Amazon Ergo and a private dashboard.
+
+**Fresh Ubuntu 24.04 x86_64 instance?** Use the [prebuilt developer package instructions](docs/ec2-developer.md#first-login-on-a-fresh-host) and run `./install.sh --developer`. With KVM access this installs OpenShell in your home and starts live quotes without sudo.
+
+Already have a build and a connected gateway? In the checkout, run
+
+```bash
+./install.sh --preview
+```
+
+[Forward port 18895 over SSH](docs/ec2-developer.md#open-the-dashboard) and open [Findings](http://127.0.0.1:18895/). Look for a timestamped quote. Choose **Refresh quotes** to fetch another snapshot. The preview skips the setup wizard, AWS sign-in and model calls. It uses a connected OpenShell gateway. Market providers can see requested symbols and topics.
+
+**Building from source?** See [Ubuntu host preparation](docs/getting-started.md#prepare-a-fresh-ubuntu-ec2-instance). For optional research, expand **Add research and phone alerts** or follow the [EC2 access guide](docs/ec2-developer.md#add-amazon-ergo). Bedrock calls are billable and Amazon Ergo can route data globally.
 
 ## Try it offline
 
@@ -139,9 +155,11 @@ Alerts are optional. Create a profile with `./edgeforager setup` first. Choose *
 ### Pair a dedicated bot
 
 1. In Telegram, open [@BotFather](https://t.me/BotFather). Send `/newbot` and follow the prompts. Keep the token private.
-2. Send `/setjoingroups` to BotFather, select the new bot and disable group invitations. Open your new bot in a private chat and tap **Start**. Leave the bot disconnected from webhooks and other clients.
-3. On the Linux host, run `./edgeforager alerts pair` in a terminal with `systemd-ask-password` installed. EdgeForager uses the single configured OpenClaw Telegram owner when available. Otherwise, enter your numeric Telegram user ID. Enter the token only at the hidden prompt.
-4. Enter the eight-digit code from the bot in the same terminal within five minutes. Pairing replaces the previous alert destination and selects private reminders. The bot sends alerts and ignores replies.
+2. Send `/setjoingroups` to BotFather, select the new bot and disable group invitations. Leave this dedicated bot disconnected from webhooks and other clients.
+3. Run `./edgeforager alerts pair --qr` in a private terminal on the host with `systemd-ask-password` installed. Enter the token only at the hidden prompt. Scan the private QR code with your phone, tap **Start**, then press Enter on the host within five minutes. If there is already a single OpenClaw owner, open the bot and tap **Start** directly. The terminal uses that owner without a QR code.
+4. Enter the eight-digit Telegram code in that terminal within five minutes. Pairing replaces the previous destination and selects private reminders. Check **Settings → Alerts** for confirmation.
+
+The QR option reads pending Telegram updates once to match the random Start link. It ignores unrelated messages. To avoid that lookup, tap **Start** and use `./edgeforager alerts pair` with your numeric Telegram ID. Never share the QR code, link, token or verification code.
 
 ### Use an existing OpenClaw bot
 

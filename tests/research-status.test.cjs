@@ -32,3 +32,8 @@ test("pausing and stopping remain visible until workers finish", () => {
   assert.equal(state({ mode: "stopped", workers: true })[1], "Stopping");
   assert.equal(state({ mode: "stopped", scheduled: true })[1], "Stopped");
 });
+test("public preview is usable without a research profile", () => {
+  assert.equal(state({configured:false, scheduled:true}, {preview:"ready"})[1], "Preview");
+  assert.equal(state({configured:false}, {preview:"failed"})[1], "Retry needed");
+  assert.equal(state({configured:false}, {preview:"collecting", collecting:true})[1], "Running");
+});

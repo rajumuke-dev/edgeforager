@@ -44,6 +44,7 @@ rustls-pemfile = "2"
 httparse = "1"
 chunked_transfer = "1"
 roxmltree = "0.21"
+qrcode = { version = "0.14", default-features = false }
 [profile.release]
 strip = true
 lto = "thin"

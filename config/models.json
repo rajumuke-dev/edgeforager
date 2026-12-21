@@ -95,6 +95,15 @@
       ],
       "notes": "Compact active-parameter MoE open model."
     },
+    "bedrock-ergo": {
+      "role": "chat",
+      "backend": "bedrock",
+      "display_name": "Amazon Ergo 1.0 · Global cross-region",
+      "alias": "global.amazon.ergo-1.0",
+      "context_window": 1000000,
+      "reasoning": true,
+      "max_tokens": 8192
+    },
     "bedrock-oss-20b": {
       "role": "chat",
       "backend": "bedrock",

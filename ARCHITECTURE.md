@@ -70,7 +70,7 @@ Staged files start with read-only permissions, but B has a writable workspace an
 Each agent calls a loopback adapter inside its sandbox. The adapter passes bounded text chat requests over the standard input and output of `openshell sandbox exec`. The [host transport](rust/analyst/model.rs) pins the model and destination, supplies credentials and checks response completion. It records request metadata separately from prompts.
 
 - **Local inference** uses a managed `llama-server` on an ephemeral loopback port or a [trusted operator endpoint](docs/private-model.md). A watcher reuses the model across cycles. The resource guard monitors memory and temperature and can stop the managed child.
-- **Amazon Bedrock** requires a Bedrock model and `--bedrock-region` on each run or watcher. AWS CLI v2 resolves credentials on the host. Rust signs HTTPS requests to the regional Bedrock Runtime endpoint. **Prompts and tool results can include private portfolio data, history and instructions. AWS charges can apply.**
+- **Amazon Bedrock** requires a Bedrock model and `--bedrock-region` on each run or watcher. AWS CLI v2 resolves credentials on the host. Rust signs HTTPS requests to the regional Bedrock Runtime endpoint. The Ergo profile routes globally and can process data outside the source region. **Prompts and tool results can include private portfolio data, history and instructions. AWS charges can apply.**
 
 Host processes, model services, OpenShell, local storage and the dashboard remain trusted. The agent sandbox policy cannot control a host model server's own logging or network access.
 
@@ -88,7 +88,7 @@ Study reports contain the discovery file hashes and each researcher's start, fin
 
 ### Telegram delivery
 
-The host checks a single owner destination before dispatch. An existing OpenClaw account uses its configured Telegram sender. With a [dedicated bot](rust/decisions/telegram.rs), the host makes HTTPS POST requests to `api.telegram.org` for `getMe`, `getWebhookInfo` and `sendMessage`. The token stays in an owner-only file outside the agents’ workspaces. Pairing sends a one-time code. Automatic messages use fixed templates. Telegram sees the recipient and timing, plus any market facts or counts the owner enables. The dashboard never accepts a bot token or a destination.
+The host checks a single owner destination before dispatch. An existing OpenClaw account uses its configured Telegram sender. With a [dedicated bot](rust/decisions/telegram.rs), the host makes HTTPS POST requests to `api.telegram.org` for `getMe`, `getWebhookInfo` and `sendMessage`. The token stays in an owner-only file outside the agents’ workspaces. Optional QR pairing uses one additional `getUpdates` request to match a random private Start link when no OpenClaw owner is configured. Pairing sends a one-time code. Automatic messages use fixed templates. Telegram sees the recipient and timing, plus any market facts or counts the owner enables. The dashboard never accepts a bot token or a destination.
 
 The digest groups qualifying markets by a hash of the notification settings, the daily window and a hashed market identifier in `state/alerts.sqlite3`. Digest processing drops windows older than the last complete day. The delivery ledger reserves a send before making a network request to avoid duplicate messages after interruptions.
 

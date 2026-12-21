@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Prepare Rust toolchain
@@ -20,13 +20,18 @@ jobs:
         run: |
           bash -n edgeforager
           bash -n install.sh
+          bash -n deploy/ec2/prepare-ubuntu.sh
+          bash -n deploy/ec2/developer.sh
+          bash -n deploy/ec2/trial.sh
+          bash -n deploy/ec2/deploy-stack.sh
+          bash -n deploy/ec2/package.sh
           ./install.sh --check --replay
       - name: Verify formatting and run offline tests
         run: |
           cargo fmt --all -- --check
           cargo test --locked --all-targets
           node --test tests/*.test.cjs
-          python3 -m unittest discover -s tests -p "test_*.py"
+          python3 -B -m unittest discover -s tests -p "test_*.py"
       - name: Exercise release installer and replay through a symlink
         run: |
           export RUSTUP_HOME="$(rustup show home)"
@@ -41,3 +46,24 @@ jobs:
           cd "$HOME"
           .local/bin/edgeforager backtest --idea idea.json --engine parallel \
             --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
+      - name: Verify the Ubuntu package without a Rust toolchain
+        run: |
+          ./deploy/ec2/package.sh
+          cd target/ec2
+          sha256sum -c EdgeForager-Ubuntu-x86_64.tar.gz.sha256
+          tar -xzf EdgeForager-Ubuntu-x86_64.tar.gz
+          cd edgeforager
+          export HOME="$(mktemp -d)"
+          export PATH=/usr/bin:/bin
+          ./edgeforager backtest --idea config/ideas/small-gap.json \
+            --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z \
+            | jq -e '.strategy.signals == 1 and .strategy.observed == 1'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EdgeForager-Ubuntu-x86_64
+          path: |
+            target/ec2/EdgeForager-Ubuntu-x86_64.tar.gz
+            target/ec2/EdgeForager-Ubuntu-x86_64.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
