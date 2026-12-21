@@ -17,6 +17,9 @@ function researchStatus(activity) {
   if (mode === "stopped") return ["off", "Stopped", "Research off"];
   if (mode === "paused") return ["paused", "Paused", "Research on hold"];
   if (workers && !watching) return ["pending", "Preparing", "Research worker"];
+  if (!configured && activity.preview) return activity.preview === "failed"
+    ? ["unknown", "Retry needed", "Quote unavailable"]
+    : ["off", "Preview", "Public quotes"];
   if (!configured) return ["off", "Setup needed", "No profile"];
   if (watching || scheduled) return ["waiting", "Monitoring", "Between scans"];
   return ["off", "Idle", "Ready to start"];

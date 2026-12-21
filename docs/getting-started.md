@@ -2,10 +2,15 @@
 
 EdgeForager runs on the Linux host where you enter commands. The Rust CLI can replay historical quotes, collect live data or ask OpenClaw to analyze a snapshot.
 
+**Need an AWS workspace?** [Launch a temporary EC2 trial with Amazon Bedrock](ec2-launch.md).
+
+**Already have EC2 access?** [Check what you can run and open the dashboard](ec2-developer.md). Use `./install.sh --developer` with the prebuilt Ubuntu package and KVM access, or `./install.sh --preview` with an existing gateway. Both skip the setup wizard and AWS sign-in.
+
 | Goal | What you need |
 |---|---|
 | [Replay a recorded example](#first-replay) | A Linux checkout and the [Rust build tools](rust-install.md) |
-| [Preview or collect market data](#collection-controls) | A built CLI for preview, plus a running OpenShell gateway for live collection |
+| [Preview public requests](#collection-controls) | A built CLI and `./edgeforager collect --dry-run` |
+| [Fetch live quotes](ec2-developer.md#open-the-dashboard) | A built CLI and a connected OpenShell gateway |
 | [Keep inference local](#local-inference) | OpenClaw, OpenShell and a tool-capable local model |
 | [Use Amazon Bedrock](#amazon-bedrock) | OpenClaw, OpenShell, AWS CLI v2 and authorized Bedrock access |
 | [Compare multiple ideas](#parallel-backtests) | The same native CLI and historical data |
@@ -24,10 +29,26 @@ From your laptop, use your assigned SSH alias or adapt the [AWS SSH example](htt
 
 ```bash
 chmod 400 ~/.ssh/research.pem
-ssh -i ~/.ssh/research.pem ubuntu@YOUR_EC2_HOST
+ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:18895:127.0.0.1:18895 \
+  -i ~/.ssh/research.pem ubuntu@YOUR_EC2_HOST
 ```
 
-Run the remaining host commands **inside the SSH session**. The instance stores your profile and cards even when inference is local. Use a dedicated account and encrypted storage for sensitive work. Keep the dashboard port private. Compute and storage charges can continue after disconnection.
+This SSH command forwards the dashboard to your laptop. Keep the session open. Run the remaining host commands **inside the SSH session**. The instance stores your profile and cards even when inference is local. Use a dedicated account and encrypted storage for sensitive work. Keep the dashboard port private. Compute and storage charges can continue after disconnection.
+
+### Prepare a fresh Ubuntu EC2 instance
+
+The test host was an Ubuntu 24.04 x86_64 `m8i.2xlarge` in Ireland with nested virtualization enabled, 50 GiB of encrypted storage and an instance role. This is a tested configuration, not a minimum. We used SSH over Systems Manager with no security group ingress. Use an approved private connection and outbound access for the package registries, sandbox images, market feeds and AWS APIs. The [AWS nested virtualization guide](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) covers supported instance families.
+
+**For a source build with sudo.** For a developer without sudo, use the [prebuilt package and user-only gateway](ec2-developer.md#first-login-on-a-fresh-host). On a dedicated new instance, sign in as the regular Ubuntu user who will run the app. Open this checkout and review the [host preparation script](../deploy/ec2/prepare-ubuntu.sh). It uses sudo for build packages, OpenShell and KVM group membership. It installs Rust if needed, sets up a local VM gateway on loopback and starts its systemd user service. It creates no AWS resources. Public quotes need no instance role. Systems Manager access has separate requirements.
+
+```bash
+./deploy/ec2/prepare-ubuntu.sh --install --preview
+./install.sh --preview
+```
+
+To prepare for research too, use `./deploy/ec2/prepare-ubuntu.sh --install` without the preview flag. This also installs missing AWS CLI v2, Node and OpenClaw tools. The script checks the public preview prerequisites. [Bedrock access](ec2-developer.md#add-amazon-ergo) is optional and separate.
+
+If the gateway cannot use KVM after the group change, sign out of all sessions, sign back in and repeat the first command before continuing. A lingering systemd user manager may also need a fresh session. After a reboot, use `systemctl --user start openshell-gateway`. For the [Bedrock probe and live scan](#first-look-with-amazon-ergo), open a second session in the checkout using the same profile. Stop the instance when finished to avoid idle compute charges. Storage can still cost money.
 
 ## First replay
 
@@ -129,7 +150,39 @@ For an archive-based analyst test, run `./edgeforager run --asset-class crypto -
 
 **Each hosted scan sends prompts and tool results to AWS.** These may include portfolio details, research instructions, positions and previous lessons. Use synthetic data first. Each scan can make several billable requests. Local model failures never trigger automatic cloud inference.
 
-Install AWS CLI v2 with support for `aws configure export-credentials`. Use an authorized instance role or a named profile on the execution host, such as `export AWS_PROFILE=my-profile`. Keep credentials out of EdgeForager settings and Git. Choose a region with access to the selected GPT-OSS model and [Bedrock Runtime](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html). The host signs each request using temporary or configured credentials.
+Install AWS CLI v2 with support for `aws configure export-credentials`. Use an authorized instance role or a named profile on the execution host, such as `export AWS_PROFILE=my-profile`. Keep credentials out of EdgeForager settings and Git. Choose a region with access to the selected model and [Bedrock Runtime](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html). The host signs each request using temporary or configured credentials.
+
+### First look with Amazon Ergo
+
+Use `./install.sh --check --ergo` for a preflight that includes AWS identity. For an isolated trial, set the same new data directory in both host terminals.
+
+```bash
+export EDGEFORAGER_HOME="$HOME/.edgeforager-ergo-demo"
+./install.sh --ergo --preview
+```
+
+Open [Findings](http://127.0.0.1:18895/). The preview collects the saved public feeds once. A timestamp identifies when each quote was observed. It starts no watcher and sends no prompts. If the port is in use, choose another with `--preview=18918` and forward that port instead. If AWS identity verification fails, the preview remains available. Review the instance role or refresh your named SSO session before attempting inference.
+
+| CLI choice | Bedrock identifier | Setup |
+|---|---|---|
+| `bedrock-ergo` | `global.amazon.ergo-1.0` | `./install.sh --ergo` for new profiles |
+| `bedrock-oss-20b` | `openai.gpt-oss-20b-1:0` | `./install.sh --bedrock` for new profiles |
+| `bedrock-oss-120b` | `openai.gpt-oss-120b-1:0` | `./edgeforager models use bedrock-oss-120b` after setup |
+
+The catalog lists integrated models. **Only a successful probe verifies streaming tool access for the current identity and region.** [Amazon Ergo 1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html) is open-weight. This integration uses global cross-region inference, including from Ireland. Requests can be processed worldwide. Do not use this profile for region-restricted data.
+
+In a second host terminal, run the billable synthetic probe. Only proceed to the separate live command if you accept the charges and data transfer. Use your authorized source region.
+
+```bash
+export EDGEFORAGER_HOME="$HOME/.edgeforager-ergo-demo"
+./edgeforager models probe bedrock-ergo --bedrock-region eu-west-1
+# Optional paid scan after tool_call_verified is true
+./edgeforager run --live --model bedrock-ergo --bedrock-region eu-west-1
+```
+
+For [private phone alerts](../README.md#pair-a-dedicated-bot), run `./edgeforager alerts pair --qr` on the host. Phone delivery is optional.
+
+### GPT-OSS
 
 The following **billable synthetic probe** checks for a streamed tool call without sending a portfolio or executing the returned tool. Replace the example region with your authorized region.
 

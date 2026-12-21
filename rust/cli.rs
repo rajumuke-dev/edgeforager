@@ -59,6 +59,9 @@ enum Cmd {
         port: u16,
         #[arg(long)]
         terminal: bool,
+        /// Collect public quotes on startup and allow manual refresh. No model required.
+        #[arg(long, conflicts_with = "terminal")]
+        preview: bool,
         #[arg(long, default_value_t = 15)]
         limit: usize,
     },
@@ -91,6 +94,7 @@ enum Models {
     Use {
         model_id: String,
     },
+    /// Send a billable synthetic tool request. Ergo uses global cross-region inference.
     Probe {
         model_id: String,
         #[arg(long)]
@@ -274,8 +278,13 @@ fn require_model(id: &str) -> Result<()> {
     ensure!(m["role"] == "chat", "Choose a chat model from models list");
     if m["backend"] == "bedrock" {
         eprintln!(
-            "Bedrock sends private prompts and tool results to AWS. Each run requires --bedrock-region."
-        )
+            "Bedrock sends private prompts and tool results to AWS. Charges may apply. Each run requires --bedrock-region."
+        );
+        if m["alias"] == "global.amazon.ergo-1.0" {
+            eprintln!(
+                "Ergo uses global inference. AWS may process requests outside the selected region."
+            );
+        }
     }
     Ok(())
 }
@@ -469,7 +478,8 @@ pub fn run() -> Result<()> {
             terminal,
             limit,
             port,
-        } => dashboard::run(terminal, limit, port)?,
+            preview,
+        } => dashboard::run(terminal, limit, port, preview)?,
         Cmd::Config(Config::Show { plugins }) => {
             let p = if home().join("profile.json").exists() {
                 profile()?

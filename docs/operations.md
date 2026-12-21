@@ -12,7 +12,9 @@ Until you save `collection.json`, an older profile's interests and venues select
 
 ## Prepare the host
 
-Use Linux, Rust 1.94.1 or later, build tools, OpenClaw and a running OpenShell gateway. Check [model paths](../config/models.json) or [configure a local endpoint](private-model.md). The first live scan can pull the Debian and OpenClaw images.
+For [public quotes only](ec2-developer.md), use `./install.sh --preview` with a connected OpenShell gateway.
+
+For full research, use Linux, Rust 1.94.1 or later, build tools, OpenClaw and a running OpenShell gateway. Check [model paths](../config/models.json) or [configure a local endpoint](private-model.md). The first live scan can pull the Debian and OpenClaw images.
 
 ```bash
 ./install.sh --check
@@ -141,7 +143,7 @@ To import private data, replace these example paths. The [importer](../rust/deci
 
 ### Amazon Bedrock
 
-Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan requires a Bedrock model and an explicit region. **AWS receives prompts and tool results, which can include private data. Charges may apply.** The optional `models probe` sends a billable synthetic tool request.
+Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan requires a Bedrock model and an explicit region. **AWS receives prompts and tool results, which can include private data. Charges may apply.** The optional `models probe` sends a billable synthetic tool request. [Amazon Ergo](getting-started.md#first-look-with-amazon-ergo) uses global cross-region routing.
 
 ```bash
 ./edgeforager models probe bedrock-oss-20b --bedrock-region eu-west-1
@@ -169,7 +171,7 @@ Run `edgeforager alerts code` in the owner's terminal to save preferences. Paste
 
 **Existing OpenClaw bot.** Run `./edgeforager setup --alerts-only` to select an existing connection. Telegram requires a single matching owner and allowed sender on the default account with the direct-message policy set to `allowlist`. The host rechecks this before sending. Group destinations and other recipients are blocked. Other uses of the shared OpenClaw bot, including inbound commands, retain their existing policies.
 
-**Dedicated send-only bot.** After profile setup, create a fresh bot in [BotFather](https://t.me/BotFather) with `/newbot`. Use [`/setjoingroups`](https://core.telegram.org/bots/features#botfather) to disable group invitations and tap **Start** in the new private chat. Keep this bot separate from gateways, webhooks and other clients. Run `edgeforager alerts pair` in a local Linux terminal with `systemd-ask-password`. Enter the new token at the hidden prompt, then enter the verification code from Telegram. When no existing OpenClaw owner is available, supply your own numeric Telegram user ID. Pairing switches delivery to the dedicated bot and enables private reminders. The host stores the token in an owner-only `telegram-bot.json` in the profile directory. EdgeForager does not poll for incoming commands. Revoke the token in BotFather if you retire the bot.
+**Dedicated send-only bot.** After profile setup, create a fresh bot in [BotFather](https://t.me/BotFather) with `/newbot`. Use [`/setjoingroups`](https://core.telegram.org/bots/features#botfather) to disable group invitations and tap **Start** in the new private chat. Keep this bot separate from gateways, webhooks and other clients. Run `edgeforager alerts pair` in a local Linux terminal with `systemd-ask-password`. Enter the new token at the hidden prompt, then enter the verification code from Telegram. When no existing OpenClaw owner is available, supply your own numeric Telegram user ID or choose [QR pairing](../README.md#pair-a-dedicated-bot) with `edgeforager alerts pair --qr`. The QR option reads up to 100 pending updates once to match a private Start link. It discards the contents after matching. Pairing switches delivery to the dedicated bot and enables private reminders. The host stores the token in an owner-only `telegram-bot.json` in the profile directory. EdgeForager does not poll for incoming commands. Revoke the token in BotFather if you retire the bot.
 
 Use `edgeforager alerts status` for a redacted check or `edgeforager alerts test` to send one real Telegram message. A receipt means Telegram accepted the message. Check the phone to confirm it arrived. For WhatsApp or local-only delivery, use `./edgeforager setup --alerts-only`.
 

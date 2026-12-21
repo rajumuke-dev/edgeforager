@@ -108,14 +108,12 @@ footer,
 .local,
 .eyebrow,
 .primary,
-.empty,
-#copy {
+.copy-command {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.line,
-.empty {
+.line {
   justify-content: space-between;
   flex-wrap: wrap;
 }
@@ -558,31 +556,47 @@ footer {
 [hidden] {
   display: none !important;
 }
-.empty {
-  padding: 28px;
-  background: linear-gradient(110deg, #181933, #10112a);
-  gap: 20px;
+#welcome { background: linear-gradient(110deg, #181933, #10112a); }
+#welcome .line { justify-content: space-between; }
+#welcome a, #global-warning { color: var(--accent); }
+#quote-strip, #first-commands, #aws-commands, #aws-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 14px 0;
 }
-.empty b {
-  font-size: 18px;
-  letter-spacing: -0.03em;
-  font-weight: 580;
+#quote-tools { margin: 18px 0; gap: 20px; }
+#profile-options { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+#profile-options select { display: block; max-width: 100%; margin-top: 6px; }
+#starter-command { margin-top: 12px; }
+#first-commands:empty, #quote-strip:empty, #aws-commands:empty { display: none; }
+#quote-strip > div {
+  display: grid;
+  flex: 1 1 180px;
+  border-left: 2px solid var(--lilac);
+  padding-left: 14px;
+  overflow-wrap: anywhere;
 }
-.empty p {
-  margin: 5px 0 0;
-  color: var(--muted);
-}
-#copy {
+#quote-strip b { font: 500 20px Mono, monospace; }
+#aws-guide { border-top: 1px solid var(--line); padding-top: 16px; gap: 24px; }
+#aws-guide > div { flex: 1 1 340px; }
+#aws-guide input { max-width: 205px; }
+#aws-commands { color: var(--muted); }
+.copy-command {
+  max-width: 100%;
+  text-align: left;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   background: #0a0b1e;
   border-radius: 10px;
   padding: 12px 16px;
   color: var(--accent);
-  gap: 20px;
+  gap: 10px;
 }
-#copy:hover {
+.copy-command:hover {
   border-color: var(--accent);
 }
-#copy code {
+.copy-command code {
   margin: 0;
   font:
     500 14px Mono,
@@ -633,7 +647,6 @@ footer {
   #mo {
     width: 31vw;
   }
-  .empty,
   fieldset,
   article {
     padding: 18px;
@@ -725,20 +738,16 @@ footer {
   .waves {
     height: 31%;
   }
-  .empty,
   fieldset,
   article {
     padding: 15px;
   }
-  .empty {
-    gap: 15px;
-  }
-  #copy {
+  .copy-command {
     font-size: 12px;
     padding: 11px;
     gap: 10px;
   }
-  #copy code {
+  .copy-command code {
     font-size: 12px;
   }
   #markets {

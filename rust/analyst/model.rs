@@ -254,7 +254,7 @@ fn aws_credentials() -> Result<aws_credential_types::Credentials> {
         .context("Install AWS CLI v2 for Bedrock")?;
     ensure!(
         output.status.success(),
-        "AWS CLI credentials unavailable. Check AWS_PROFILE or the instance role."
+        "AWS credentials unavailable. Check the instance role or AWS_PROFILE. For SSO, run aws sso login --profile YOUR_PROFILE, then retry."
     );
     let keys: V = serde_json::from_slice(&output.stdout)
         .ok()
@@ -317,6 +317,17 @@ fn bedrock(client: &Client, region: &str, body: &[u8]) -> Result<RequestBuilder>
         request = request.header(name, value);
     }
     Ok(request)
+}
+
+// Ergo counts reasoning against the completion budget. Use the documented
+// Chat Completions fields for both the synthetic probe and OpenClaw requests.
+fn prepare_chat(spec: &V, data: &mut V) {
+    data["model"] = spec["alias"].clone();
+    if spec["backend"] == "bedrock" && spec["alias"] == "global.amazon.ergo-1.0" {
+        data.as_object_mut().unwrap().remove("max_tokens");
+        data["max_completion_tokens"] = spec["max_tokens"].clone();
+        data["reasoning_effort"] = json!("low");
+    }
 }
 
 pub(super) struct Model {
@@ -477,7 +488,7 @@ impl Model {
         // Waiting for scan priority consumes the guest's remaining turn.
         let deadline = Instant::now() + timeout;
         self.check()?;
-        data["model"] = self.spec["alias"].clone();
+        prepare_chat(&self.spec, &mut data);
         let body = serde_json::to_vec(&data)?;
         if self.study {
             yield_to_scans(deadline)?;
@@ -523,6 +534,15 @@ impl Model {
                     anyhow::bail!(
                         "Model context window exceeded. Reduce the number of instruments or use a larger context window."
                     );
+                }
+                if self.spec["backend"] == "bedrock" {
+                    match status {
+                        401 | 403 => bail!(
+                            "Bedrock HTTP {status}. Check AWS identity, model access and permissions for streaming inference and cross-region routing."
+                        ),
+                        429 => bail!("Bedrock HTTP 429. Check model quotas and retry later."),
+                        _ => {}
+                    }
                 }
                 anyhow::bail!("Model returned HTTP {status}");
             }
@@ -648,6 +668,28 @@ pub fn probe(model: &str, region: &str) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ergo_uses_global_profile_only_with_explicit_region() {
+        assert!(selected("bedrock-ergo", None).is_err());
+        let spec = selected("bedrock-ergo", Some("eu-west-1")).unwrap();
+        let mut request =
+            json!({"max_tokens":512,"stream":true,"reasoning_effort":"none","tools":[]});
+        prepare_chat(&spec, &mut request);
+        assert_eq!(
+            request,
+            json!({"model":"global.amazon.ergo-1.0","stream":true,"tools":[],"max_completion_tokens":8192,"reasoning_effort":"low"})
+        );
+        let mut original = json!({"max_tokens":512});
+        prepare_chat(
+            &selected("bedrock-oss-20b", Some("eu-west-1")).unwrap(),
+            &mut original,
+        );
+        assert_eq!(
+            original,
+            json!({"model":"openai.gpt-oss-20b-1:0","max_tokens":512})
+        );
+    }
+
     #[test]
     fn refusal_to_follow_a_local_model_redirect() {
         use tiny_http::{Header, Response, Server};

@@ -1,6 +1,12 @@
 # Install the Rust CLI
 
-Use Linux with Bash, GNU coreutils, a C compiler, CMake, binutils and a current stable Rust toolchain. The locked dependencies require Rust 1.94.1 or later. The launcher checks the Cargo bin directory, including the default `~/.cargo/bin`. On a machine with rustup installed, use `rustup update stable` to update the toolchain.
+With the [prebuilt Ubuntu x86_64 package](ec2-developer.md#first-login-on-a-fresh-host), run `./install.sh --developer` to get public quotes without Rust or sudo.
+
+For source builds use Linux with Bash, GNU coreutils, a C compiler, CMake, binutils and a current stable Rust toolchain. The locked dependencies require Rust 1.94.1 or later. The launcher checks the Cargo bin directory, including the default `~/.cargo/bin`. On a machine with rustup installed, use `rustup update stable` to update the toolchain.
+
+## Public quotes without setup
+
+On a host with a connected OpenShell gateway, run `./install.sh --check --preview` to check prerequisites and `./install.sh --preview` to fetch public quotes and serve the dashboard. A current release build in the checkout skips the build tools. This path skips the wizard, profile creation, command link, OpenClaw and AWS checks. It saves public snapshots under the configured data directory. See [EC2 developer access](ec2-developer.md) for the SSH tunnel and host requirements.
 
 ## Replay with the bundled data
 
@@ -18,9 +24,9 @@ Run `./install.sh --replay` to build and install `~/.local/bin/edgeforager` with
 
 ## Live installation
 
-Install OpenClaw and OpenShell, start the OpenShell gateway and select a local model or a local inference endpoint. Run `./install.sh --check` to verify the tools and gateway, then `./install.sh` to build and set up a new profile. Review availability with `./edgeforager models list`. The installer does not fetch weights, start inference or test credentials.
+Install OpenClaw and OpenShell, start the OpenShell gateway and select a local model or a local inference endpoint. Run `./install.sh --check` to verify the tools and gateway, then `./install.sh` to build and set up a new profile. Review availability with `./edgeforager models list`. The installer does not fetch weights or start inference. Hosted installation checks AWS identity with STS.
 
-For Bedrock, use `./install.sh --bedrock` with AWS CLI v2 supporting `aws configure export-credentials`. This selects GPT-OSS 20B only for new profiles. Every hosted scan needs explicit `--bedrock-region`. Hosted inference sends prompts and tool results, including private context, to AWS and may incur charges.
+For Bedrock, use `./install.sh --bedrock` with AWS CLI v2 supporting `aws configure export-credentials`. This selects GPT-OSS 20B only for new profiles. Use [`./install.sh --ergo --preview`](getting-started.md#first-look-with-amazon-ergo) for Amazon Ergo 1.0 and a public snapshot on the dashboard. Ergo can route globally. An AWS identity failure blocks `--check` but still allows preview. Every hosted scan needs explicit `--bedrock-region`. Hosted inference sends prompts and tool results, including private context, to AWS and may incur charges.
 
 ## Keep an existing installation separate
 

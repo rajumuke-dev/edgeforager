@@ -41,7 +41,7 @@ function alertPanel() {
     daily: "Summarise qualifying markets on the first scan after 08:00 UTC. Skip empty days.",
     muted: "Keep research on this device. Automatic Telegram alerts are paused.",
   };
-  let saved, mode;
+  let saved, mode, refresh;
   function preview() {
     const quiet = mode === "muted", daily = mode === "daily", privateOnly = $("a-private").checked;
     for (const b of modes) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
@@ -63,8 +63,23 @@ function alertPanel() {
       daily ? "Example only. The digest shares a market count and the time." :
       "Illustrative quote. Telegram will receive public market facts and the time.";
   }
+  function receipt(data) {
+    $("a-receipt").textContent = data.test ?
+      (data.test.sent ? "Telegram accepted a test on " : "Unconfirmed test on ") +
+      new Date(data.test.at).toUTCString().replace("GMT", "UTC") + "." :
+      data.authorized ? "No test recorded for this chat yet." : "The sender needs a verified owner.";
+    $("a-receipt").className = data.test?.sent ? "good" : "";
+  }
   function render(data) {
     saved = data;
+    $("a-pair").hidden = Boolean(data.needs_profile);
+    if (data.needs_profile) {
+      $("a-state").textContent = "Optional";
+      $("a-route").textContent = "Open Findings → Add research and phone alerts to create a profile first.";
+      $("a-receipt").textContent = "Public quotes work without Telegram.";
+      form.hidden = $("a-card").hidden = $("a-test").hidden = true;
+      return;
+    }
     telegramState = data;
     renderAlertMandates();
     mode = data.delivery;
@@ -74,11 +89,7 @@ function alertPanel() {
       data.dedicated ? "Dedicated bot · EdgeForager sends alerts and ignores replies." :
       "Your existing OpenClaw bot sends alerts to the owner’s private chat. This bot can also receive commands.";
     $("a-pair").open = !data.authorized;
-    $("a-receipt").textContent = data.test ?
-      (data.test.sent ? "Telegram accepted a test on " : "Unconfirmed test on ") +
-      new Date(data.test.at).toUTCString().replace("GMT", "UTC") + "." :
-      data.authorized ? "No test recorded for this chat yet." : "The sender needs a verified owner.";
-    $("a-receipt").className = data.test?.sent ? "good" : "";
+    receipt(data);
     form.hidden = $("a-card").hidden = $("a-test").hidden = !data.authorized;
     if (!data.authorized) return;
     $("a-score").value = data.min_score;
@@ -111,8 +122,19 @@ function alertPanel() {
     }
   };
   return async (visible) => {
+    clearInterval(refresh);
     $("a-code").value = "";
     if (!visible) return;
+    // Update after terminal pairing or a test without discarding a draft.
+    refresh = setInterval(async () => {
+      if (document.hidden || $("alerts").hidden) return;
+      try {
+        const data = await request("/api/alerts");
+        if ($("alerts").hidden) return;
+        if (!saved || saved.needs_profile !== data.needs_profile || saved.authorized !== data.authorized || $("a-state").textContent === "Unavailable") render(data);
+        else if (data.revision === saved.revision) receipt(data);
+      } catch { /* Keep the last receipt while disconnected. */ }
+    }, 4000);
     $("a-result").textContent = "";
     try { render(await request("/api/alerts")); }
     catch (error) {
@@ -125,19 +147,109 @@ function alertPanel() {
 }
 let runHealth = {}, roster = [], lastChecks = {}, selected, currentModel, telegramState, savingMandate = false;
 const showAlerts = alertPanel();
-function bindCopy() {
-  const copy = $("copy");
-  if (copy)
-    copy.onclick = async () => {
-      const code = copy.querySelector("code");
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        message("Command copied.");
-      } catch {
-        window.getSelection().selectAllChildren(code);
-        message("Command selected. Use your keyboard to copy it.");
-      }
-    };
+document.addEventListener("click", async (event) => {
+  const copy = event.target.closest(".copy-command");
+  if (!copy) return;
+  const code = copy.querySelector("code");
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    message("Command copied.");
+  } catch {
+    window.getSelection().selectAllChildren(code);
+    message("Command selected. Use your keyboard to copy it.");
+  }
+});
+function commandButton(label, command) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "copy-command";
+  btn.title = "Copy command";
+  const code = document.createElement("code");
+  code.textContent = "./edgeforager " + command;
+  btn.append("Copy · " + label, code);
+  return btn;
+}
+function hostedCommands() {
+  const out = $("aws-commands");
+  out.replaceChildren();
+  const region = $("aws-region").value.trim();
+  if (!hosted || !/^[a-z0-9-]+$/.test(currentModel)) return;
+  if (!/^(?!cn-)[a-z]{2}-[a-z]+-[1-9][0-9]?$/.test(region)) {
+    out.textContent = "Enter your AWS region to see the probe and scan commands.";
+    return;
+  }
+  out.append(commandButton("Test model", "models probe " + currentModel + " --bedrock-region " + region),
+    commandButton("Run one scan", "run --live --model " + currentModel + " --bedrock-region " + region));
+}
+$("aws-region").oninput = hostedCommands;
+const refreshQuotes = $("refresh-quotes");
+refreshQuotes.onclick = async () => {
+  refreshQuotes.disabled = true;
+  try {
+    message("");
+    showActivity(await request("/api/refresh-quotes", {}));
+    await update();
+  } catch (err) {
+    refreshQuotes.disabled = false;
+    message(err.message, true);
+  }
+};
+function starterModels(models) {
+  const select = $("starter-model"), previous = select.value;
+  const choices = models.filter(m => m.role === "chat" && /^[a-z0-9.-]+$/.test(m.id) &&
+    (m.backend === "bedrock" || m.installed || m.backend === "external-openai"));
+  select.replaceChildren(...choices.map(m => new Option(m.name, m.id)));
+  select.value = choices.some(m => m.id === previous) ? previous :
+    (choices.find(m => m.installed)?.id || choices[0]?.id || "");
+  select.onchange = () => {
+    const model = choices.find(m => m.id === select.value);
+    if (!model) return;
+    $("starter-hint").textContent = model.backend === "bedrock"
+      ? "Scans require an authorized Bedrock role or profile and may incur charges." +
+        (model.id === "bedrock-ergo" ? " Ergo requests can be processed worldwide." : "")
+      : "Use your local model server for analysis. No AWS permissions required.";
+    $("starter-command").replaceChildren(commandButton("Create profile",
+      "setup --non-interactive --model " + model.id + " --no-decision-model"));
+  };
+  select.onchange();
+}
+function firstRun(data) {
+  const quotes = data.quotes || [];
+  const strip = $("quote-strip");
+  strip.replaceChildren();
+  for (const q of quotes) {
+    const cell = document.createElement("div");
+    const symbol = document.createElement("small"), price = document.createElement("b"), time = document.createElement("small");
+    symbol.textContent = q.symbol;
+    price.textContent = q.price.toLocaleString(undefined, {maximumFractionDigits: 6}) + (q.currency ? " " + q.currency : "");
+    time.textContent = new Date(q.time).toLocaleString();
+    cell.append(symbol, price, time);
+    strip.append(cell);
+  }
+  const preview = data.activity.preview;
+  const busy = preview === "collecting";
+  $("welcome-title").textContent = busy ? "Fetching public quotes…" :
+    quotes.length ? "Latest public snapshot" : "Start with a public snapshot";
+  $("welcome-note").textContent = preview === "failed"
+    ? "Couldn’t refresh quotes. Check OpenShell and the host terminal, then retry. Any quotes shown are from an earlier collection."
+    : (preview ? "Refresh uses your saved public feeds. Providers can see symbols and search terms." :
+      "Collect public quotes without an AI model. Providers can see requested symbols and topics.") +
+      (data.last?.errors?.length ? " Some feeds failed. Check Activity." : "");
+  $("quote-tools").hidden = !preview;
+  refreshQuotes.disabled = busy;
+  refreshQuotes.textContent = busy ? "Refreshing…" : preview === "failed" ? "Retry collection" : "Refresh quotes";
+  $("welcome-phone").hidden = !currentModel;
+  $("profile-options").hidden = Boolean(currentModel);
+  if (!currentModel) starterModels(data.models);
+  const cmds = $("first-commands");
+  cmds.replaceChildren();
+  if (!preview) cmds.append(commandButton(quotes.length ? "Refresh quotes" : "Get quotes", "collect"));
+  if (currentModel && !hosted) cmds.append(commandButton("Run one scan", "run --live"));
+  $("command-note").hidden = Boolean(preview && !currentModel);
+  $("aws-guide").hidden = !hosted;
+  $("aws-model").textContent = data.models.find(m => m.id === currentModel)?.name || "";
+  $("global-warning").hidden = currentModel !== "bedrock-ergo";
+  hostedCommands();
 }
 function renderCards(cards, html) {
   // Only the Rust renderer supplies HTML. It escapes every variable.
@@ -156,7 +268,7 @@ function renderCards(cards, html) {
 const findingMandate = $("finding-mandate");
 let findingPage = 1, findingRequest = 0, ranked, reviewCounts;
 function findingOptions(data) {
-  ranked = { html: data.html, count: data.count };
+  ranked = { html: data.html, count: data.count, preview: data.activity.preview };
   const selectedId = findingMandate.value;
   const options = new Map(data.mandates.map(m => [m.id, m.name + (m.enabled ? "" : " (paused)")]));
   reviewCounts = new Map([["", data.filters.reviews]]);
@@ -177,6 +289,7 @@ async function loadFindings(page = 1) {
   $("review-count").textContent = reviewCounts.get(mandate) || 0;
   findingPage = page;
   const filtered = reviews || Boolean(mandate);
+  $("welcome").hidden = filtered || (ranked.count > 0 && !ranked.preview);
   const query = new URLSearchParams({ reviews, mandate, page }).toString();
   if (filtered && cards.dataset.query !== query) {
     cards.hidden = true;
@@ -199,7 +312,6 @@ async function loadFindings(page = 1) {
       : (reviews ? "Newest first" : "Complete evidence first, then highest score") +
         (data.pages > 1 ? " · Page " + findingPage + " of " + data.pages : "");
     renderCards(cards, data.html);
-    bindCopy();
   } catch (error) {
     if (version !== findingRequest) return;
     status.textContent = "Couldn’t load findings. " + error.message;
@@ -666,6 +778,7 @@ async function update() {
   $("markets").textContent = [...new Set(data.mandates.filter((m) => m.enabled).flatMap((m) => m.settings.markets))]
     .map((m) => (m === "prediction-markets" ? "prediction markets" : m))
     .join(" · ");
+  if (!data.count || data.activity.preview) firstRun(data);
   findingOptions(data);
   if ($("findings").hidden) {
     $("count").textContent = data.count;
@@ -735,7 +848,7 @@ function showActivity(a) {
   const { mode, scheduled, watching, workers, configured } = a.research;
   const busy = a.scans || a.study || (a.collecting && watching);
   const stopping = mode === "stopped" && (workers || watching || busy);
-  const active = scheduled || watching || workers || busy;
+  const active = (scheduled && configured && !hosted) || watching || workers || busy;
   const action = mode === "paused" ? "resume" : mode === "stopped" ? "restart" : active ? "pause" : "start";
   const labels = { pause: "Pause", resume: "Resume", restart: "Restart", start: "Start" };
   pitch.dataset.mode = mode;
@@ -768,9 +881,9 @@ function showActivity(a) {
   } else if (a.collecting) {
     status = "Mo is collecting public market data…";
   } else if (!configured) {
-    status = "Create a profile to start research.";
+    status = a.preview ? "Explore public quotes without AWS or a model." : "Create a profile to start research.";
   } else if (hosted && !watching) {
-    status = "Start Bedrock research in a terminal with --bedrock-region.";
+    status = ranked?.count && !ranked?.preview ? "Start Bedrock research in a terminal with --bedrock-region." : "Choose a region in Findings to test your model.";
   } else if (watching || scheduled) {
     const failed = roster.filter(m => m.enabled && runHealth[m.id] && runHealth[m.id].status !== "Completed");
     status = failed.length ? "Research on · Check Activity for " + failed.map(m => m.name).join(", ") : lead

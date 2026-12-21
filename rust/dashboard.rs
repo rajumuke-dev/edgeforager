@@ -76,9 +76,9 @@ fn score(c: &V) -> f64 {
 fn txt(v: &V) -> &str {
     v.as_str().unwrap_or("—")
 }
-pub fn run(terminal: bool, limit: usize, port: u16) -> Result<()> {
+pub fn run(terminal: bool, limit: usize, port: u16, preview: bool) -> Result<()> {
     if !terminal {
-        return serve(port, limit);
+        return serve(port, limit, preview);
     }
     let mut cards = cards()?;
     rank(&mut cards, limit);
@@ -111,6 +111,33 @@ use std::{
 use tiny_http::{Header, Method, Request, Response, Server};
 
 static SUMMARY_GEN: AtomicU64 = AtomicU64::new(0);
+
+// Only an explicitly started preview accepts refreshes. Use the saved public
+// plan exclusively. No model, validation, retention changes or alert delivery.
+static PREVIEW: Mutex<Option<&'static str>> = Mutex::new(None);
+
+fn refresh_quotes() -> Result<()> {
+    let mut status = PREVIEW.lock().unwrap();
+    ensure!(
+        status.is_some(),
+        "Start the dashboard with --preview to refresh quotes."
+    );
+    ensure!(*status != Some("collecting"), "Already fetching quotes.");
+    let plan = Settings::load()?.plan("", true)?;
+    *status = Some("collecting");
+    std::thread::spawn(move || {
+        let result = crate::collection::live(&plan, false);
+        let next = match result {
+            Ok(_) => "ready",
+            Err(e) => {
+                eprintln!("Quote collection failed. {e}");
+                "failed"
+            }
+        };
+        *PREVIEW.lock().unwrap() = Some(next);
+    });
+    Ok(())
+}
 
 fn cached_resources() -> Result<V> {
     static CACHE: Mutex<Option<(Instant, V)>> = Mutex::new(None);
@@ -229,11 +256,47 @@ fn activity() -> Result<V> {
             .and_then(|m| m.modified())
             .ok()
     });
+    let preview = *PREVIEW.lock().unwrap();
     Ok(
-        json!({"scans":scans,"study":study,"collecting":collecting,"revision":digest(format!("{times:?}")),
+        json!({"preview":preview,"scans":scans,"study":study,"collecting":collecting,"revision":digest(format!("{times:?}{preview:?}")),
         "research":crate::control::status()?}),
     )
 }
+// Only project public quote fields from a matching live capture. Neither a
+// replay nor a missing/expired snapshot should be advertised as a live feed.
+fn first_quotes(staged: &std::path::Path, last: &V) -> Option<V> {
+    let request = &last["request_descriptor"];
+    if request["source_mode"] != "live-openshell-a" || !last["request_capture"].is_object() {
+        return None;
+    }
+    let snapshot = findings::snapshot(
+        staged,
+        &json!({
+            "snapshot_id": last["snapshot_id"], "block": request["block_or_ts"],
+            "source_mode":"live-openshell-a"
+        }),
+    )?;
+    let mut prices = vec![];
+    if let Some(price) = snapshot["deterministic_calc"]["eth_usd_mid"].as_f64() {
+        prices
+            .push(json!({"symbol":"ETH / USD mid","price":price,"time":snapshot["observed_utc"]}));
+    }
+    for item in snapshot["instruments"].as_array().into_iter().flatten() {
+        if prices.len() >= 4 {
+            break;
+        }
+        if let (Some(symbol), Some(price), Some(ts)) = (
+            item["symbol"].as_str(),
+            item["price"].as_f64(),
+            item["observed_ts"].as_i64(),
+        ) && let Some(time) = chrono::DateTime::from_timestamp(ts, 0)
+        {
+            prices.push(json!({"symbol":symbol,"price":price,"currency":item["currency"],"time":time.to_rfc3339()}));
+        }
+    }
+    (!prices.is_empty()).then(|| json!(prices))
+}
+
 fn summary(limit: usize, act: V) -> Result<V> {
     let mut cards = cards()?;
     let roster = crate::mandates::load()?;
@@ -280,7 +343,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
     rank(&mut cards, limit);
     let staged = state().join("staged");
     let history = filters::History::default();
-    let mut html = cards
+    let html = cards
         .iter()
         .map(|card| findings::render(card, &staged, &history))
         .collect::<String>();
@@ -289,27 +352,12 @@ fn summary(limit: usize, act: V) -> Result<V> {
     } else {
         V::Null
     };
-    if html.is_empty() {
-        let (hint, cmd) = if p.is_null() {
-            (
-                "Create a profile in a second terminal before starting a live scan.",
-                "setup",
-            )
-        } else {
-            (
-                "Check Activity for the latest attempt. Earlier decisions are available in saved reports.",
-                "run --live",
-            )
-        };
-        html.push_str(&format!(r#"<article class="empty">
-            <div><b>No findings yet</b><p>{hint}</p></div>
-            <button id="copy" title="Copy command"><code>./edgeforager {cmd}</code>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/></svg></button>
-        </article>"#));
-    }
     let settings = &roster[0].settings;
     let mandates = roster.iter().map(|m| m.view()).collect::<Vec<_>>();
     let last = latest(state().join("audit/collector_requests.jsonl"));
+    let quotes = (cards.is_empty() || !act["preview"].is_null())
+        .then(|| first_quotes(&staged, &last))
+        .flatten();
     let dex = latest(state().join("audit/dex_alerts.jsonl"));
     let swarm = read_json(state().join("audit/auto_swarm.json")).unwrap_or_default();
     let watch = read_json(state().join("audit/watch_soak.json")).unwrap_or_default();
@@ -321,7 +369,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
         .into_iter()
         .flat_map(|m| m.values())
         .map(
-            |m| json!({"id":m["id"],"name":m["display_name"],"backend":m["backend"],"installed":m["installed"]}),
+            |m| json!({"id":m["id"],"name":m["display_name"],"role":m["role"],"backend":m["backend"],"installed":m["installed"]}),
         )
         .collect();
     let lead = cards
@@ -348,10 +396,18 @@ fn summary(limit: usize, act: V) -> Result<V> {
         .max_by_key(|c| txt(&c["created_utc"]))
         .map(|c| txt(&c["card_id"]));
     Ok(
-        json!({"activity":act,"lead":lead,"count":cards.len(),"filters":filters::counts(&state())?,"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"mandate_runs":runs,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
+        json!({"activity":act,"lead":lead,"count":cards.len(),"filters":filters::counts(&state())?,"html":html,"settings":settings,"mandates":mandates,"mandate_checks":checks,"mandate_runs":runs,"model":p["active_chat_model"],"alerts":p["notifications"]["mode"],"mandate":p["research_mandate"],"last":last,"quotes":quotes,"dex":dex,"study":swarm,"watch":{"completed":watch["cycles_completed"],"failed":watch["cycles_failed"],"partial":watch["partial_cycles"]},"memory":mem,"resources":resources,"models":models}),
     )
 }
 fn update(path: &str, data: &V) -> Result<V> {
+    if path == "/api/refresh-quotes" {
+        ensure!(
+            data == &json!({}),
+            "Refresh uses only the saved public feeds."
+        );
+        refresh_quotes()?;
+        return activity();
+    }
     if path == "/api/alerts" {
         return crate::decisions::telegram::update(data);
     }
@@ -472,6 +528,7 @@ fn handler(
         if !(matches!(
             path.as_str(),
             "/api/alerts"
+                | "/api/refresh-quotes"
                 | "/api/collection"
                 | "/api/preview"
                 | "/api/evidence"
@@ -544,6 +601,10 @@ fn handler(
         }
         "/mo.js" => Reply::asset("text/javascript", include_bytes!("../src/assets/mo.js")),
         "/mo.png" => Reply::asset("image/png", include_bytes!("../src/assets/mo.png")),
+        "/api/alerts" if !home().join("profile.json").exists() => Reply::dynamic(
+            json_type,
+            serde_json::to_vec(&json!({"needs_profile":true}))?,
+        ),
         "/api/alerts" => Reply::dynamic(
             json_type,
             serde_json::to_vec(&crate::decisions::telegram::summary()?)?,
@@ -590,12 +651,18 @@ fn respond(mut req: Request, port: u16, token: &str, limit: usize) {
     }
     let _ = req.respond(r);
 }
-fn serve(port: u16, limit: usize) -> Result<()> {
+fn serve(port: u16, limit: usize, preview: bool) -> Result<()> {
     ensure!(port > 0, "Choose a nonzero dashboard port");
-    let server =
-        Arc::new(Server::http(("127.0.0.1", port)).map_err(|e| anyhow::anyhow!(e.to_string()))?);
+    let server = Arc::new(Server::http(("127.0.0.1", port)).map_err(|e| {
+        anyhow::anyhow!("Cannot open the dashboard on 127.0.0.1:{port} ({e}). Choose another port with --preview=18918 on install.sh or --port 18918 on dashboard.")
+    })?);
     let token = Arc::new(uuid::Uuid::new_v4().simple().to_string());
     println!("EdgeForager dashboard · http://127.0.0.1:{port}/");
+    if preview {
+        println!("Collecting public quotes. Providers can see requested symbols and topics.");
+        *PREVIEW.lock().unwrap() = Some("ready");
+        refresh_quotes()?;
+    }
     let workers = 4;
     let mut handles = Vec::with_capacity(workers);
     for i in 0..workers {
@@ -696,4 +763,24 @@ fn duplicate_stale_prices_cannot_displace_valid_findings() {
     assert!(!fresh_lead(&stale, 101, 20));
     assert!(fresh_lead(&fresh, 211, 20));
     assert!(!fresh_lead(&fresh, 222, 20));
+}
+
+#[test]
+fn preview_only_shows_matching_live_quotes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("sample.json");
+    let mut bundle = json!({"source_mode":"live-openshell-a","block":12,"snapshot_id":"sample",
+        "observed_utc":"2026-12-21T12:00:00Z","deterministic_calc":{"eth_usd_mid":12.5},
+        "instruments":[{"symbol":"AMD","price":4.0,"observed_ts":12345,"name":"EXCLUDED"}]});
+    let last = json!({"snapshot_id":"sample","request_descriptor":{"source_mode":"live-openshell-a","block_or_ts":12},"request_capture":{"request_count":3}});
+    assert!(first_quotes(tmp.path(), &last).is_none());
+    crate::save_json(&path, &bundle)?;
+    let prices = first_quotes(tmp.path(), &last).unwrap();
+    assert_eq!(prices[0]["price"], 12.5);
+    assert_eq!(prices[1]["symbol"], "AMD");
+    assert!(!prices.to_string().contains("EXCLUDED"));
+    bundle["source_mode"] = json!("archive");
+    crate::save_json(&path, &bundle)?;
+    assert!(first_quotes(tmp.path(), &last).is_none());
+    Ok(())
 }

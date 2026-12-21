@@ -4,6 +4,10 @@ set -euo pipefail
 umask 077
 root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 export EDGEFORAGER_ROOT="$root"
+# Non-interactive SSH logins may skip ~/.profile after a user-only install.
+if ! command -v openshell >/dev/null && [[ -x "$HOME/.local/bin/openshell" ]]; then
+  export PATH="$PATH:$HOME/.local/bin"
+fi
 binary="$root/target/release/edgeforager"
 if [[ ! -x "$binary" ]] ||
    [[ -n "$(find "$root/rust" "$root/src/assets" "$root/Cargo.toml" "$root/Cargo.lock" "$root/config/replay" -type f -newer "$binary" -print -quit)" ]]; then

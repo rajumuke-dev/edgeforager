@@ -1,0 +1,203 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Dedicated EdgeForager developer sandbox. One trusted developer per stack in eu-west-1.
+Parameters:
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  Subnet:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet with internet egress in the selected VPC
+  UbuntuImage:
+    Type: AWS::EC2::Image::Id
+    Description: Verified Canonical Ubuntu 24.04 amd64 with SSM agent and EC2 Instance Connect
+  LifetimeMinutes:
+    Type: Number
+    Default: 60
+    MinValue: 15
+    MaxValue: 240
+Resources:
+  Network:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: Outbound access only, connect via Session Manager
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AgentAndErgo
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.ergo-1.0
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.ergo-1.0
+                  - arn:aws:bedrock:::foundation-model/amazon.ergo-1.0
+                Condition:
+                  StringEquals:
+                    bedrock:InferenceProfileArn: !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.ergo-1.0
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref HostRole]
+  Workstation:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Ref AWS::StackName
+      LaunchTemplateData:
+        ImageId: !Ref UbuntuImage
+        InstanceType: m8i.2xlarge
+        CpuOptions: {NestedVirtualization: enabled}
+        InstanceInitiatedShutdownBehavior: terminate
+        MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 1}
+        IamInstanceProfile:
+          Arn: !GetAtt HostProfile.Arn
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+            SubnetId: !Ref Subnet
+            Groups: [!Ref Network]
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs: {VolumeType: gp3, VolumeSize: 50, Encrypted: true, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - {Key: Name, Value: !Ref AWS::StackName}
+              - {Key: EdgeForagerStack, Value: !Ref AWS::StackId}
+        UserData:
+          Fn::Base64: !Sub |
+            #cloud-config
+            users:
+              - name: developer
+                groups: [kvm]
+                shell: /bin/bash
+                lock_passwd: true
+            runcmd:
+              - [shutdown, -P, "+${LifetimeMinutes}"]
+              - |
+                set -eu
+                work=$(mktemp -d)
+                cd "$work"
+                curl -fsSL --retry 3 https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.5.zip -o aws.zip
+                echo '3a82acac31f98f4d89e09ac9d2ced10ec21a1092608d433f5b4949bac2688aa5  aws.zip' | sha256sum -c -
+                python3 -m zipfile -e aws.zip .
+                chmod +x aws/install aws/dist/aws aws/dist/aws_completer
+                ./aws/install
+                aws --version
+                cd /
+                rm -rf -- "$work"
+  LauncherRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FixedLaunch
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ec2:RunInstances
+                Resource: '*'
+                Condition:
+                  ArnEquals:
+                    ec2:LaunchTemplate: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/${Workstation}
+              - Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+                Condition:
+                  StringEquals: {ec2:CreateAction: RunInstances}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt HostRole.Arn
+                Condition:
+                  StringEquals: {iam:PassedToService: ec2.amazonaws.com}
+  Launch:
+    Type: AWS::Lambda::Function
+    Properties:
+      Role: !GetAtt LauncherRole.Arn
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 45
+      Environment:
+        Variables:
+          TEMPLATE: !Ref Workstation
+          VERSION: !GetAtt Workstation.LatestVersionNumber
+      Code:
+        ZipFile: |
+          import boto3, os, re
+          def handler(event, context):
+              if set(event) != {'request'} or not re.fullmatch('[a-f0-9]{32}', event['request']):
+                  raise ValueError('Expected a 32-character request ID')
+              result = boto3.client('ec2').run_instances(
+                  LaunchTemplate={'LaunchTemplateId': os.environ['TEMPLATE'], 'Version': os.environ['VERSION']},
+                  ClientToken='ef-' + event['request'], MinCount=1, MaxCount=1)
+              host = result['Instances'][0]
+              return {'instance': host['InstanceId'], 'zone': host['Placement']['AvailabilityZone']}
+  DeveloperAccess:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach to one dedicated developer identity. No IAM, template editing or unrestricted EC2 access.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt Launch.Arn
+          - Effect: Allow
+            Action: ec2-instance-connect:SendSSHPublicKey
+            Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+            Condition:
+              StringEquals:
+                ec2:osuser: developer
+                aws:ResourceTag/EdgeForagerStack: !Ref AWS::StackId
+          - Effect: Allow
+            Action: ssm:StartSession
+            Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+            Condition:
+              StringEquals:
+                ssm:resourceTag/EdgeForagerStack: !Ref AWS::StackId
+              BoolIfExists:
+                ssm:SessionDocumentAccessCheck: 'true'
+          - Effect: Allow
+            Action: ssm:StartSession
+            Resource: !Sub arn:aws:ssm:${AWS::Region}::document/AWS-StartSSHSession
+          - Effect: Allow
+            Action: ssmmessages:OpenDataChannel
+            Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:session/${!aws:userid}-*
+          - Effect: Allow
+            Action: ec2:TerminateInstances
+            Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*
+            Condition:
+              StringEquals:
+                ec2:ResourceTag/EdgeForagerStack: !Ref AWS::StackId
+Outputs:
+  LaunchTemplateId:
+    Value: !Ref Workstation
+  Launcher:
+    Value: !Ref Launch
+  DeveloperPolicy:
+    Value: !Ref DeveloperAccess
