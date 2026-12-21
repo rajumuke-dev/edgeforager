@@ -43,6 +43,20 @@ fn cards(cutoff: i64) -> Result<Vec<V>> {
     Ok(docs)
 }
 
+// A ranked subset may miss every positive outcome. Count rules, since a
+// single entry block can contribute to multiple horizons.
+fn coverage(docs: &[V]) -> V {
+    let count = |field: &str| {
+        docs.iter()
+            .filter(|d| d["counts"][field].as_u64().is_some_and(|v| v > 0))
+            .count()
+    };
+    json!({"indexed_records":docs.len(),
+        "discovery_rules":docs.iter().filter(|d|d["counts"].is_object()).count(),
+        "rules_with_observed_followups":count("observed"),
+        "rules_with_positive_followups":count("positive")})
+}
+
 fn search(docs: Vec<V>, topic: &str) -> Result<V> {
     if docs.is_empty() {
         return Ok(json!({"status":"empty","matches":[]}));
@@ -59,6 +73,7 @@ fn search(docs: Vec<V>, topic: &str) -> Result<V> {
         "memory":{"search":{"provider":"none","sources":["memory"],"rememberAcrossConversations":false,
             "experimental":{"sessionMemory":false}}}}),
     )?;
+    let totals = coverage(&docs);
     let mut index = std::collections::BTreeMap::new();
     for (i, card) in docs.into_iter().enumerate() {
         let file = format!("memory/note-{i}.md");
@@ -89,7 +104,7 @@ fn search(docs: Vec<V>, topic: &str) -> Result<V> {
         .iter()
         .filter_map(|r| index.remove(r["path"].as_str()?))
         .collect::<Vec<_>>();
-    Ok(json!({"status":"openclaw","matches":hits}))
+    Ok(json!({"status":"openclaw","archive":totals,"matches":hits}))
 }
 
 pub(super) fn recall(cutoff: i64, topic: &str) -> V {
@@ -104,6 +119,17 @@ pub(super) fn recall(cutoff: i64, topic: &str) -> V {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_counts_distinguish_missing_from_negative_and_exclude_forward_tests() {
+        let docs = json!([{"counts":{"observed":0,"positive":0}},{"counts":{"observed":2,"positive":0}},
+            {"counts":{"observed":5,"positive":1}},{"level":"validated","hits":8}]);
+        assert_eq!(
+            coverage(docs.as_array().unwrap()),
+            json!({"indexed_records":4,"discovery_rules":3,
+            "rules_with_observed_followups":2,"rules_with_positive_followups":1})
+        );
+    }
 
     #[test]
     fn promotion_needs_a_frozen_pass_and_completed_forward_pass() {

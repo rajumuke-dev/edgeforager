@@ -662,7 +662,7 @@ const reports = (() => {
     add(detail, "small", human(r.knowledge) + " · " +
       (r.review.text ? "Same model in a fresh read-only session before holdout scoring." : human(r.review.status)));
     if (r.review.text) notes(add(detail, "div", null, "analyst-notes"), r.review);
-    if (r.memory) disclosure(detail, "Prior evidence · " + r.memory.status, r.memory.matches);
+    if (r.memory) disclosure(detail, "Prior evidence · " + r.memory.status, r.memory);
   }
   function panel(r) {
     const { rule, holdout } = r.panel;

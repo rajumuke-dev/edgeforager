@@ -145,7 +145,7 @@ fn inputs(
     }).as_object().unwrap().clone());
     summary["memory"] = memory.clone();
     summary["memory_context"] = json!(
-        "Prior WETH counts may overlap. Observations and reviewed hypotheses are exploratory. Validated means a separate registered test and its 30-day follow-up passed under the frozen mandate."
+        "Search matches are a ranked subset. Archive totals count rules, which may share WETH entries. Observations and reviewed hypotheses are exploratory. Validated means a separate registered test and its 30-day follow-up passed under the frozen mandate."
     );
     if let Some(plan) = plan {
         summary["plan"] = plan.brief.clone();
@@ -350,7 +350,7 @@ fn execute(
                 notes.push(entry);
             }
         }
-        let challenge = json!({"question":args.question,"panel_rule":panel.as_ref().map(Panel::rule),
+        let challenge = json!({"question":args.question,"prior_evidence":memory,"panel_rule":panel.as_ref().map(Panel::rule),
             "measurements":plan.as_ref().map_or(&manifest,|p|&p.brief["evidence"]),
             "submissions":notes.iter().map(|n|json!({"untrusted_text":n["text"],"replay":n["discovery"]})).collect::<Vec<_>>()});
         let budget = remaining();
