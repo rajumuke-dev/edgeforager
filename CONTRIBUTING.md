@@ -1,6 +1,6 @@
 # Contributing to EdgeForager
 
-Start with the [offline replay](README.md#try-it-offline) and [architecture](ARCHITECTURE.md). Use a Linux checkout with the [Rust build tools](docs/rust-install.md).
+Start with the [offline replay](docs/getting-started.md#first-replay) and [architecture](ARCHITECTURE.md). Use a Linux checkout with the [Rust build tools](docs/rust-install.md).
 
 ## Run the tests
 

@@ -6,13 +6,23 @@ Run EdgeForager on a Linux host. Choose a setup below, then run commands from th
 
 | Your environment | Where to start | What to look for |
 |---|---|---|
-| Linux with Rust and [build tools](rust-install.md) | [Replay the bundled quotes](#first-replay) without a GPU, model or gateway | One signal with a one-minute follow-up |
+| Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#install-and-get-started) with `./install.sh --developer` | A timestamped quote in **Findings** |
 | Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
 | Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |
 | Existing Ubuntu EC2 instance | [Use the prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) with KVM access and `./install.sh --developer`, or [build from source](#prepare-a-fresh-ubuntu-ec2-instance) | A quote on the [forwarded dashboard](ec2-developer.md#open-the-dashboard) |
 | New Amazon EC2 workspace | [Launch a temporary trial](ec2-launch.md) with your team’s launcher | A private dashboard and a live NVDA quote |
+| Linux with Rust and [build tools](rust-install.md) | [Replay the bundled quotes](#first-replay) without a GPU, model or gateway | One signal with a one-minute follow-up |
 
 For analysis, choose a [local model or endpoint](#local-inference) or [Amazon Bedrock](#amazon-bedrock). EC2 resources and Bedrock calls can incur charges. Hosted inference sends prompts and tool results to AWS, including any private data they contain.
+
+## From live quotes to a research card
+
+The [Ubuntu quick start](../README.md#install-and-get-started) needs a regular systemd user session with access to `/dev/kvm`. The installer reuses a connected OpenShell gateway or installs one in your home directory. Allow outbound access for downloads, sandbox images and feeds. If setup fails, [check KVM and gateway access](ec2-developer.md#if-the-host-isnt-ready).
+
+1. In **Findings**, look for **Latest public snapshot**. The first image download can take a few minutes. Use **Choose data feeds** to review the public request preview before saving. Providers can see symbols, search terms and timing.
+2. For a new profile, expand **Add research and phone alerts**. Choose an [installed local model](linux-gpu.md) or [configure Bedrock access](#amazon-bedrock). Click **Copy · Create profile** and run the command in a second terminal in the same checkout. Keep both terminals on the same host and profile.
+3. In **Settings → Private instructions**, enter a question about your selected markets. Save it and return to **Findings**.
+4. For a local model, copy **Run one scan** and run it in the second terminal. For Bedrock, enter your authorized region and [test model access](#amazon-bedrock) before running the scan. Check **Activity** for progress, then [read the research card](features.md#read-the-evidence) in **Findings**.
 
 ## Choose a host
 
@@ -51,6 +61,8 @@ If the gateway cannot use KVM after the group change, sign out of all sessions, 
 
 ## First replay
 
+To try an example without a live feed, replay a recorded WETH/USDC quote on Base. Would the price gap between two exchanges still cover costs a minute later?
+
 Use a checkout containing `Cargo.toml`, `rust/` and `config/`. On Linux, install a recent stable Rust toolchain with Cargo, a C compiler, CMake and binutils. The [installation guide](rust-install.md) covers minimum versions and existing installations.
 
 ```bash
@@ -59,7 +71,7 @@ Use a checkout containing `Cargo.toml`, `rust/` and `config/`. On Linux, install
   --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
 ```
 
-The first launch builds the release binary and needs access to uncached dependencies. In the JSON output, `strategy` should show one signal, one observed follow-up and zero positive follow-ups. This example needs no profile, GPU, model or cloud account.
+The first launch builds the release binary and needs access to uncached dependencies. In the JSON output, `strategy` should show one signal, one observed follow-up and zero positive follow-ups. The [same route](base-calibration.md#a-real-example) no longer covered costs a minute later. This example needs no profile, GPU, model or cloud account.
 
 ## Collection controls
 

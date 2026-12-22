@@ -6,6 +6,17 @@ For source builds use Linux with Bash, GNU coreutils, a C compiler, CMake, binut
 
 Use [native GPU setup](linux-gpu.md) to verify an installed local model and open the dashboard in one command. This mode runs a synthetic inference check.
 
+## Ubuntu build tools
+
+For the [Ubuntu quick start](../README.md#install-and-get-started), install the following packages if missing.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git curl build-essential cmake ca-certificates
+```
+
+Install [stable Rust with rustup](https://rustup.rs/) if needed, then open a new terminal. Check `rustc --version` for 1.94.1 or later and `cargo --version` for Cargo. Run the installer as your regular user. If you already have a [prebuilt package](ec2-developer.md#first-login-on-a-fresh-host), skip the build tools.
+
 ## Public quotes without setup
 
 On a host with a connected OpenShell gateway, run `./install.sh --check --preview` to check prerequisites and `./install.sh --preview` to fetch public quotes and serve the dashboard. A current release build in the checkout skips the build tools. This path skips the wizard, profile creation, command link, OpenClaw and AWS checks. It saves public snapshots under the configured data directory. See [EC2 developer access](ec2-developer.md) for the SSH tunnel and host requirements.
