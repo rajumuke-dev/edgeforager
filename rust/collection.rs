@@ -879,6 +879,48 @@ fn reference_plan(roster: &[crate::mandates::Mandate], schedule: &V, clock: i64)
     }
     (!p.commodities.is_empty()).then_some(p)
 }
+fn spot_clock_wait(data: &V, clock: i64) -> u64 {
+    // The sandbox clock can lead the host by a second. Wait for the
+    // actual receipt time, never advance the host cutoff or redate a quote.
+    match data["collected_ts"]
+        .as_i64()
+        .unwrap_or_default()
+        .saturating_sub(clock)
+    {
+        delta @ 1..=2 => delta as u64,
+        _ => 0,
+    }
+}
+
+// Only a complete, empty receipt permits a second attempt.
+fn spot_receipt(data: &V, id: &str, limit: usize, start: i64, end: i64) -> Result<Option<i64>> {
+    let cap = &data["request_capture"];
+    ensure!(
+        cap["capture_id"] == id && cap["source"] == "rustls.write_all",
+        "Unknown reference capture"
+    );
+    let t = data["collected_ts"].as_i64().context("Missing spot time")?;
+    ensure!(
+        (start..=end).contains(&t),
+        "Reference timestamp outside this attempt"
+    );
+    let count = cap["request_count"]
+        .as_u64()
+        .context("Missing reference request count")?;
+    ensure!(count <= limit as u64, "Too many reference requests");
+    if count == 0 {
+        ensure!(
+            cap["captured_bytes"] == 0
+                && cap["request_sha256"] == digest([])
+                && data["supplement"] == json!({})
+                && data["errors"].as_array().is_some_and(|v| v.len() == limit),
+            "Inconsistent empty reference receipt"
+        );
+        return Ok(None);
+    }
+    Ok(Some(t))
+}
+
 pub fn metal_reference() -> Result<()> {
     let lock = fs::File::options()
         .append(true)
@@ -908,24 +950,38 @@ pub fn metal_reference() -> Result<()> {
     }
     save_json(&path, &json!({"attempt":now_ts}))?;
     let sb = Sandbox::create()?;
-    if !crate::control::enabled()?
-        || due()?.as_ref().map(|v| &v.commodities) != Some(&p.commodities)
-    {
-        return Ok(());
-    }
-    let id = Uuid::new_v4().simple().to_string();
-    let data = sb.invoke(&p, &id, "metal-worker")?;
+    let mut attempts = 0;
+    let (id, data, t) = loop {
+        if !crate::control::enabled()?
+            || due()?.as_ref().map(|v| &v.commodities) != Some(&p.commodities)
+        {
+            return Ok(());
+        }
+        attempts += 1;
+        let id = Uuid::new_v4().simple().to_string();
+        let start = now();
+        let data = sb.invoke(&p, &id, "metal-worker")?;
+        std::thread::sleep(Duration::from_secs(spot_clock_wait(&data, now())));
+        match spot_receipt(&data, &id, p.commodities.len(), start, now()) {
+            Ok(Some(t)) => break (id, data, t),
+            Ok(None) => {
+                save_json(
+                    &path,
+                    &json!({"attempt":now_ts,"tries":attempts,"failure":"No spot requests captured","errors":data["errors"]}),
+                )?;
+                ensure!(attempts < 2, "No spot requests captured after retry");
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Err(e) => {
+                save_json(
+                    &path,
+                    &json!({"attempt":now_ts,"tries":attempts,"failure":e.to_string()}),
+                )?;
+                return Err(e);
+            }
+        }
+    };
     let cap = &data["request_capture"];
-    let t = data["collected_ts"].as_i64().context("Missing spot time")?;
-    ensure!(
-        cap["capture_id"] == id
-            && cap["source"] == "rustls.write_all"
-            && cap["request_count"]
-                .as_u64()
-                .is_some_and(|n| n > 0 && n <= p.commodities.len() as u64)
-            && (now_ts..=now()).contains(&t),
-        "Invalid reference receipt"
-    );
     let sid = format!("reference-rust-{t}-{}", &id[..12]);
     let bundle = json!({"snapshot_id":sid,"asset_class":"reference","block":t,
         "source_mode":"live-openshell-a","observed_utc":stamp(t)?,"first_seen_utc":Utc::now().to_rfc3339(),
@@ -935,7 +991,7 @@ pub fn metal_reference() -> Result<()> {
     stage(&bundle)?;
     save_json(
         path,
-        &json!({"attempt":now_ts,"snapshot_id":sid,"errors":data["errors"]}),
+        &json!({"attempt":now_ts,"tries":attempts,"snapshot_id":sid,"errors":data["errors"]}),
     )
 }
 
@@ -962,5 +1018,26 @@ fn only_selected_spot_symbols_at_midpoint() -> Result<()> {
     assert!(reference_plan(&roster, &schedule, 1626).is_none());
     roster[0].enabled = false;
     assert!(reference_plan(&roster, &schedule, 1600).is_none());
+    Ok(())
+}
+
+#[test]
+fn spot_retry_requires_a_valid_empty_receipt() -> Result<()> {
+    let mut data = json!({"collected_ts":100,"supplement":{},"errors":["XAU","XAG"],
+        "request_capture":{"capture_id":"a","source":"rustls.write_all","request_count":0,"captured_bytes":0,"request_sha256":digest([])}});
+    let check = |d: &V| spot_receipt(d, "a", 2, 99, 101);
+    assert_eq!(spot_clock_wait(&data, 99), 1);
+    assert_eq!(spot_clock_wait(&data, 97), 0);
+    assert!(spot_receipt(&data, "a", 2, 98, 99).is_err());
+    assert_eq!(spot_receipt(&data, "a", 2, 98, 100)?, None);
+    assert_eq!(check(&data)?, None);
+    assert!(spot_receipt(&data, "b", 2, 99, 101).is_err());
+    assert!(spot_receipt(&data, "a", 2, 101, 102).is_err());
+    data["request_capture"]["captured_bytes"] = json!(1);
+    assert!(check(&data).is_err());
+    data["request_capture"]["request_count"] = json!(1);
+    assert_eq!(check(&data)?, Some(100));
+    data["request_capture"]["request_count"] = json!(3);
+    assert!(check(&data).is_err());
     Ok(())
 }
