@@ -124,6 +124,9 @@ impl Sandbox {
         Ok(sb)
     }
     fn run(&self, plan: &Plan, id: &str) -> Result<V> {
+        self.invoke(plan, id, "public-worker")
+    }
+    fn invoke(&self, plan: &Plan, id: &str, worker: &str) -> Result<V> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("plan.json");
         save_json(&path, &serde_json::to_value(plan)?)?;
@@ -142,7 +145,7 @@ impl Sandbox {
             &self.0,
             "--",
             "/sandbox/workspace/edgeforager",
-            "public-worker",
+            worker,
             id,
         ])?;
         ensure!(data.len() <= 12 * 1024 * 1024, "Excessive public snapshot");
@@ -331,10 +334,16 @@ fn collecting() -> Option<tempfile::NamedTempFile> {
 pub fn live(p: &Plan, specialist: bool) -> Result<V> {
     let _collecting = collecting();
     p.validate()?;
-    capture(&Sandbox::create()?, p, specialist, None)
+    capture(&Sandbox::create()?, p, specialist, None, false)
 }
 
-fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) -> Result<V> {
+fn capture(
+    sb: &Sandbox,
+    p: &Plan,
+    specialist: bool,
+    event: Option<(u64, i64)>,
+    defer: bool,
+) -> Result<V> {
     let id = Uuid::new_v4().simple().to_string();
     // Two BLS series per refresh, including unsuccessful attempts. Keep
     // original receipt timestamps when using cached observations.
@@ -413,8 +422,12 @@ fn capture(sb: &Sandbox, p: &Plan, specialist: bool, event: Option<(u64, i64)>) 
     };
     let deadline = if p.base { t + 12 } else { now() + 45 };
     let mut status = json!({"title":"Base network status","platform":"status.base.org","excerpt":clean(&data["status"],400)});
-    let ok = p.base_status && status["excerpt"] != "" && screen(&mut status, specialist, deadline);
-    let posts = if primary {
+    let ok = !defer
+        && p.base_status
+        && status["excerpt"] != ""
+        && screen(&mut status, specialist, deadline);
+    // Never archive an unscreened headline while the specialist is deferred.
+    let posts = if primary && !defer {
         data["posts"]
             .as_array()
             .context("Missing posts")?
@@ -514,6 +527,7 @@ fn metal_comparisons(bundle: &V, dir: &std::path::Path, clock: i64) -> V {
         let Some(t) = id
             .strip_prefix("all-rust-")
             .or_else(|| id.strip_prefix("commodities-rust-"))
+            .or_else(|| id.strip_prefix("reference-rust-"))
             .and_then(|s| s.split_once('-')?.0.parse::<i64>().ok())
         else {
             continue;
@@ -619,7 +633,7 @@ pub fn expire(days: u64) -> Result<()> {
     let cutoff = now() - days as i64 * 86400;
     static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^(stocks|commodities|crypto|prediction-markets|all)-rust-\d+-[0-9a-f]{12}\.json$",
+            r"^(stocks|commodities|crypto|prediction-markets|all|reference)-rust-\d+-[0-9a-f]{12}\.json$",
         )
         .unwrap()
     });
@@ -695,7 +709,7 @@ mod tests {
         }
         assert_eq!(compare()["XAU"]["within_60s"], false);
         for t in [999, 1010] {
-            let id = format!("commodities-rust-{t}-test");
+            let id = format!("reference-rust-{t}-test");
             save_json(
                 tmp.path().join(format!("{id}.json")),
                 &json!({"block":t,"snapshot_id":id,"source_mode":"live-openshell-a",
@@ -754,11 +768,11 @@ fn trigger(bundle: &V, last: Option<i64>, clock: i64) -> Option<(u64, i64)> {
 }
 
 impl Bursts {
-    pub(crate) fn collect(&mut self, plan: &Plan, specialist: bool) -> Result<V> {
+    pub(crate) fn collect(&mut self, plan: &Plan, specialist: bool, defer: bool) -> Result<V> {
         plan.validate()?;
         let _collecting = collecting();
         let sb = Sandbox::create()?;
-        let bundle = capture(&sb, plan, specialist, None)?;
+        let bundle = capture(&sb, plan, specialist, None, defer)?;
         self.observe(sb, &bundle);
         Ok(bundle)
     }
@@ -804,7 +818,7 @@ fn sample_event(sb: Sandbox, block: u64, t: i64) -> Result<()> {
         if now() > target + 2 || now() <= last {
             continue;
         }
-        let sample = capture(&sb, &plan, false, Some((block, delay)))?;
+        let sample = capture(&sb, &plan, false, Some((block, delay)), false)?;
         last = sample["raw_quotes"]["t"]
             .as_i64()
             .context("Missing event time")?
@@ -832,4 +846,198 @@ fn both_public_sizes_trigger_but_followups_never_recurse() {
     b["request_descriptor"]["quotes_only"] = json!(false);
     b["source_mode"] = json!("pinned-openshell-a");
     assert!(trigger(&b, None, t).is_none());
+}
+
+// The separate timer only fills the midpoint of a configured 20-minute
+// schedule. Reuse the approved reference feed and the existing A sandbox.
+fn reference_plan(roster: &[crate::mandates::Mandate], schedule: &V, clock: i64) -> Option<Plan> {
+    let mut p = Plan::base_only(None);
+    p.base = false;
+    p.quotes_only = false;
+    p.extras = vec!["reference".into()];
+    for m in roster
+        .iter()
+        .filter(|m| m.enabled && m.settings.interval == 1200)
+    {
+        let Some(start) = schedule["mandates"][&m.id].as_i64() else {
+            continue;
+        };
+        if !(590..=625).contains(&clock.saturating_sub(start)) {
+            continue;
+        }
+        let Ok(full) = m.settings.plan("", false) else {
+            continue;
+        };
+        if !full.extras.contains(&"reference".into()) {
+            continue;
+        }
+        for sym in full.commodities {
+            if matches!(sym.as_str(), "GC=F" | "SI=F") && !p.commodities.contains(&sym) {
+                p.commodities.push(sym);
+            }
+        }
+    }
+    (!p.commodities.is_empty()).then_some(p)
+}
+fn spot_clock_wait(data: &V, clock: i64) -> u64 {
+    // The sandbox clock can lead the host by a second. Wait for the
+    // actual receipt time, never advance the host cutoff or redate a quote.
+    match data["collected_ts"]
+        .as_i64()
+        .unwrap_or_default()
+        .saturating_sub(clock)
+    {
+        delta @ 1..=2 => delta as u64,
+        _ => 0,
+    }
+}
+
+// Only a complete, empty receipt permits a second attempt.
+fn spot_receipt(data: &V, id: &str, limit: usize, start: i64, end: i64) -> Result<Option<i64>> {
+    let cap = &data["request_capture"];
+    ensure!(
+        cap["capture_id"] == id && cap["source"] == "rustls.write_all",
+        "Unknown reference capture"
+    );
+    let t = data["collected_ts"].as_i64().context("Missing spot time")?;
+    ensure!(
+        (start..=end).contains(&t),
+        "Reference timestamp outside this attempt"
+    );
+    let count = cap["request_count"]
+        .as_u64()
+        .context("Missing reference request count")?;
+    ensure!(count <= limit as u64, "Too many reference requests");
+    if count == 0 {
+        ensure!(
+            cap["captured_bytes"] == 0
+                && cap["request_sha256"] == digest([])
+                && data["supplement"] == json!({})
+                && data["errors"].as_array().is_some_and(|v| v.len() == limit),
+            "Inconsistent empty reference receipt"
+        );
+        return Ok(None);
+    }
+    Ok(Some(t))
+}
+
+pub fn metal_reference() -> Result<()> {
+    let lock = fs::File::options()
+        .append(true)
+        .create(true)
+        .open(state().join("spot.lock"))?;
+    lock.lock()?;
+    let path = state().join("audit/spot.json");
+    let schedule = state().join("schedule.json");
+    if !schedule.try_exists()? || !crate::control::enabled()? {
+        return Ok(());
+    }
+    let due = || -> Result<Option<Plan>> {
+        Ok(reference_plan(
+            &crate::mandates::load()?,
+            &crate::read_json(&schedule)?,
+            now(),
+        ))
+    };
+    let Some(p) = due()? else { return Ok(()) };
+    let now_ts = now();
+    if path.try_exists()?
+        && crate::read_json(&path)?["attempt"]
+            .as_i64()
+            .is_some_and(|t| now_ts.saturating_sub(t) < 540)
+    {
+        return Ok(());
+    }
+    save_json(&path, &json!({"attempt":now_ts}))?;
+    let sb = Sandbox::create()?;
+    let mut attempts = 0;
+    let (id, data, t) = loop {
+        if !crate::control::enabled()?
+            || due()?.as_ref().map(|v| &v.commodities) != Some(&p.commodities)
+        {
+            return Ok(());
+        }
+        attempts += 1;
+        let id = Uuid::new_v4().simple().to_string();
+        let start = now();
+        let data = sb.invoke(&p, &id, "metal-worker")?;
+        std::thread::sleep(Duration::from_secs(spot_clock_wait(&data, now())));
+        match spot_receipt(&data, &id, p.commodities.len(), start, now()) {
+            Ok(Some(t)) => break (id, data, t),
+            Ok(None) => {
+                save_json(
+                    &path,
+                    &json!({"attempt":now_ts,"tries":attempts,"failure":"No spot requests captured","errors":data["errors"]}),
+                )?;
+                ensure!(attempts < 2, "No spot requests captured after retry");
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Err(e) => {
+                save_json(
+                    &path,
+                    &json!({"attempt":now_ts,"tries":attempts,"failure":e.to_string()}),
+                )?;
+                return Err(e);
+            }
+        }
+    };
+    let cap = &data["request_capture"];
+    let sid = format!("reference-rust-{t}-{}", &id[..12]);
+    let bundle = json!({"snapshot_id":sid,"asset_class":"reference","block":t,
+        "source_mode":"live-openshell-a","observed_utc":stamp(t)?,"first_seen_utc":Utc::now().to_rfc3339(),
+        "request_capture":cap,"request_sha256":cap["request_sha256"],"feed_errors":data["errors"],
+        "request_descriptor":{"asset_class":"reference","quotes_only":true,"symbols":p.commodities,"source_mode":"live-openshell-a","sandbox":sb.0},
+        "instruments":[],"supplement":data["supplement"]});
+    stage(&bundle)?;
+    save_json(
+        path,
+        &json!({"attempt":now_ts,"tries":attempts,"snapshot_id":sid,"errors":data["errors"]}),
+    )
+}
+
+#[test]
+fn only_selected_spot_symbols_at_midpoint() -> Result<()> {
+    let mut settings = crate::plan::Settings::defaults()?;
+    settings.markets = vec!["commodities".into()];
+    settings.interval = 1200;
+    settings.commodities = vec!["GC=F".into(), "CL=F".into()];
+    settings.extras = vec!["reference".into(), "macro".into()];
+    let mut roster = [crate::mandates::Mandate {
+        id: "m".into(),
+        name: "".into(),
+        question: "".into(),
+        enabled: true,
+        settings,
+    }];
+    let schedule = json!({"mandates":{"m":1000}});
+    let p = reference_plan(&roster, &schedule, 1600).unwrap();
+    p.validate()?;
+    assert_eq!(p.commodities, ["GC=F"]);
+    assert_eq!(p.extras, ["reference"]);
+    assert!(p.rss.is_empty() && !p.base && p.event_limit == 0);
+    assert!(reference_plan(&roster, &schedule, 1626).is_none());
+    roster[0].enabled = false;
+    assert!(reference_plan(&roster, &schedule, 1600).is_none());
+    Ok(())
+}
+
+#[test]
+fn spot_retry_requires_a_valid_empty_receipt() -> Result<()> {
+    let mut data = json!({"collected_ts":100,"supplement":{},"errors":["XAU","XAG"],
+        "request_capture":{"capture_id":"a","source":"rustls.write_all","request_count":0,"captured_bytes":0,"request_sha256":digest([])}});
+    let check = |d: &V| spot_receipt(d, "a", 2, 99, 101);
+    assert_eq!(spot_clock_wait(&data, 99), 1);
+    assert_eq!(spot_clock_wait(&data, 97), 0);
+    assert!(spot_receipt(&data, "a", 2, 98, 99).is_err());
+    assert_eq!(spot_receipt(&data, "a", 2, 98, 100)?, None);
+    assert_eq!(check(&data)?, None);
+    assert!(spot_receipt(&data, "b", 2, 99, 101).is_err());
+    assert!(spot_receipt(&data, "a", 2, 101, 102).is_err());
+    data["request_capture"]["captured_bytes"] = json!(1);
+    assert!(check(&data).is_err());
+    data["request_capture"]["request_count"] = json!(1);
+    assert_eq!(check(&data)?, Some(100));
+    data["request_capture"]["request_count"] = json!(3);
+    assert!(check(&data).is_err());
+    Ok(())
 }

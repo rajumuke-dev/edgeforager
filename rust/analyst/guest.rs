@@ -357,11 +357,11 @@ fn compact_supplement(sup: &V) -> V {
 fn overview_instruments(snap: &V) -> V {
     let mut rows = snap["instruments"].clone();
     for row in rows.as_array_mut().into_iter().flatten() {
-        if row["asset_class"] == "prediction-markets" {
-            if let Some(obj) = row.as_object_mut() {
-                for k in ["outcome_id", "outcomes", "condition_id", "rules_sha256"] {
-                    obj.remove(k);
-                }
+        if row["asset_class"] == "prediction-markets"
+            && let Some(obj) = row.as_object_mut()
+        {
+            for k in ["outcome_id", "outcomes", "condition_id", "rules_sha256"] {
+                obj.remove(k);
             }
         }
     }

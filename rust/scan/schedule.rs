@@ -109,7 +109,6 @@ impl Cadence {
         persisted: Option<&HashMap<String, i64>>,
         override_interval: Option<u64>,
         stagger: bool,
-        timer_mode: bool,
     ) -> Vec<Mandate> {
         let mut active: Vec<Mandate> = roster.into_iter().filter(|m| m.enabled).collect();
         active.sort_by(|a, b| {
@@ -129,7 +128,7 @@ impl Cadence {
                     .and_then(|map| map.get(&m.id).copied())
                     .map(|last_ts| {
                         let elapsed = (wall_clock - last_ts).max(0) as u64;
-                        let grace = if timer_mode && step >= 60 {
+                        let grace = if step >= 60 {
                             TIMER_JITTER_GRACE_SECONDS
                         } else {
                             0
@@ -341,6 +340,7 @@ pub(super) fn produce(
     interval: Option<u64>,
     specialist: bool,
     watch: bool,
+    reserve: Option<u64>,
 ) -> Result<()> {
     let mut bursts = collection::Bursts::default();
     let mut checkpoints = Checkpoints::default();
@@ -414,7 +414,6 @@ pub(super) fn produce(
                     persist.then_some(&persisted.mandates),
                     interval,
                     stagger,
-                    timer_mode,
                 );
                 if due.is_empty() {
                     if timer_mode && count == 0 {
@@ -457,6 +456,10 @@ pub(super) fn produce(
             }
             count += 1;
             let mut observations = vec![];
+            let admission = match reserve {
+                Some(bytes) => admission::check(bytes, specialist, persist)?,
+                None => V::Null,
+            };
             for g in requested {
                 if crate::stopping() || feed.shutdown.load(Ordering::Relaxed) {
                     break;
@@ -466,12 +469,19 @@ pub(super) fn produce(
                 } else {
                     0
                 };
-                let news = last_news
-                    .get(&g.key)
-                    .is_none_or(|&t| (wall - t).max(0) as u64 + news_grace >= g.news_interval);
+                let news = admission.is_null()
+                    && last_news
+                        .get(&g.key)
+                        .is_none_or(|&t| (wall - t).max(0) as u64 + news_grace >= g.news_interval);
                 let plan = if news { g.full } else { g.quiet };
                 eprintln!("Public cycle {count} · {} · news {news}", plan.asset());
-                let result = bursts.collect(&plan, specialist);
+                let mut result = bursts.collect(&plan, specialist, !admission.is_null());
+                // Capacity is host-only. The public receipt was already staged.
+                if !admission.is_null()
+                    && let Ok(b) = &mut result
+                {
+                    b["deferred"] = admission.clone();
+                }
                 if let Ok(b) = &result {
                     if news {
                         last_news.insert(g.key.clone(), wall);
@@ -670,7 +680,7 @@ mod tests {
         let ids = |list: Vec<Mandate>| list.into_iter().map(|m| m.id).collect::<Vec<_>>();
         // At t0 only the shortest-interval mandate fires immediately; others stagger.
         assert_eq!(
-            ids(cadence.due(roster.clone(), t0, 1000, None, None, true, false)),
+            ids(cadence.due(roster.clone(), t0, 1000, None, None, true)),
             ["dex"]
         );
         assert_eq!(
@@ -680,8 +690,7 @@ mod tests {
                 1089,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             Vec::<String>::new()
         );
@@ -692,8 +701,7 @@ mod tests {
                 1090,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             ["comm"]
         );
@@ -704,8 +712,7 @@ mod tests {
                 1180,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             ["ai"]
         );
@@ -717,8 +724,7 @@ mod tests {
                 1300,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             ["dex"]
         );
@@ -729,8 +735,7 @@ mod tests {
                 2200,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             ["dex"]
         );
@@ -741,8 +746,7 @@ mod tests {
                 2290,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             ["comm"]
         );
@@ -757,8 +761,7 @@ mod tests {
                 2300,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             Vec::<String>::new()
         );
@@ -769,8 +772,7 @@ mod tests {
                 2360,
                 None,
                 None,
-                true,
-                false
+                true
             )),
             ["ai"]
         );
@@ -782,35 +784,19 @@ mod tests {
         let mut fresh_process = Cadence::default();
         // 296s later (within 5s timer jitter grace): only dex (300s) is due.
         assert_eq!(
-            ids(fresh_process.due(
-                roster.clone(),
-                t0,
-                1296,
-                Some(&persisted),
-                None,
-                false,
-                true
-            )),
+            ids(fresh_process.due(roster.clone(), t0, 1296, Some(&persisted), None, false)),
             ["dex"]
         );
         // 1200s later: dex and comm are due; ai (1800s) is still skipped.
         let mut fresh_process_2 = Cadence::default();
         assert_eq!(
-            ids(fresh_process_2.due(
-                roster.clone(),
-                t0,
-                2200,
-                Some(&persisted),
-                None,
-                false,
-                true
-            )),
+            ids(fresh_process_2.due(roster.clone(), t0, 2200, Some(&persisted), None, false)),
             ["dex", "comm"]
         );
         // 1800s later: all three are due.
         let mut fresh_process_3 = Cadence::default();
         assert_eq!(
-            ids(fresh_process_3.due(roster, t0, 2800, Some(&persisted), None, false, true)),
+            ids(fresh_process_3.due(roster, t0, 2800, Some(&persisted), None, false)),
             ["dex", "comm", "ai"]
         );
         Ok(())

@@ -1,3 +1,5 @@
+mod admission;
+pub(crate) mod prices;
 mod schedule;
 use crate::{
     analyst::{self, Analyst},
@@ -351,6 +353,15 @@ impl Drop for SignalOnExit<'_> {
 fn live(p: V, a: Watch, watch: bool) -> Result<()> {
     let specialist = !a.no_live_decision
         && (!watch || (p["use_decision_model"] == true && a.bedrock_region.is_none()));
+    let reserve = if watch && a.bedrock_region.is_none() {
+        let specs = analyst::models()?;
+        let spec = &specs[model(&p)?];
+        (spec["backend"] == "llama-server")
+            .then(|| analyst::model_reserve_bytes(spec))
+            .transpose()?
+    } else {
+        None
+    };
     let feed = Feed::new(a.until_idle);
     thread::scope(|scope| {
         let collector = scope.spawn(|| {
@@ -362,6 +373,7 @@ fn live(p: V, a: Watch, watch: bool) -> Result<()> {
                 a.interval,
                 specialist,
                 watch,
+                reserve,
             )
         });
         let result = {
@@ -399,10 +411,43 @@ fn cool_before_turn() -> Result<()> {
     Ok(())
 }
 
+fn failure(count: u64, err: &anyhow::Error, captured: bool) -> V {
+    let msg = err.to_string();
+    let category = if msg.contains("Not enough available memory") {
+        "Memory pressure"
+    } else if msg.contains("No requested instruments") {
+        "No instruments returned"
+    } else if msg.contains("context window exceeded") {
+        "Model context exceeded"
+    } else if msg == analyst::TEMPERATURE_LIMIT {
+        analyst::TEMPERATURE_LIMIT
+    } else if msg.contains("timed out") {
+        "Timeout"
+    } else if msg.contains("llama-server") {
+        "Model startup"
+    } else if captured {
+        "Analysis failed"
+    } else {
+        "Collection failed"
+    };
+    let r = analyst::resources().unwrap_or_default();
+    json!({"cycle":count,"ts":now(),"error":category,"category":category,"resources":{
+        "available_bytes":r["memory_available_bytes"],"gpu_c":r["gpu_temperature_c"],"thermal_c":r["thermal_temperature_c"]}})
+}
+
 fn attempt_status(row: &V, captured: bool) -> &'static str {
+    match row["status"].as_str() {
+        Some("Deferred") => return "Deferred",
+        Some("Missing prices") => return "Missing prices",
+        Some("Stale prices") => return "Stale prices",
+        Some("Waiting for market") => return "Waiting for market",
+        _ => {}
+    }
     let error = row["error"].as_str();
     match error {
-        Some(s) if s.contains("context window exceeded") => "Model context exceeded",
+        Some(s) if s.contains("context window exceeded") || s == "Model context exceeded" => {
+            "Model context exceeded"
+        }
         Some(_) if !captured => "Collection failed",
         Some(analyst::TEMPERATURE_LIMIT) => "Temperature limit reached",
         Some(_) => "Analysis failed",
@@ -441,13 +486,47 @@ fn record_attempt(m: &crate::mandates::Mandate, row: &V, snapshot: Option<&V>) -
     let mut item = json!({"mandate_id":m.id,"revision":m.revision(),"time":chrono::Utc::now().to_rfc3339(),
         "status":status,"card_id":row["card_id"],"verdict":row["verdict"],
         "snapshot_id":snapshot.map(|b|&b["snapshot_id"]),"captured":snapshot.map(|b|&b["first_seen_utc"])});
+    let prior = crate::read_json(&path).unwrap_or_default();
+    let same = prior["revision"] == item["revision"];
+    let epoch = crate::control::epoch();
+    item["epoch"] = json!(epoch);
+    if same {
+        for k in ["last_success", "last_fresh", "last_fresh_card"] {
+            item[k] = prior[k].clone();
+        }
+    }
     if status == "Completed" {
         item["last_success"] = item["time"].clone();
-    } else if let Ok(prior) = crate::read_json(&path)
-        && prior["revision"] == item["revision"]
-    {
-        item["last_success"] = prior["last_success"].clone();
+        item["last_fresh"] = item["time"].clone();
+        item["last_fresh_card"] = item["card_id"].clone();
     }
+    if status == "Completed" || status == "Waiting for market" {
+        item["failures"] = json!(0);
+    } else {
+        let count = if same && prior["epoch"] == epoch {
+            prior["failures"].as_u64().unwrap_or(0)
+        } else {
+            0
+        };
+        item["failures"] = json!(count.saturating_add(1));
+    }
+    for k in [
+        "deferred",
+        "stale",
+        "missing",
+        "oldest_quote",
+        "category",
+        "resources",
+    ] {
+        if !row[k].is_null() {
+            item[k] = row[k].clone();
+        }
+    }
+    item["feed_errors"] = json!(
+        snapshot
+            .and_then(|b| b["feed_errors"].as_array())
+            .map(Vec::len)
+    );
     save_json(path, &item)?;
     let mut log = fs::OpenOptions::new()
         .create(true)
@@ -462,7 +541,8 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
     let mut count = 0;
     let mut skipped = 0;
     let mut failures = 0;
-    let mut report = json!({"started_ts":now(),"cards_generated":[],"errors":[]});
+    let mut report =
+        json!({"started_ts":now(),"cards_generated":[],"skipped_checks":[],"errors":[]});
     while !crate::stopping() {
         let done = feed.closed.load(Ordering::Acquire);
         let sample = feed.pending.lock().unwrap().take();
@@ -488,12 +568,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 if crate::stopping() || (watch && crate::control::paused()?) {
                     break;
                 }
-                if specialist && watch {
-                    cool_before_turn()?;
-                }
-                if crate::stopping() || (watch && crate::control::paused()?) {
-                    break;
-                }
+
                 if let Some(m) = &mandate
                     && crate::mandates::current(&m.id, &m.revision())?.is_none()
                 {
@@ -508,6 +583,31 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 };
                 let result = (|| -> Result<V> {
                     let mut bundle = bundle.map_err(|err| anyhow::anyhow!("{err:#}"))?.clone();
+                    if watch {
+                        if let Some(gap) = prices::gap(plan, &bundle, now()) {
+                            decisions::settle(&bundle, &a.strategy)?;
+                            return Ok(gap);
+                        }
+                        if bundle["deferred"].is_object() {
+                            manager = None;
+                            decisions::settle(&bundle, &a.strategy)?;
+                            return Ok(json!({"status":"Deferred","deferred":bundle["deferred"]}));
+                        }
+                        if specialist {
+                            cool_before_turn()?;
+                        }
+                        if let Some(m) = &mandate
+                            && crate::mandates::current(&m.id, &m.revision())?.is_none()
+                        {
+                            return Ok(json!({"paused":true}));
+                        }
+                        if crate::stopping() || crate::control::paused()? {
+                            return Ok(json!({"paused":true}));
+                        }
+                        if let Some(gap) = prices::gap(plan, &bundle, now()) {
+                            return Ok(gap);
+                        }
+                    }
                     if let Some(m) = &mandate
                         && plan.rss.is_empty()
                         && !m.settings.rss.is_empty()
@@ -540,6 +640,15 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                     return result.map(|_| ());
                 }
                 let (field, mut row) = match result {
+                    Ok(row) if row["paused"] == true => break,
+                    Ok(row) if row["status"].is_string() => {
+                        if row["status"] == "Waiting for market" {
+                            succeeded = true;
+                        } else {
+                            failed = true;
+                        }
+                        ("skipped_checks", row)
+                    }
                     Ok(row) => {
                         if row["invalid_output"] == true {
                             failed = true;
@@ -553,10 +662,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                         manager = None;
                         failed = true;
                         eprintln!("Cycle failed. {err:#}");
-                        (
-                            "errors",
-                            json!({"cycle":count,"ts":now(),"error":err.to_string()}),
-                        )
+                        ("errors", failure(count, &err, bundle.is_ok()))
                     }
                 };
                 row["collection_cycle"] = json!(capture);

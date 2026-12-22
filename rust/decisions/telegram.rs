@@ -47,6 +47,16 @@ fn entities(text: &str) -> Vec<Value> {
 
 #[derive(clap::Subcommand)]
 pub enum AlertCommand {
+    /// Inspect health transitions. --notify sends only a new incident or recovery.
+    Health {
+        #[arg(long)]
+        notify: bool,
+    },
+    /// Preview the previous UTC day. --notify sends once per day.
+    Daily {
+        #[arg(long)]
+        notify: bool,
+    },
     /// Pair a new send-only Telegram bot with a private owner chat
     Pair {
         /// Scan a one-time link instead of looking up a Telegram ID
@@ -361,7 +371,7 @@ fn pair(qr: bool) -> Result<()> {
     Ok(())
 }
 
-fn identity(n: &Value) -> String {
+pub(super) fn identity(n: &Value) -> String {
     digest(
         json!([
             n["mode"],
@@ -424,6 +434,8 @@ fn preferences_lock() -> Result<fs::File> {
 
 pub fn command(cmd: AlertCommand) -> Result<()> {
     match cmd {
+        AlertCommand::Health { notify } => monitor::command(false, notify)?,
+        AlertCommand::Daily { notify } => monitor::command(true, notify)?,
         AlertCommand::Pair { qr } => pair(qr)?,
         AlertCommand::Status => {
             let mut status = summary()?;

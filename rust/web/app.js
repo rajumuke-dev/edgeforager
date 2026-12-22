@@ -619,6 +619,8 @@ function preview() {
           row(out, "Live checks", "Both sizes for up to 5 minutes after a scan", "div");
       }
       if (p.extras?.length) row(out, "Additional measurements", p.extras.map((s) => feedLabels[s]).join(", "), "div");
+      if (settings.interval === 1200 && p.extras?.includes("reference") && p.commodities.some(s => ["GC=F","SI=F"].includes(s)))
+        row(out, "Metals timer", "When installed, one extra spot quote per selected metal midway between scans.", "div");
       if (p.topics.length) row(out, "Hacker News", p.topics.join(", "), "div");
       if (p.rss.length)
         row(
@@ -813,9 +815,17 @@ async function update() {
   );
   for (const m of data.mandates.filter(m => m.enabled)) {
     const run = data.mandate_runs?.[m.id];
-    const last = run?.last_success;
+    const last = run?.last_fresh;
     const detail = run ? run.status + " · " + new Date(run.time).toLocaleTimeString() : "No run recorded yet";
-    row(out, m.name, detail + (last ? " · Last valid card " + new Date(last).toLocaleString() : ""));
+    const symbols = [...(run?.missing || []), ...(run?.stale || [])];
+    const reason = run?.deferred?.reason || run?.category;
+    const retry = run?.deferred?.retry_at;
+    row(out, m.name, detail + (symbols.length ? " · " + symbols.join(", ") : "") +
+      (run?.oldest_quote ? " · Oldest quote " + new Date(run.oldest_quote * 1000).toLocaleString() : "") +
+      (reason && reason !== run.status ? " · " + reason : "") +
+      (retry ? " · Retry after " + new Date(retry * 1000).toLocaleTimeString() : "") +
+      (run?.failures ? " · Consecutive failures " + run.failures : "") +
+      (last ? " · Last decision with fresh prices " + new Date(last).toLocaleString() : ""));
   }
   row(out, "Latest Base alert check", data.dex?.stage || "No check recorded");
   row(out, "Automatic research", data.study?.reason || "No automatic study recorded");
@@ -885,7 +895,7 @@ function showActivity(a) {
   } else if (hosted && !watching) {
     status = ranked?.count && !ranked?.preview ? "Start Bedrock research in a terminal with --bedrock-region." : "Choose a region in Findings to test your model.";
   } else if (watching || scheduled) {
-    const failed = roster.filter(m => m.enabled && runHealth[m.id] && runHealth[m.id].status !== "Completed");
+    const failed = roster.filter(m => m.enabled && runHealth[m.id] && !["Completed", "Waiting for market"].includes(runHealth[m.id].status));
     status = failed.length ? "Research on · Check Activity for " + failed.map(m => m.name).join(", ") : lead
       ? "Research on · A validated finding is ready for review."
       : "Research on · Waiting for the next scan.";
