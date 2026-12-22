@@ -1,0 +1,12 @@
+[Unit]
+Description=EdgeForager spot references
+After=openshell-gateway.service
+ConditionPathExists=%h/.edgeforager/profile.json
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:%h/.local/node/current/bin:/usr/local/bin:/usr/bin:/bin
+UMask=0077
+ExecStart=%h/.local/bin/edgeforager metal-reference
+TimeoutStartSec=5min
+StandardOutput=null

@@ -506,7 +506,7 @@ fn reference_now(b: &V) -> i64 {
         .map(|t| t.timestamp())
         .unwrap_or_else(crate::now)
 }
-fn fresh_at(t: &V, limit: i64, ref_now: i64) -> bool {
+pub(crate) fn fresh_at(t: &V, limit: i64, ref_now: i64) -> bool {
     t.as_i64()
         .is_some_and(|t| t > 0 && (0..=limit).contains(&(ref_now - t)))
 }

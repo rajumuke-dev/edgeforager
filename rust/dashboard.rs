@@ -242,6 +242,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
     let mut checks = json!({});
     let mut runs = json!({});
     let mut latest_cards = vec![];
+    let mut notices = String::new();
     for m in &roster {
         let revision = m.revision();
         if let Ok(run) = read_json(
@@ -262,6 +263,70 @@ fn summary(limit: usize, act: V) -> Result<V> {
             indexed = reports::latest_for_mandate(&state(), &m.id, &revision);
             indexed.as_ref()
         };
+        // Existing installations may have older cards that scored a previous close.
+        // Recheck timestamps only for the live display, never edit those cards.
+        if m.enabled
+            && runs[&m.id]["status"] == "Completed"
+            && let Some(card) = last
+            && runs[&m.id]["card_id"] == card["card_id"]
+            && let Some(b) = findings::snapshot(&state().join("staged"), card)
+            && let Some(gap) = crate::scan::prices::gap(&m.settings.plan("", false)?, &b, now())
+        {
+            for k in ["status", "stale", "missing", "oldest_quote", "verdict"] {
+                runs[&m.id][k] = gap[k].clone();
+            }
+        }
+        if m.enabled
+            && !runs[&m.id].is_null()
+            && runs[&m.id]["status"] != "Completed"
+            && runs[&m.id]["last_fresh_card"].is_null()
+        {
+            let plan = m.settings.plan("", false)?;
+            let mut cursor = last.cloned();
+            let history = filters::History::default();
+            for _ in 0..64 {
+                let Some(card) = cursor else { break };
+                if card["source_mode"] == "live-openshell-a"
+                    && card["sandbox_checks_matched"] == true
+                    && card["rejected_by_validator"] == false
+                    && let Some(b) = findings::snapshot(&state().join("staged"), &card)
+                    && let Some(clock) = card["first_seen_utc"]
+                        .as_str()
+                        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                    && crate::scan::prices::gap(&plan, &b, clock.timestamp()).is_none()
+                {
+                    runs[&m.id]["last_fresh_card"] = card["card_id"].clone();
+                    runs[&m.id]["last_fresh"] = card["created_utc"].clone();
+                    break;
+                }
+                cursor = history.previous(&state(), &card);
+            }
+        }
+        let run = &runs[&m.id];
+        if m.enabled && !run.is_null() && run["status"] != "Completed" {
+            let status = txt(&run["status"]);
+            let explanation = match status {
+                "Stale prices" | "Missing prices" | "Waiting for market" => {
+                    "Insufficient evidence. Waiting for fresh quotes."
+                }
+                "Deferred" => "Analysis deferred until resources are available.",
+                _ => "No new decision. See Activity for details.",
+            };
+            let mut last = String::new();
+            if let Some(id) = run["last_fresh_card"].as_str()
+                && reports::card_id(id)
+                && let Some((c, _)) = reports::saved_card(&state(), id)
+                && c["mandate_id"] == m.id
+                && c["mandate_revision"] == revision
+            {
+                last = format!(
+                    r##"<a class="report-link" href="#/reports/{id}">Last decision with fresh prices · {}</a>"##,
+                    html_escape::encode_text(txt(&c["created_utc"]))
+                );
+            }
+            notices.push_str(&format!(r#"<article class="empty"><div><b>{} · {}</b><p>{explanation}</p>{last}</div></article>"#,html_escape::encode_text(&m.name),html_escape::encode_text(status)));
+            continue;
+        }
         if let Some(c) = last {
             if m.enabled {
                 latest_cards.push(c.clone());
@@ -274,7 +339,10 @@ fn summary(limit: usize, act: V) -> Result<V> {
     }
     // Give each active question space even if another mandate generated
     // the last 100 cards. Keep offline examples for a fresh installation.
-    if cards.iter().any(|c| c["mandate_id"].is_string()) || !latest_cards.is_empty() {
+    if cards.iter().any(|c| c["mandate_id"].is_string())
+        || !latest_cards.is_empty()
+        || !notices.is_empty()
+    {
         cards = latest_cards;
     }
     rank(&mut cards, limit);
@@ -284,6 +352,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
         .iter()
         .map(|card| findings::render(card, &staged, &history))
         .collect::<String>();
+    html.insert_str(0, &notices);
     let p = if home().join("profile.json").exists() {
         profile()?
     } else {

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the midpoint of the saved 20-minute metals schedule
+
+[Timer]
+OnStartupSec=20s
+OnUnitInactiveSec=20s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

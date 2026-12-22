@@ -3,6 +3,8 @@
 mod alerts;
 mod channels;
 mod memory;
+mod monitor;
+pub(crate) use monitor::expected_close;
 mod settings;
 pub mod telegram;
 

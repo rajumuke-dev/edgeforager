@@ -80,6 +80,8 @@ enum Cmd {
     Research(research::ResearchArgs),
     /// Check automatic research status
     Swarm(research::SwarmArgs),
+    /// Sample configured metal spot references only when due
+    MetalReference,
     /// Inspect memory and cooling headroom
     Resources,
     /// Run sandbox and analyst integration checks
@@ -413,7 +415,9 @@ pub fn run() -> Result<()> {
         fs::create_dir_all(state().join(dir))?
     }
     let _worker = match &args.command {
-        Cmd::Watch(_) | Cmd::Swarm(research::SwarmArgs { once: true, .. }) => {
+        Cmd::MetalReference
+        | Cmd::Watch(_)
+        | Cmd::Swarm(research::SwarmArgs { once: true, .. }) => {
             let Some(worker) = crate::control::enter(true)? else {
                 return Ok(());
             };
@@ -456,13 +460,14 @@ pub fn run() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&p)?)
             } else {
                 let mut bursts = collection::Bursts::default();
-                let v = bursts.collect(&p, live_decision)?;
+                let v = bursts.collect(&p, live_decision, false)?;
                 research::validation::after_collection(&v);
                 collection::expire(settings.retention_days)?;
                 println!("{v:#}");
             }
         }
         Cmd::Run(a) => scan::run(a)?,
+        Cmd::MetalReference => collection::metal_reference()?,
         Cmd::Watch(a) => scan::watch(a)?,
         Cmd::Resources => println!("{:#}", analyst::resources()?),
         Cmd::Dashboard {

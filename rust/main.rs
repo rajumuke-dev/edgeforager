@@ -122,14 +122,17 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|v| v == "agent-worker") {
         return analyst::worker(&args[1..]);
     }
-    if args.first().is_some_and(|v| v == "public-worker") {
+    if args
+        .first()
+        .is_some_and(|v| v == "public-worker" || v == "metal-worker")
+    {
         let id = args.get(1).context("Missing capture ID")?;
         ensure!(
             id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()),
             "Invalid capture ID"
         );
         let p: plan::Plan = serde_json::from_value(read_json("/sandbox/workspace/plan.json")?)?;
-        println!("{}", feed::worker(&p, id)?);
+        println!("{}", feed::worker(&p, id, args[0] == "metal-worker")?);
         return Ok(());
     }
     if matches!(

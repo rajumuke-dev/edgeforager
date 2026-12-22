@@ -543,7 +543,7 @@ fn parse(
     }
     Ok(())
 }
-pub fn worker(p: &Plan, id: &str) -> Result<V> {
+pub fn worker(p: &Plan, id: &str, spot_only: bool) -> Result<V> {
     p.validate()?;
     let config = tls()?;
     let mut jobs = vec![];
@@ -563,6 +563,20 @@ pub fn worker(p: &Plan, id: &str) -> Result<V> {
     }
     if p.base_status {
         jobs.push(Job::Status)
+    }
+    if spot_only {
+        ensure!(
+            p.asset() == "commodities"
+                && p.extras == ["reference"]
+                && p.commodities
+                    .iter()
+                    .all(|s| matches!(s.as_str(), "GC=F" | "SI=F"))
+                && p.rss.is_empty()
+                && p.topics.is_empty(),
+            "Invalid metals plan"
+        );
+        // evidence::collect requests only the approved XAU/XAG spot symbols.
+        jobs.clear();
     }
     let results: Vec<_> = rayon::ThreadPoolBuilder::new()
         .num_threads(5)

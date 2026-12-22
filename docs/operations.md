@@ -213,6 +213,27 @@ systemctl --user list-timers edgeforager-scan.timer
 
 The optional `edgeforager-swarm.timer` checks spare capacity for local studies. Install the matching swarm files and enable that timer separately. Use `systemctl --user disable --now edgeforager-scan.timer` to stop future scans. If the service is already running, pause research in the dashboard to let the active turn finish before disabling the timer. Disable the swarm timer separately if enabled.
 
+### Health, daily summaries and spot timing
+
+These optional user timers operate independently of opportunity delivery. They use the same private Telegram owner and honor muted delivery, private reminders and manual pauses. They do not alter opportunity thresholds or consume the opportunity cooldown. Preview locally with `edgeforager alerts health` and `edgeforager alerts daily`. Adding `--notify` enables delivery.
+
+- The health timer checks each enabled mandate every minute. It sends a notice after three consecutive failures or when the last successful check is older than twice its configured interval plus five minutes, with a minimum of 15 minutes. A new mandate starts with a grace period. A later successful check sends one recovery notice. Revisions and manual restarts reset the incident. The timer also detects a stalled or stopped scanner if research is enabled. It cannot send while the machine is off.
+- Daily findings arrive at 09:00 Europe/London and cover the preceding UTC calendar day. This includes checks without qualifying opportunities. The report groups scheduled attempts by currently enabled mandate, including earlier revisions of each. It counts retries separately. It omits supplementary quotes, manual studies, raw model text, private questions, position sizes and account balances. The existing opportunity digest remains a separate delivery option.
+- The health and daily receipts live under `state/audit/` in `health-delivery.json` and `daily-delivery.json`. A reservation is saved before sending. Unknown delivery results are not replayed automatically. A confirmed failure leaves the notice eligible for retry. Check the service journal if delivery fails.
+- The metals timer checks the local schedule every 20 seconds. It requests at most one extra spot price per selected metal midway between scheduled 20-minute futures scans when reference quotes are enabled. No extra news or analyst turn is requested. Only earlier observations within 60 seconds of the futures timestamp can be matched. Schedule drift and provider gaps can still leave comparisons unavailable.
+
+Install only the timers you want. Disable each with `systemctl --user disable --now` followed by its timer name.
+
+```bash
+install -m 0644 deploy/systemd/edgeforager-{health,daily,metals}.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now edgeforager-health.timer edgeforager-daily.timer edgeforager-metals.timer
+```
+
+The scheduled local watcher checks memory and temperature before starting work. With a managed model and the specialist enabled on Spark, it reserves an additional 20 GiB for the specialist alongside the model files, 4 GiB of overhead and the existing system reserve. Under pressure the collector continues price checks, leaves the news poll due, withholds unscreened items and defers inference. Timer retries use 5, 10 and then 15 minutes of backoff, checked on the next due scan. The runtime guard remains active. No other GPU process is stopped.
+
+Scheduled checks with missing, invalid or more than one-hour-old stock, futures or required QQQ prices record insufficient evidence without creating a scored card. The dashboard separates these checks from the last decision with fresh prices. For stock-only mandates, stale closes outside 15:00–20:00 UTC on weekdays, or on weekends, are treated as waiting for the market. This conservative notification window does not account for exchange holidays. Missing quotes and collection failures remain visible. The ledger preserves the failure category and resource measurements when available.
+
 ## Integration tests
 
 Run `cargo test --locked --all-targets` for ordinary tests. The [loopback integration test](private-model.md#reproduce-the-checks) uses the real OpenClaw image with a synthetic model. For live checks, pause other scans, confirm model availability and use a separate `EDGEFORAGER_HOME` to keep test evidence apart.

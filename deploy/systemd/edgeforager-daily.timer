@@ -1,0 +1,10 @@
+[Unit]
+Description=Summarize the previous UTC day at 09:00 London time
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 Europe/London
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

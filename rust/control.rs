@@ -30,6 +30,18 @@ fn mode() -> Result<Mode> {
     }
 }
 
+// Identify a pause/resume even when it falls between health timer ticks.
+pub(crate) fn epoch() -> i64 {
+    std::fs::metadata(state().join("research-mode.json"))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as i64)
+}
+pub(crate) fn enabled() -> Result<bool> {
+    Ok(mode()? == Enabled)
+}
+
 fn save(value: Mode) -> Result<()> {
     save_json(state().join("research-mode.json"), &json!(value))
 }
