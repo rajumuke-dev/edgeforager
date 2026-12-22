@@ -4,7 +4,7 @@
 
 ## Do I need a GPU or an AWS account?
 
-Neither is needed for the [bundled replay](../README.md#try-it-offline). You can also [preview live quotes](rust-install.md#public-quotes-without-setup) with a built CLI and a connected OpenShell gateway. For analysis, choose a [local model or endpoint](getting-started.md#local-inference) or [Amazon Bedrock](getting-started.md#amazon-bedrock).
+No. The [Ubuntu quick start](../README.md#install-and-get-started) fetches live quotes without either. If you don’t have access to a gateway or KVM, you can still [replay bundled quotes](getting-started.md#first-replay). For analysis, choose a [local model or endpoint](getting-started.md#local-inference) or [Amazon Bedrock](getting-started.md#amazon-bedrock).
 
 ## Can EdgeForager trade for me?
 

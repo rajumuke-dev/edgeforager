@@ -8,23 +8,24 @@
 
 [Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
 
-## Try it offline
+## Install and get started
 
-Would a price gap between two exchanges still cover costs a minute later? Replay a recorded WETH/USDC quote on Base.
-
-You’ll need Linux and the [Rust build tools](docs/rust-install.md). The first build may download dependencies. Once built, the replay runs offline without a GPU, model or account.
+On Ubuntu 24.04 (x86_64 or ARM64), use a regular account with KVM access and the [build tools](docs/rust-install.md#ubuntu-build-tools). You can get live quotes without a GPU, model or AWS account.
 
 ```bash
 git clone https://github.com/weijianzhg/edgeforager.git
 cd edgeforager
-./install.sh --check --replay
-./edgeforager backtest --idea config/ideas/small-gap.json \
-  --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
+./install.sh --developer
 ```
 
-Look under `strategy` for `"signals": 1`, `"observed": 1` and `"positive": 0`. A minute later, the [price gap on the same route](docs/base-calibration.md#a-real-example) no longer covered costs.
+The installer sets up OpenShell if needed, builds EdgeForager and starts the local dashboard. Keep the terminal open.
 
-For live research, follow the [Linux GPU or DGX Spark guide](docs/linux-gpu.md) or [start on Amazon EC2](docs/ec2-launch.md).
+1. Open [Findings](http://127.0.0.1:18895/) and look for a timestamped quote under **Latest public snapshot**.
+2. Open **Choose data feeds**, pick your markets and click **Save collection**. Return to **Findings** and select **Refresh quotes**.
+3. For your [first research card](docs/getting-started.md#from-live-quotes-to-a-research-card), expand **Add research and phone alerts**. Choose a model and run the **Create profile** command in a second terminal from the same directory.
+4. Enter your question under **Settings → Private instructions**. Return to **Findings** and run the **Run one scan** command. [Bedrock scans](docs/getting-started.md#amazon-bedrock) send prompts to AWS and can incur charges.
+
+[Linux GPU and DGX Spark](docs/linux-gpu.md) · [Amazon EC2](docs/ec2-launch.md) · [Remote dashboard over SSH](docs/getting-started.md#view-results-over-ssh)
 
 ## How a market scan works
 

@@ -31,7 +31,7 @@ If you only have the source archive, see [build prerequisites](rust-install.md).
 | Access you have | What you can do |
 | --- | --- |
 | EC2 console access only | Check for an approved way to connect. Ask for a login and port forwarding if needed. Even [AmazonEC2FullAccess](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonEC2FullAccess.html) alone doesn't grant Bedrock invocation or IAM role passing. |
-| Shell and a current build, without a gateway | [Replay recorded quotes](../README.md#try-it-offline) using the backtest command. Skip the Rust prerequisite check if the build is current. |
+| Shell and a current build, without a gateway | [Replay recorded quotes](getting-started.md#first-replay) using the backtest command. Skip the Rust prerequisite check if the build is current. |
 | Shell, build and connected OpenShell gateway | Fetch live quotes, choose public feeds, refresh and inspect results. No AWS API permissions are required by the preview. |
 | Plus OpenClaw and an installed local model or endpoint | [Run local research](getting-started.md#local-inference) without Bedrock. |
 | Plus OpenClaw, AWS CLI v2 and approved Bedrock access | [Run Amazon Ergo](#add-amazon-ergo) without creating or attaching a role yourself. No local model is needed. |

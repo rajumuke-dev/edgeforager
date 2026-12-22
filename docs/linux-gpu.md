@@ -59,7 +59,7 @@ export EDGEFORAGER_LLAMA_SERVER="$PWD/build/bin/llama-server"
 | No GPU reported | Check the driver and the exact server binary with `--list-devices`. A CPU-only build cannot pass this check. |
 | GPU visible but model fails to start | Check free device memory and try a smaller quantization. Host memory estimates do not guarantee that weights and context fit on the GPU. |
 | Tool check fails | Use a chat model with streaming function calls and a compatible template. Try `./install.sh --gpu=inkling-2-mini` if installed. |
-| KVM unavailable | Ask the host owner to enable virtualization and grant your login KVM access. Reconnect all sessions afterwards. [Replay a recording](../README.md#try-it-offline) in the meantime. |
+| KVM unavailable | Ask the host owner to enable virtualization and grant your login KVM access. Reconnect all sessions afterwards. [Replay a recording](getting-started.md#first-replay) in the meantime. |
 | Existing gateway disconnected | Check `openshell status` and your user service. Reconnect the existing gateway before retrying. |
 | Another model already selected | Use an isolated trial directory as above. Existing operator endpoints use the [private model guide](private-model.md). |
 | No weights yet | With a connected gateway use `./install.sh --preview` for public quotes alone. |
