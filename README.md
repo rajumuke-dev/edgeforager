@@ -10,11 +10,11 @@
 
 ## From a quote to an alert
 
-In this example, NVIDIA (NVDA) is up **2.40%** from the previous close. The Linux research dashboard flags the move for review and shows how estimated costs affect the result.
+At 16:51 UTC on 22 December 2026, EdgeForager recorded CoreWeave (CRWV) at **$52.015**, down **5.19%** from the previous close. The Linux analyst flagged the move for review. The Findings card shows an estimated edge of 52.83 basis points before costs and 42.83 after costs.
 
-[![Findings ranks NVDA for review and shows an estimated edge of 24 basis points before costs and 20 after costs.](docs/screenshots/findings.png)](docs/screenshots/findings.png)
+[![Findings flags CRWV for review at 16:51:03 UTC with a score of 89.3 out of 100 and a cost estimate of 10 basis points.](docs/screenshots/findings.png)](docs/screenshots/findings.png)
 
-The [live dashboard](docs/desktop.md) pairs the NVDA quote with the latest model analysis on Linux, macOS and Windows. The full Linux analyst also offers [Telegram alerts](docs/telegram.md). The screenshot from Telegram Web shows a separate alert for CRWV, including how the move compared with QQQ and what to check next.
+Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md) below. It compares CRWV with QQQ and suggests what to check if the price drops below the **$51.70** session low. Beside it, the [live dashboard](docs/desktop.md) for Linux, macOS and Windows shows the same saved quote with an example summary.
 
 <table>
   <tr>
@@ -22,7 +22,7 @@ The [live dashboard](docs/desktop.md) pairs the NVDA quote with the latest model
     <th width="62%">Alert received in Telegram</th>
   </tr>
   <tr>
-    <td valign="top"><a href="docs/screenshots/quote.png"><img src="docs/screenshots/quote.png" alt="NVDA at $153.60 with a suggestion to compare the move with QQQ over the same period."></a></td>
+    <td valign="top"><a href="docs/screenshots/quote.png"><img src="docs/screenshots/quote.png" alt="Live dashboard showing CRWV at $52.015, down 5.19% from the $54.86 previous close at 16:51 UTC."></a></td>
     <td valign="top"><a href="docs/screenshots/telegram-alert.jpg"><img src="docs/screenshots/telegram-alert.jpg" alt="EdgeForager alert in Telegram showing CRWV down 5.19%, 3.52 percentage points behind QQQ, and suggesting a check near the $51.70 session low."></a></td>
   </tr>
 </table>
