@@ -96,6 +96,14 @@ pub fn run(terminal: bool, limit: usize, port: u16, preview: bool) -> Result<()>
 
 use crate::{analyst, digest, home, now, plan::Settings, profile, save_json};
 use anyhow::Context;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{
+    Method, Request, Response,
+    body::{Bytes, Incoming},
+    server::conn::http1,
+    service::service_fn,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::json;
 use std::{
     borrow::Cow,
@@ -108,7 +116,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tiny_http::{Header, Method, Request, Response, Server};
 
 static SUMMARY_GEN: AtomicU64 = AtomicU64::new(0);
 
@@ -574,26 +581,24 @@ impl From<serde_json::Error> for HttpError {
     }
 }
 
-fn handler(
-    req: &mut Request,
+async fn handler(
+    req: Request<Incoming>,
     port: u16,
-    token: &str,
+    token: Arc<String>,
     limit: usize,
 ) -> std::result::Result<Reply, HttpError> {
     let header = |name: &'static str| {
         req.headers()
-            .iter()
-            .find(|h| h.field.equiv(name))
-            .map(|h| h.value.as_str())
+            .get(name)
+            .and_then(|value| value.to_str().ok())
             .unwrap_or("")
     };
     let host = header("Host");
     if host != format!("127.0.0.1:{port}") && host != format!("localhost:{port}") {
         return Err(HttpError::new(400, "Invalid host"));
     }
-    let path = req.url().to_string();
-    let json_type = "application/json; charset=utf-8";
-    if *req.method() == Method::Post {
+    let path = req.uri().to_string();
+    let body = if req.method() == Method::POST {
         if !(matches!(
             path.as_str(),
             "/api/alerts"
@@ -607,23 +612,51 @@ fn handler(
                 | "/api/validation"
                 | "/api/validation/mandate"
         ) && header("Origin") == format!("http://{host}")
-            && header("X-EdgeForager") == token
+            && header("X-EdgeForager") == token.as_str()
             && header("Content-Type") == "application/json")
         {
             return Err(HttpError::new(400, "Invalid local request"));
         }
-        if !req.body_length().is_some_and(|n| n <= 32768) {
+        const MAX_BODY: usize = 32768;
+        if !header("Content-Length")
+            .parse::<usize>()
+            .is_ok_and(|n| n <= MAX_BODY)
+        {
             return Err(HttpError::new(400, "Settings too large"));
         }
-        let data: V = serde_json::from_reader(req.as_reader().take(32769))?;
-        let out = update(&path, &data)?;
+        let body = tokio::time::timeout(
+            Duration::from_secs(10),
+            Limited::new(req.into_body(), MAX_BODY).collect(),
+        )
+        .await
+        .map_err(|_| HttpError::new(408, "Request timed out"))?
+        .map_err(|_| HttpError::new(400, "Invalid request body"))?;
+        Some(body.to_bytes())
+    } else if req.method() == Method::GET {
+        None
+    } else {
+        return Err(HttpError::new(405, "Invalid method"));
+    };
+    // File reads and local commands must not block the socket event loop.
+    tokio::task::spawn_blocking(move || route(&path, body, &token, limit))
+        .await
+        .map_err(|_| HttpError::new(500, "Dashboard request failed"))?
+}
+
+fn route(
+    path: &str,
+    body: Option<Bytes>,
+    token: &str,
+    limit: usize,
+) -> std::result::Result<Reply, HttpError> {
+    let json_type = "application/json; charset=utf-8";
+    if let Some(body) = body {
+        let data: V = serde_json::from_slice(&body)?;
+        let out = update(path, &data)?;
         SUMMARY_GEN.fetch_add(1, Ordering::Release);
         return Ok(Reply::dynamic(json_type, serde_json::to_vec(&out)?));
     }
-    if *req.method() != Method::Get {
-        return Err(HttpError::new(405, "Invalid method"));
-    }
-    Ok(match path.as_str() {
+    Ok(match path {
         "/" => Reply::dynamic(
             "text/html; charset=utf-8",
             include_str!("web/index.html")
@@ -689,8 +722,13 @@ fn handler(
         _ => return Err(HttpError::new(404, "Unknown route")),
     })
 }
-fn respond(mut req: Request, port: u16, token: &str, limit: usize) {
-    let (status, reply) = match handler(&mut req, port, token, limit) {
+async fn respond(
+    req: Request<Incoming>,
+    port: u16,
+    token: Arc<String>,
+    limit: usize,
+) -> Result<Response<Full<Bytes>>, http::Error> {
+    let (status, reply) = match handler(req, port, token, limit).await {
         Ok(reply) => (200u16, reply),
         Err(err) => (
             err.status,
@@ -700,32 +738,29 @@ fn respond(mut req: Request, port: u16, token: &str, limit: usize) {
             ),
         ),
     };
-    let mut r = match reply.body {
-        Cow::Borrowed(slice) => Response::from_data(slice),
-        Cow::Owned(vec) => Response::from_data(vec),
-    }
-    .with_status_code(status);
-    for (key, val) in [
-        ("Content-Type", reply.mime),
-        ("Cache-Control", reply.cache_control),
-        ("X-Content-Type-Options", "nosniff"),
-        (
-            "Content-Security-Policy",
-            "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'",
-        ),
-        ("Referrer-Policy", "no-referrer"),
-    ] {
-        if let Ok(h) = Header::from_bytes(key, val) {
-            r.add_header(h);
-        }
-    }
-    let _ = req.respond(r);
+    let bytes = match reply.body {
+        Cow::Borrowed(slice) => Bytes::from_static(slice),
+        Cow::Owned(vec) => Bytes::from(vec),
+    };
+    Response::builder()
+        .status(status)
+        .header("Content-Type", reply.mime)
+        .header("Cache-Control", reply.cache_control)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'")
+        .header("Referrer-Policy", "no-referrer")
+        .body(Full::new(bytes))
 }
+
 fn serve(port: u16, limit: usize, preview: bool) -> Result<()> {
     ensure!(port > 0, "Choose a nonzero dashboard port");
-    let server = Arc::new(Server::http(("127.0.0.1", port)).map_err(|e| {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(4)
+        .build()?;
+    let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", port))).map_err(|e| {
         anyhow::anyhow!("Cannot open the dashboard on 127.0.0.1:{port} ({e}). Choose another port with --preview=18918 on install.sh or --port 18918 on dashboard.")
-    })?);
+    })?;
     let token = Arc::new(uuid::Uuid::new_v4().simple().to_string());
     println!("EdgeForager dashboard · http://127.0.0.1:{port}/");
     if preview {
@@ -733,25 +768,23 @@ fn serve(port: u16, limit: usize, preview: bool) -> Result<()> {
         *PREVIEW.lock().unwrap() = Some("ready");
         refresh_quotes()?;
     }
-    let workers = 4;
-    let mut handles = Vec::with_capacity(workers);
-    for i in 0..workers {
-        let server = Arc::clone(&server);
-        let token = Arc::clone(&token);
-        handles.push(
-            std::thread::Builder::new()
-                .name(format!("dashboard-{i}"))
-                .spawn(move || {
-                    for req in server.incoming_requests() {
-                        respond(req, port, &token, limit);
-                    }
-                })?,
-        );
-    }
-    for handle in handles {
-        let _ = handle.join();
-    }
-    Ok(())
+    // Browsers open several persistent connections at once. An idle socket
+    // must never hold a worker while another socket waits to load a script.
+    runtime.block_on(async {
+        loop {
+            let (stream, _) = listener.accept().await?;
+            let _ = stream.set_nodelay(true);
+            let token = token.clone();
+            tokio::spawn(async move {
+                let service = service_fn(move |req| respond(req, port, token.clone(), limit));
+                let _ = http1::Builder::new()
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(Duration::from_secs(30))
+                    .serve_connection(TokioIo::new(stream), service)
+                    .await;
+            });
+        }
+    })
 }
 
 // At most one background inference per dashboard. Never block the HTTP
