@@ -115,6 +115,10 @@ pub(super) fn send(n: &Value, message: &str) -> &'static str {
     send_before(n, message, None)
 }
 fn send_before(n: &Value, message: &str, expires_at: Option<i64>) -> &'static str {
+    // The working window can close while waiting for the dispatch lock.
+    if crate::stopping() {
+        return "cancelled";
+    }
     if n["mode"] == "local" || notifications(n).is_err() {
         return "invalid-config";
     }

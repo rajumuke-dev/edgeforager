@@ -197,6 +197,22 @@ An explicit alternative such as “or diverges at least 1.5 pp from QQQ” can q
 
 Named live scans recall outcomes from the same mandate revision. Stock and futures paper results start at the first matching fresh quote observed after the delivery check, within one hour. The subsequent quote must fall from the requested horizon through five minutes later. Missing or late observations stay unscored. The result records elapsed time. Prices are observations, not fills. Existing settlements are retained.
 
+## Daily working hours
+
+Use **Settings → Working hours** or the following commands in the same profile as the watcher.
+
+```bash
+./edgeforager config hours --start 08:00 --end 20:00
+./edgeforager config hours
+```
+
+Use `./edgeforager config hours --off` to remove the limit. The optional setting lives in `state/research-hours.json`. The research host uses local 24-hour time. The start is inclusive and the end exclusive. For example, `22:00` to `06:00` includes midnight. The two times must differ.
+
+- A continuous watcher releases its managed model and waits outside the window. It discards pending scans and confirmations and resumes with fresh data. Existing requests and cleanup may finish after the cutoff.
+- Timer jobs, finite watches, metal reference checks and automatic studies skip closed hours. They exit at the cutoff and need a new invocation to run again. Installed timers keep their normal cadence. Missed scans do not queue up.
+- Automatic alerts, including health and daily notifications, are suppressed outside hours. Choose hours that include your daily timer if you want that report. Health checks start a new interval when the window opens.
+- Manual `run` and `research` report the hold. Explicit `collect`, idea validation, offline replay and the dashboard remain available. Changing hours preserves manual Pause and Stop and never enables a paused mandate.
+
 ## Linux timers
 
 The example [scan service](../deploy/systemd/edgeforager-scan.service) starts a watcher on a five-minute timer. With `watch --until-idle`, the public collector keeps its own schedule if the analyst is busy. The analyst processes enabled mandates in turn. One newer pending collection can replace stale inputs for an unstarted question of the same revision. A public plan shared by several questions is fetched once per round. Once caught up, the watcher completes any remaining Base checks and returns control to the timer. It runs without a ten-minute batch cutoff. Analysis time grows with the number of questions and available hardware. Slow public rounds skip missed slots, and alerts still expire against the original quote times.

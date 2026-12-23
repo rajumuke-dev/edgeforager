@@ -35,6 +35,7 @@ printf '%s\n' '{"channel":"telegram","action":"send","messageId":1}'
     let run = |kind: &str| {
         let out = Command::new(env!("CARGO_BIN_EXE_edgeforager"))
             .env_clear()
+            .env("TZ", "UTC")
             .env("HOME", dir)
             .env("PATH", dir)
             .args(["alerts", kind, "--notify"])
@@ -80,6 +81,19 @@ printf '%s\n' '{"channel":"telegram","action":"send","messageId":1}'
     run("daily");
     assert!(!audit.join("daily-delivery.json").exists());
     fs::write(home.join("state/research-mode.json"), r#""enabled""#)?;
+    let hours = home.join("state/research-hours.json");
+    let now = chrono::Utc::now();
+    let later = |h| {
+        (now + chrono::Duration::hours(h))
+            .format("%H:%M")
+            .to_string()
+    };
+    fs::write(&hours, json!({"start":later(3),"end":later(5)}).to_string())?;
+    run("health");
+    assert_eq!(load(), json!({}));
+    run("daily");
+    assert!(!audit.join("daily-delivery.json").exists());
+    fs::remove_file(hours)?;
     profile["notifications"]["delivery"] = json!("muted");
     save(&profile)?;
     run("daily");

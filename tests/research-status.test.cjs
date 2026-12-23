@@ -37,3 +37,11 @@ test("public preview is usable without a research profile", () => {
   assert.equal(state({configured:false}, {preview:"failed"})[1], "Retry needed");
   assert.equal(state({configured:false}, {preview:"collecting", collecting:true})[1], "Running");
 });
+test("working hours show the opening time and preserve manual holds", () => {
+  const hours = { open: false, window: { start: "08:00", end: "20:00" } };
+  assert.equal(state({ hours, scheduled: true })[2], "Opens at 08:00");
+  assert.equal(state({ hours, watching: true }, { scans: 1 })[1], "Pausing");
+  assert.equal(state({ hours, mode: "paused" })[1], "Paused");
+  assert.equal(state({ hours, mode: "stopped" })[1], "Stopped");
+  assert.equal(state({ hours: { open: true }, scheduled: true })[1], "Monitoring");
+});

@@ -1,5 +1,6 @@
 //! Profile-wide research controls. Timers stay installed and can wake up, but
 //! workers must pass the same gate before starting a model or requesting data.
+pub(crate) mod hours;
 use crate::{analyst, home, profile, save_json, state};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -32,14 +33,17 @@ fn mode() -> Result<Mode> {
 
 // Identify a pause/resume even when it falls between health timer ticks.
 pub(crate) fn epoch() -> i64 {
-    std::fs::metadata(state().join("research-mode.json"))
+    modified("research-mode.json").max(hours::epoch())
+}
+fn modified(file: &str) -> i64 {
+    std::fs::metadata(state().join(file))
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos() as i64)
 }
 pub(crate) fn enabled() -> Result<bool> {
-    Ok(mode()? == Enabled)
+    Ok(mode()? == Enabled && hours::open()?)
 }
 
 fn save(value: Mode) -> Result<()> {
@@ -63,9 +67,20 @@ fn occupied(name: &str) -> Result<bool> {
 
 static WORKER: AtomicBool = AtomicBool::new(false);
 
+// Once closed, let every thread in this scan observe cancellation, even
+// if the owner edits the hours again while the worker is cleaning up.
+static WINDOW_CLOSED: AtomicBool = AtomicBool::new(false);
+
+#[derive(PartialEq)]
+pub enum Work {
+    Manual,
+    Scheduled,
+    Continuous,
+}
+
 // Keep the shared lock through cleanup so a quick restart cannot clear a stop
 // before all workers have seen it. Each CLI process runs just one command.
-pub fn enter(scheduled: bool) -> Result<Option<File>> {
+pub fn enter(work: Work) -> Result<Option<File>> {
     let workers = lock("research-workers.lock")?;
     workers.lock_shared()?;
     let current = mode()?;
@@ -75,18 +90,52 @@ pub fn enter(scheduled: bool) -> Result<Option<File>> {
         } else {
             "stopped"
         };
-        if scheduled {
+        if work != Work::Manual {
             eprintln!("Research is {status}. Skipping this cycle.");
             return Ok(None);
         }
         bail!("Research is {status}. Use the dashboard to enable it.");
+    }
+    if work != Work::Continuous && !hours::open()? {
+        if work == Work::Scheduled {
+            eprintln!("Outside working hours. Skipping this cycle.");
+            return Ok(None);
+        }
+        bail!("Outside working hours. Check Settings → Working hours.");
     }
     WORKER.store(true, Ordering::Relaxed);
     Ok(Some(workers))
 }
 
 pub fn cancelled() -> bool {
-    WORKER.load(Ordering::Relaxed) && matches!(mode(), Ok(Stopped) | Err(_))
+    if !WORKER.load(Ordering::Relaxed) {
+        return false;
+    }
+    if matches!(mode(), Ok(Stopped) | Err(_)) || WINDOW_CLOSED.load(Ordering::Relaxed) {
+        return true;
+    }
+    if !hours::open().unwrap_or(false) {
+        WINDOW_CLOSED.store(true, Ordering::Relaxed);
+        return true;
+    }
+    false
+}
+
+// Called by the watcher only after all threads and the model have exited.
+pub fn closed_for_hours() -> bool {
+    WINDOW_CLOSED.swap(false, Ordering::Relaxed)
+}
+
+pub fn wait_for_hours() -> Result<bool> {
+    while !crate::STOP.load(Ordering::Relaxed) {
+        match mode()? {
+            Stopped => return Ok(false),
+            Enabled if hours::open()? => return Ok(true),
+            _ => (),
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+    Ok(false)
 }
 
 pub fn paused() -> Result<bool> {
@@ -114,6 +163,7 @@ fn scheduled() -> bool {
 pub fn status() -> Result<Value> {
     Ok(json!({
         "mode": mode()?,
+        "hours": hours::status()?,
         "watching": occupied("watch.lock")?,
         "validating": occupied("validation.lock")?,
         "workers": occupied("research-workers.lock")?,
@@ -165,6 +215,15 @@ fn start_watch(timer: bool) -> Result<()> {
 }
 
 pub fn change(data: &Value) -> Result<()> {
+    if data["action"] == "hours" {
+        return hours::set(
+            data.get("window").context("Missing working hours.")?,
+            Some(
+                data.get("previous")
+                    .context("Missing previous working hours.")?,
+            ),
+        );
+    }
     let writer = lock("research-mode.lock")?;
     writer.lock()?;
     let old = mode()?;
@@ -185,7 +244,7 @@ pub fn change(data: &Value) -> Result<()> {
             if old == Enabled {
                 ensure!(!watching && !timer && !busy, "Research is already active.");
             }
-            if watching || (old == Paused && busy) {
+            if watching || (old == Paused && busy) || (timer && !hours::open()?) {
                 return save(Enabled);
             }
             let p = profile()?;

@@ -43,6 +43,7 @@ fn research_lifecycle() -> Result<()> {
         command
             .env_remove("EDGEFORAGER_HOME")
             .env("HOME", dir.path())
+            .env("TZ", "UTC")
             .env("PATH", dir.path());
         command
     };
@@ -139,6 +140,58 @@ exit 1
             .unwrap()["research"]
             .clone()
     };
+    let hours = |previous: &Value, window: &Value| {
+        client
+            .post(format!("{url}/api/research"))
+            .header("Origin", &url)
+            .header("X-EdgeForager", token)
+            .json(&json!({"action":"hours", "previous":previous, "window":window}))
+            .send()
+    };
+    // Leave several hours on both sides of the test, including across midnight.
+    let now = chrono::Utc::now();
+    let time = |offset| {
+        (now + chrono::Duration::hours(offset))
+            .format("%H:%M")
+            .to_string()
+    };
+    let closed = json!({"start":time(6),"end":time(-6)});
+    let open = json!({"start":time(-6),"end":time(6)});
+    let off = Value::Null;
+    assert_eq!(status()["hours"]["window"], off);
+    assert_eq!(status()["hours"]["open"], true);
+    assert_eq!(
+        hours(&off, &json!({"start":"08:00","end":"08:00"}))?.status(),
+        400
+    );
+    hours(&off, &closed)?.error_for_status()?;
+    assert_eq!(hours(&off, &open)?.status(), 400);
+    assert_eq!(status()["hours"]["open"], false);
+    for args in [
+        &["config", "hours", "--start", "08:00"][..],
+        &["config", "hours", "--end", "20:00"],
+        &[
+            "config", "hours", "--start", "08:00", "--end", "20:00", "--off",
+        ],
+    ] {
+        assert!(!cli().args(args).output()?.status.success());
+    }
+    assert_eq!(status()["hours"]["window"], closed);
+    for args in [
+        &["watch", "--until-idle"][..],
+        &["watch", "--cycles", "1"],
+        &["swarm", "--once"],
+        &["metal-reference"],
+    ] {
+        let result = cli().args(args).output()?;
+        assert!(result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Outside working hours"));
+    }
+    for args in [&["run", "--live"][..], &["research", "--question", "test"]] {
+        let result = cli().args(args).output()?;
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Outside working hours"));
+    }
     let hold = dir.path().join("hold");
     let attempts = || {
         fs::read_to_string(dir.path().join("attempts"))
@@ -173,6 +226,9 @@ exit 1
                 .spawn()?,
         ))
     };
+    wait_for(|| status()["watching"] == true);
+    assert_eq!(attempts(), 0);
+    hours(&closed, &open)?.error_for_status()?;
     wait_for(|| attempts() == 1);
     let activity = || client.get(format!("{url}/mo.json")).send()?.json::<Value>();
     assert_eq!(activity()?["collecting"], true);
@@ -198,6 +254,30 @@ exit 1
     fs::write(&hold, "")?;
     change("resume", "paused")?;
     wait_for(|| attempts() == 2);
+    // Close while a real collection is blocked. The watcher must unwind,
+    // release its work and start a new cycle when the window opens again.
+    hours(&open, &closed)?.error_for_status()?;
+    fs::remove_file(&hold)?;
+    wait_for(|| {
+        fs::read_to_string(home.join("state/audit/watch_soak.json"))
+            .is_ok_and(|s| s.contains("stopped_utc"))
+    });
+    assert_eq!(status()["watching"], true);
+    assert_eq!(status()["mode"], "enabled");
+    assert_eq!(attempts(), 2);
+    fs::write(&hold, "")?;
+    change("pause", "enabled")?;
+    assert!(
+        cli()
+            .args(["config", "hours", "--off"])
+            .output()?
+            .status
+            .success()
+    );
+    assert_eq!(status()["hours"]["window"], off);
+    assert_eq!(status()["mode"], "paused");
+    change("resume", "paused")?;
+    wait_for(|| attempts() == 3);
     assert_eq!(change("stop", "enabled")?["research"]["mode"], "stopped");
     assert_eq!(post("restart", "stopped", token)?.status(), 400);
     fs::remove_file(&hold)?;
@@ -205,7 +285,7 @@ exit 1
     assert_eq!(status()["mode"], "stopped");
     if local {
         change("restart", "stopped")?;
-        wait_for(|| attempts() == 3);
+        wait_for(|| attempts() == 4);
         change("stop", "enabled")?;
         wait_for(|| status()["workers"] == false);
     } else {
@@ -225,10 +305,32 @@ exit 1
     fs::remove_file(dir.path().join("fail"))?;
     change("restart", "stopped")?;
     assert_eq!(fs::read_to_string(dir.path().join("starts"))?, "scan\n");
-    assert_eq!(attempts(), if local { 3 } else { 2 });
+    assert_eq!(attempts(), if local { 4 } else { 3 });
     assert_eq!(fs::read(home.join("profile.json"))?, profile);
     assert_eq!(fs::read(home.join("collection.json"))?, collection);
     assert_eq!(fs::read_to_string(card)?, "{}");
+    // An out-of-hours restart may re-enable the timer, but cannot force a scan.
+    change("stop", "enabled")?;
+    assert!(
+        cli()
+            .args(["config", "hours", "--start", &time(6), "--end", &time(-6)])
+            .output()?
+            .status
+            .success()
+    );
+    assert_eq!(status()["mode"], "stopped");
+    assert_eq!(
+        change("restart", "stopped")?["research"]["hours"]["open"],
+        false
+    );
+    assert_eq!(fs::read_to_string(dir.path().join("starts"))?, "scan\n");
+    assert!(
+        cli()
+            .args(["config", "hours", "--off"])
+            .output()?
+            .status
+            .success()
+    );
     // A hosted profile can lift the hold without authorizing a paid call.
     change("stop", "enabled")?;
     assert!(
