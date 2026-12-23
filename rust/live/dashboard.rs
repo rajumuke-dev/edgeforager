@@ -1,5 +1,6 @@
 //! Per-user loopback dashboard. The browser has read-only access. The CLI
 //! controls the process through a private session file, never a PID or HTTP POST.
+use super::autostart;
 use crate::{digest, home, read_json, save_json};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,7 @@ use std::{
     fs,
     io::{Read, Write},
     net::{Ipv4Addr, TcpStream},
+    path::Path,
     process::{Command, Stdio},
     sync::{Arc, Mutex},
     thread,
@@ -23,6 +25,11 @@ pub(super) enum Action {
     Status,
     /// Stop the background dashboard and quote refresh
     Stop,
+    /// Manage automatic dashboard startup at desktop sign-in
+    Autostart {
+        #[arg(value_enum, default_value = "status")]
+        setting: autostart::Setting,
+    },
     #[command(hide = true)]
     Serve,
 }
@@ -33,15 +40,15 @@ struct Session {
     key: String,
 }
 
-fn session() -> Result<Session> {
+fn session(profile: &Path) -> Result<Session> {
     Ok(serde_json::from_value(read_json(
-        home().join("live-session.json"),
+        profile.join("live-session.json"),
     )?)?)
 }
 
 // Verify the expected listener without sending its private link to a reused port.
-fn running() -> Option<String> {
-    let Session { port, key } = session().ok()?;
+fn running(profile: &Path) -> Option<String> {
+    let Session { port, key } = session(profile).ok()?;
     let timeout = Duration::from_millis(500);
     let mut stream =
         TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), timeout).ok()?;
@@ -58,13 +65,19 @@ fn running() -> Option<String> {
         .then(|| format!("http://127.0.0.1:{port}/{key}/"))
 }
 
-pub(super) fn start() -> Result<String> {
-    let report = read_json(home().join("live.json")).context("Run live --setup first.")?;
+pub(super) fn check_setup(profile: &Path) -> Result<()> {
+    let report = read_json(profile.join("live.json")).context("Run setup first.")?;
     ensure!(
         report["analysis"].is_string(),
-        "Run live --setup to create a first analysis."
+        "Run setup to create a first analysis."
     );
-    if let Some(url) = running() {
+    Ok(())
+}
+
+pub(super) fn start() -> Result<String> {
+    let profile = home();
+    check_setup(&profile)?;
+    if let Some(url) = running(&profile) {
         return Ok(url);
     }
     let mut command = Command::new(std::env::current_exe()?);
@@ -91,15 +104,14 @@ pub(super) fn start() -> Result<String> {
     }
     let mut child = command
         .args(["live", "serve"])
-        .env("EDGEFORAGER_HOME", home().canonicalize()?)
-        .current_dir(home())
+        .current_dir(&profile)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
     for _ in 0..100 {
         thread::sleep(Duration::from_millis(50));
-        if let Some(url) = running() {
+        if let Some(url) = running(&profile) {
             return Ok(url);
         }
         if child.try_wait()?.is_some() {
@@ -115,11 +127,14 @@ pub(super) fn start() -> Result<String> {
 
 pub(super) fn run(action: Action) -> Result<()> {
     match action {
-        Action::Serve => return serve(),
+        Action::Serve => return serve(&std::env::current_dir()?),
+        Action::Autostart { setting } => {
+            println!("Start at sign-in · {}", autostart::configure(setting)?)
+        }
         Action::Start => println!("{}", start()?),
         Action::Status => println!(
             "{}",
-            running().context("Dashboard is stopped. Use live start.")?
+            running(&home()).context("Dashboard is stopped. Use live start.")?
         ),
         Action::Stop => {
             let path = home().join("live-session.json");
@@ -132,7 +147,19 @@ pub(super) fn run(action: Action) -> Result<()> {
     Ok(())
 }
 
-fn serve() -> Result<()> {
+fn serve(profile: &Path) -> Result<()> {
+    // Sign-in launches the server directly. Keep launchd's process alive and
+    // reuse a dashboard that was already started manually for this profile.
+    #[cfg(windows)]
+    unsafe {
+        // SAFETY: the server runs without a console and uses no terminal I/O.
+        windows_sys::Win32::System::Console::FreeConsole();
+    }
+    check_setup(profile)?;
+    let report = profile.join("live.json");
+    if running(profile).is_some() {
+        return Ok(());
+    }
     let server = Server::http(("127.0.0.1", 0)).map_err(|e| anyhow::anyhow!("{e}"))?;
     let port = server.server_addr().to_ip().unwrap().port();
     let own = Session {
@@ -141,7 +168,6 @@ fn serve() -> Result<()> {
     };
     let path = format!("/{}/", own.key);
     let proof = digest(&own.key);
-    let report = home().join("live.json");
     let latest = Arc::new(Mutex::new(Value::Null));
     let updates = latest.clone();
     let saved = report.clone();
@@ -157,10 +183,10 @@ fn serve() -> Result<()> {
         }
     });
     save_json(
-        home().join("live-session.json"),
+        profile.join("live-session.json"),
         &serde_json::to_value(&own)?,
     )?;
-    while session().is_ok_and(|current| current == own) {
+    while session(profile).is_ok_and(|current| current == own) {
         let Some(request) = server.recv_timeout(Duration::from_millis(500))? else {
             continue;
         };

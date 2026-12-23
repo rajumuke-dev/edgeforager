@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Exercise a browser's initial burst of parallel keep-alive connections.
 use std::{
     io::{BufRead, BufReader, Write},

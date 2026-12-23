@@ -29,15 +29,15 @@ jobs:
         run: |
           set -euo pipefail
           exe=edgeforager
-          ext=command
-          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; ext=cmd; fi
+          scripts=(install.sh setup.sh)
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; scripts=(Install.cmd Setup.cmd); fi
           mkdir -p target/desktop
-          cp "target/release/$exe" "Install.$ext" "Setup.$ext" LICENSE docs/desktop.md target/desktop/
+          cp "target/release/$exe" "${scripts[@]}" LICENSE docs/desktop.md target/desktop/
           cd target/desktop
           export EDGEFORAGER_HOME="$PWD/test-profile"
           "./$exe" live --help | grep -q -- '--setup'
           test ! -e test-profile
-          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" "Install.$ext" "Setup.$ext" LICENSE desktop.md
+          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" "${scripts[@]}" LICENSE desktop.md
       - uses: actions/upload-artifact@v7
         with:
           name: EdgeForager-${{ runner.os }}-${{ runner.arch }}
@@ -56,8 +56,7 @@ jobs:
         run: |
           bash -n edgeforager
           bash -n install.sh
-          sh -n Install.command
-          sh -n Setup.command
+          sh -n setup.sh
           bash -n deploy/ec2/prepare-ubuntu.sh
           bash -n deploy/ec2/developer.sh
           bash -n deploy/ec2/trial.sh
@@ -93,6 +92,9 @@ jobs:
           cd edgeforager
           export HOME="$(mktemp -d)"
           export PATH=/usr/bin:/bin
+          ./install.sh
+          test -x "$HOME/.local/share/edgeforager-live/edgeforager"
+          test ! -e "$HOME/.edgeforager/live.json"
           ./edgeforager backtest --idea config/ideas/small-gap.json \
             --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z \
             | jq -e '.strategy.signals == 1 and .strategy.observed == 1'

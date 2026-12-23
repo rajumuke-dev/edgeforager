@@ -16,11 +16,7 @@ fn install_and_setup_are_separate() -> anyhow::Result<()> {
     #[cfg(windows)]
     let (installer, setup, dest) = ("Install.cmd", "Setup.cmd", "Programs/EdgeForager");
     #[cfg(unix)]
-    let (installer, setup, dest) = (
-        "Install.command",
-        "Setup.command",
-        ".local/share/edgeforager-live",
-    );
+    let (installer, setup, dest) = ("install.sh", "setup.sh", ".local/share/edgeforager-live");
     fs::copy(installer, path.join(installer))?;
     fs::copy(setup, path.join(setup))?;
     let search = std::env::join_paths(std::iter::once(path.to_owned()).chain(
@@ -172,5 +168,94 @@ fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Res
     assert!(!live("status")?.status.success());
     std::thread::sleep(Duration::from_millis(800));
     assert!(TcpStream::connect(&host).is_err());
+    Ok(())
+}
+
+#[test]
+fn startup_is_opt_in_and_reversible_for_this_user() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let profile = root.join("Saved & private");
+    fs::create_dir(&profile)?;
+    #[cfg(target_os = "linux")]
+    let item = root.join("autostart/edgeforager-live.desktop");
+    #[cfg(target_os = "macos")]
+    let item = root.join("Library/LaunchAgents/io.edgeforager.live.plist");
+    #[cfg(windows)]
+    let item = root.join(r"Microsoft\Windows\Start Menu\Programs\Startup\EdgeForager Live.lnk");
+    let program = env!("CARGO_BIN_EXE_edgeforager");
+    let startup = |setting: &str| {
+        Command::new(program)
+            .env("HOME", root)
+            .env("APPDATA", root)
+            .env("XDG_CONFIG_HOME", root)
+            .env("EDGEFORAGER_HOME", &profile)
+            .args(["live", "autostart", setting])
+            .output()
+    };
+    assert!(!startup("on")?.status.success());
+    assert!(!item.exists());
+    let saved = profile.join("live.json");
+    let report = r#"{"model":"loop/test","symbol":"NVDA","analysis":"example"}"#;
+    fs::write(&saved, report)?;
+    for setting in ["status", "on", "on", "status", "off", "off", "status"] {
+        let before = item.exists();
+        let result = startup(setting)?;
+        assert!(result.status.success(), "{result:?}");
+        let enabled = setting == "on" || setting == "status" && before;
+        assert_eq!(item.is_file(), enabled);
+        assert!(
+            String::from_utf8_lossy(&result.stdout)
+                .trim()
+                .ends_with(if enabled { "on" } else { "off" })
+        );
+        if !enabled || before {
+            continue;
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let desktop = fs::read_to_string(&item)?;
+            assert!(desktop.contains(&format!("Path={}\n", profile.display())));
+            assert!(desktop.contains(&format!("Exec=\"{program}\" live serve\n")));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(
+                Command::new("plutil")
+                    .arg("-lint")
+                    .arg(&item)
+                    .status()?
+                    .success()
+            );
+            let plist = fs::read_to_string(&item)?;
+            let doc = roxmltree::Document::parse(&plist)?;
+            let values: Vec<_> = doc
+                .descendants()
+                .filter(|n| n.has_tag_name("string"))
+                .filter_map(|n| n.text())
+                .collect();
+            assert_eq!(
+                values,
+                [
+                    "io.edgeforager.live",
+                    program,
+                    "live",
+                    "serve",
+                    profile.to_str().unwrap()
+                ]
+            );
+            assert!(plist.contains("<key>RunAtLoad</key><true/>"));
+        }
+        #[cfg(windows)]
+        assert!(Command::new("powershell.exe")
+            .env("EF_LINK",&item).env("EF_PROFILE",&profile).env("EF_PROGRAM",program)
+            .args(["-NoProfile","-NonInteractive","-Command",r#"
+                $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:EF_LINK)
+                if ($link.TargetPath -ne $env:EF_PROGRAM -or $link.WorkingDirectory -ne $env:EF_PROFILE -or $link.Arguments -ne 'live serve') { exit 1 }
+            "#]).status()?.success());
+    }
+    assert_eq!(fs::read_to_string(saved)?, report);
+    assert!(!profile.join("live-session.json").exists());
     Ok(())
 }

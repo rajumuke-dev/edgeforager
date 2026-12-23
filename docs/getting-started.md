@@ -155,7 +155,7 @@ Use `./edgeforager models list` to see the available models. For managed models,
 
 For an existing local server, use the [operator endpoint configuration](private-model.md#set-up-an-operator-endpoint). The server must advertise its alias at `/v1/models` and support streaming tool calls at `/v1/chat/completions`. An **ENDPOINT** label indicates a configured server. The operator controls its logs and data handling.
 
-Create a profile. Choose local-only alerts and an installed chat model or configured local endpoint. A new profile can leave the paper USDC balance blank. If you use `./install.sh` instead, it creates missing command links, starts setup only for new profiles and preserves existing profiles.
+Create a profile. Choose local-only alerts and an installed chat model or configured local endpoint. A new profile can leave the paper USDC balance blank. If you use `./install.sh --analyst` instead, it creates missing command links, starts setup only for new profiles and preserves existing profiles.
 
 ```bash
 ./edgeforager setup

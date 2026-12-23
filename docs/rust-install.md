@@ -37,7 +37,7 @@ Run `./install.sh --replay` to build and install `~/.local/bin/edgeforager` with
 
 ## Live installation
 
-Install OpenClaw and OpenShell, start the OpenShell gateway and select a local model or a local inference endpoint. Run `./install.sh --check` to verify the tools and gateway, then `./install.sh` to build and set up a new profile. Review availability with `./edgeforager models list`. The installer does not fetch weights or start inference. Hosted installation checks AWS identity with STS.
+Install OpenClaw and OpenShell, start the OpenShell gateway and select a local model or a local inference endpoint. Run `./install.sh --check` to verify the tools and gateway, then `./install.sh --analyst` to build and set up a new profile. Review availability with `./edgeforager models list`. The installer does not fetch weights or start inference. Hosted installation checks AWS identity with STS.
 
 For Bedrock, use `./install.sh --bedrock` with AWS CLI v2 supporting `aws configure export-credentials`. This selects GPT-OSS 20B only for new profiles. Use [`./install.sh --ergo --preview`](getting-started.md#first-look-with-amazon-ergo) for Amazon Ergo 1.0 and a public snapshot on the dashboard. Ergo can route globally. An AWS identity failure blocks `--check` but still allows preview. Every hosted scan needs explicit `--bedrock-region`. Hosted inference sends prompts and tool results, including private context, to AWS and may incur charges.
 

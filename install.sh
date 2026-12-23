@@ -2,8 +2,33 @@
 # Build in the checkout. --developer and --gpu may start the user gateway.
 set -euo pipefail
 umask 077
-if [[ $# == 1 && "$1" == --live ]]; then
-  exec "$(dirname "${BASH_SOURCE[0]}")/Install.command"
+# The desktop installer is shared by macOS and Linux. No model or service setup.
+if (( $# == 0 )); then
+  cd "$(dirname "${BASH_SOURCE[0]}")"
+  export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+  binary=./edgeforager
+  if [[ -f Cargo.toml ]]; then
+    binary=target/release/edgeforager
+    if [[ ! -x "$binary" || -e .git ]]; then
+      cargo build --release --locked --target-dir target --bin edgeforager
+    fi
+  fi
+  if ! "$binary" live --help >/dev/null; then
+    echo "Cannot run this build. Choose the EdgeForager package for $(uname -s) $(uname -m)." >&2
+    exit 1
+  fi
+  dest="$HOME/.local/share/edgeforager-live"
+  mkdir -p "$dest"
+  install -m 700 "$binary" "$dest/edgeforager"
+  echo "EdgeForager installed. When ready, run ./setup.sh in this folder."
+  exit 0
+fi
+
+# The OpenShell analyst and deployment options below are Linux-only.
+if [[ "$(uname -s)" != Linux ]]; then
+  echo "Use ./install.sh to install EdgeForager, then ./setup.sh to configure it."
+  [[ "$1" == --help || "$1" == -h ]] && exit 0
+  exit 2
 fi
 root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 caller=$PWD
@@ -14,6 +39,7 @@ check=0 developer=0 replay=0 bedrock=0 preview=0 port=18895
 model=bedrock-oss-20b
 for option in "$@"; do
   case "$option" in
+    --analyst) ;;
     --check) check=1 ;;
     --developer) developer=1 preview=1 ;;
     --gpu) gpu=1 preview=1 ;;
@@ -30,8 +56,9 @@ for option in "$@"; do
     --preview) preview=1 ;;
     --preview=*) preview=1 port="${option#*=}" ;;
     --help|-h)
-      echo 'Usage: ./install.sh --live | [--check] [--replay | --bedrock | --ergo | --developer | --gpu[=MODEL]] [--preview[=PORT]]'
-      echo '  --live     Install the native package. Run ./Setup.command separately.'
+      echo 'Run ./install.sh to install EdgeForager, then ./setup.sh to configure it.'
+      echo 'Linux options for the full analyst and deployment workflows'
+      echo '  --analyst  Build and set up the OpenShell analyst.'
       echo '  --check    Check build and runtime tools without building or installing.'
       echo '  --replay   Build for offline use. Skip OpenClaw, OpenShell and profile setup.'
       echo '  --bedrock  Check AWS CLI v2 and select GPT-OSS 20B for a new live profile.'

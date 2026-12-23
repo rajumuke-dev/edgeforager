@@ -1,5 +1,6 @@
 //! Native live research. Only validated public quote fields reach OpenClaw.
 //! No private analyst state, free-form feed text, tool calls or provider secrets.
+mod autostart;
 mod dashboard;
 use crate::{feed, home, plan::Plan, read_json, save_json};
 use anyhow::{Context, Result, ensure};
@@ -368,6 +369,10 @@ impl Live {
             eprintln!("\n  3 / 3   Starting your dashboard…");
             save_json(&path, &report)?;
             let url = dashboard::start()?;
+            let startup = autostart::prompt().unwrap_or_else(|error| {
+                eprintln!("Could not confirm automatic startup. {error:#}");
+                "check with live autostart status"
+            });
             #[cfg(windows)]
             let cli = r#"& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe""#;
             #[cfg(unix)]
@@ -379,6 +384,7 @@ impl Live {
 
   EdgeForager is running in the background.
   {}  ·  {}
+  Start at sign-in · {startup}
 
   Open your private dashboard
   {url}
