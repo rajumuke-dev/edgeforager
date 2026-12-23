@@ -28,6 +28,12 @@ A recorded follow-up can answer what happened once. The verifier needs enough el
 
 Use a [private SSH tunnel](getting-started.md#ec2-over-ssh) and open [Findings](http://127.0.0.1:18895/) on your own computer. Keep the SSH session open and the dashboard port private. If the gateway fails to start, check [KVM and session access](ec2-developer.md#if-the-host-isnt-ready).
 
+## Can research continue after I close my laptop?
+
+Yes, if research is scheduled on a separate Linux host that stays awake and has its gateway and model available. The [Linux timer](operations.md#linux-timers) runs independently of the browser and uses the default local profile. Check whether user services stay active after logout. Reconnect and check **Activity** for a completed scan during the gap. If the laptop itself hosts EdgeForager, scans stop while it sleeps.
+
+To help test your preferred model or operating system, follow the [compatibility testing guide](compatibility-testing.md).
+
 ## Where are my settings and results stored?
 
 The default data directory is `~/.edgeforager/` on the host running EdgeForager. To [try a separate profile](rust-install.md#keep-an-existing-installation-separate), set `EDGEFORAGER_HOME` to an unused absolute directory in every terminal before setup. Keep profiles, private reports and raw logs out of public issues.

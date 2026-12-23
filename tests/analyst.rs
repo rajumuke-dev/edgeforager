@@ -34,6 +34,74 @@ fn local_endpoint_cannot_redefine_builtin_or_route_to_cloud() {
     }
 }
 
+#[test]
+fn switching_chat_models_preserves_settings_and_requires_hosted_consent() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let cli = |args: &[&str]| {
+        // Even a broken route check must not find real credentials or a gateway.
+        Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", home)
+            .env("EDGEFORAGER_HOME", home)
+            .env("EDGEFORAGER_ROOT", env!("CARGO_MANIFEST_DIR"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let success = |args: &[&str]| {
+        let result = cli(args);
+        assert!(result.status.success(), "{args:?}: {result:?}");
+        result
+    };
+    let refused = |args: &[&str], reason: &str| {
+        let result = cli(args);
+        assert!(!result.status.success(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(reason),
+            "{result:?}"
+        );
+    };
+    success(&[
+        "setup",
+        "--non-interactive",
+        "--markets",
+        "crypto",
+        "--model",
+        "inkling-2-mini",
+    ]);
+    let profile =
+        || serde_json::from_slice::<V>(&fs::read(home.join("profile.json")).unwrap()).unwrap();
+    let original = profile();
+    let collection = fs::read(home.join("collection.json")).unwrap();
+
+    // A one-off hosted override must be checked even with a local default.
+    refused(
+        &["run", "--asset-class", "crypto", "--model", "bedrock-ergo"],
+        "--bedrock-region",
+    );
+    assert_eq!(profile(), original);
+    for id in ["bedrock-ergo", "bedrock-oss-20b", "inkling-2-mini"] {
+        success(&["models", "use", id]);
+        let mut expected = original.clone();
+        expected["active_chat_model"] = json!(id);
+        assert_eq!(profile(), expected);
+        let shown: V = serde_json::from_slice(&success(&["config", "show"]).stdout).unwrap();
+        assert_eq!(shown["model"], id);
+        if id.starts_with("bedrock-") {
+            refused(&["run", "--asset-class", "crypto"], "--bedrock-region");
+            refused(&["watch", "--cycles", "1"], "--bedrock-region");
+        }
+        for invalid in ["unknown-provider", "nemotron-3.5-decision-8b"] {
+            refused(&["models", "use", invalid], "chat model");
+        }
+        assert_eq!(profile(), expected);
+        assert_eq!(fs::read(home.join("collection.json")).unwrap(), collection);
+    }
+    assert!(!home.join("state/audit/broker_meta.jsonl").exists());
+}
+
 fn fixture(server: Server) {
     // First ask OpenClaw to execute the read-only Rust check. Then cite the
     // snapshot identifier from that actual tool result in a synthetic verdict.
@@ -108,20 +176,31 @@ fn guest_and_host_checks_agree_on_archive_with_loopback_model() {
             "setup",
             "--non-interactive",
             "--model",
-            "fake",
+            "bedrock-oss-20b",
             "--markets",
             "crypto",
             "--no-decision-model",
         ],
     );
     assert!(setup.status.success(), "{setup:?}");
+    // Exercise a local override of a hosted default without authorizing AWS.
+    let saved_profile = fs::read(home.join("profile.json")).unwrap();
     let handle = std::thread::spawn(move || fixture(server));
     let run = command(
         home,
-        &["run", "--asset-class", "crypto", "--block", "66205625"],
+        &[
+            "run",
+            "--asset-class",
+            "crypto",
+            "--block",
+            "66205625",
+            "--model",
+            "fake",
+        ],
     );
     assert!(run.status.success(), "{run:?}");
     handle.join().unwrap();
+    assert_eq!(fs::read(home.join("profile.json")).unwrap(), saved_profile);
     let file = fs::read_dir(home.join("state/cards"))
         .unwrap()
         .next()
@@ -145,6 +224,8 @@ fn guest_and_host_checks_agree_on_archive_with_loopback_model() {
     assert_eq!(card["rejected_by_validator"], false);
     assert_eq!(card["runtime"]["limits_result_seen"], true);
     assert_eq!(card["runtime"]["agent_runtime"], "openshell-b");
+    assert_eq!(card["runtime"]["model_id"], "fake");
+    assert_eq!(card["runtime"]["backend"], "external-openai");
     assert_eq!(card["runtime"]["fallback_used"], false);
     let saved: V = serde_json::from_reader(
         fs::File::open(home.join("state/traces").join(file.file_name())).unwrap(),

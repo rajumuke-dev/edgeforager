@@ -4,6 +4,8 @@ Start with the [offline replay](docs/getting-started.md#first-replay) and [archi
 
 ## Run the tests
 
+For changes to model providers, supported platforms or background research, follow the [compatibility testing guide](docs/compatibility-testing.md). It includes a participant script, a model switching exercise and a way to verify that scans continue after disconnecting.
+
 ```bash
 ./install.sh --check --replay
 cargo fmt --all -- --check
