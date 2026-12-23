@@ -289,6 +289,15 @@
   }
 }
 
+.historical-test {
+  display: block;
+  margin: 12px 0;
+  padding: 10px 14px;
+  color: var(--accent);
+  border-color: #7bffda50;
+  font-size: 14px;
+}
+.historical-test:hover { background: #7bffda12; }
 .finding > .report-link {
   float: right;
   padding: 12px 0;

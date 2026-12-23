@@ -249,6 +249,40 @@ fn figures(c: &V, b: &V, row: &V, base: bool) -> String {
     facts.join(" · ")
 }
 
+// Reuse the recorded test when available. Other Base cards can test how
+// often positive gaps at their quoted size persisted before this observation.
+pub(super) fn historical_test(c: &V) -> Option<V> {
+    let n = &c["authoritative_numbers"];
+    let route = &n["route"];
+    let size = n["matched_size_weth"].as_f64()?;
+    if !(n["mode"].is_null() || n["mode"] == "base-dex")
+        || !(c["asset_class"].is_null() || c["asset_class"] == "crypto")
+        || !matches!(size, 0.07 | 0.70)
+        || !matches!(
+            (route["buy_pool"].as_str()?, route["sell_pool"].as_str()?),
+            ("U1" | "U5", "P1" | "P5") | ("P1" | "P5", "U1" | "U5")
+        )
+    {
+        return None;
+    }
+    let saved = &c["validation"];
+    if let Some(idea) = saved["case"]["idea"].as_object()
+        && idea.get("size_weth").and_then(V::as_f64) == Some(size)
+        && let (Some(from), Some(end)) = (saved["from"].as_i64(), saved["end"].as_i64())
+        && from < end
+    {
+        return Some(json!({"idea":idea,"from":from,"end":end,"id":saved["id"]}));
+    }
+    let end = chrono::DateTime::parse_from_rfc3339(c["observed_utc"].as_str()?)
+        .ok()?
+        .timestamp();
+    Some(json!({
+        "idea":{"name":format!("Base price gaps · {size:.2} WETH"),"size_weth":size,
+            "min_net_bps":0,"horizon_seconds":60},
+        "from":end - 30 * 86400,"end":end
+    }))
+}
+
 pub(super) fn render(c: &V, dir: &Path, history: &super::filters::History) -> String {
     let b = snapshot(dir, c).unwrap_or_default();
     let a = &c["alpha_metrics"];
@@ -426,6 +460,12 @@ pub(super) fn render(c: &V, dir: &Path, history: &super::filters::History) -> St
         .map(|name| format!("{} · ", esc(name)))
         .unwrap_or_default();
     let key = crate::digest(c.get("card_id").unwrap_or(c).to_string());
+    let test = historical_test(c)
+        .map(|spec| format!(
+            r#"<button type="button" class="historical-test" aria-haspopup="dialog" data-test-spec="{}">Test this finding against historical data</button>"#,
+            html_escape::encode_double_quoted_attribute(&spec.to_string())
+        ))
+        .unwrap_or_default();
     let link = c["card_id"]
         .as_str()
         .filter(|id| super::reports::card_id(id))
@@ -438,7 +478,7 @@ pub(super) fn render(c: &V, dir: &Path, history: &super::filters::History) -> St
         <div class="line"><b>{title}</b><span class="tag {cls}">{}</span><span class="score">{score}</span></div>
         <small class="origin">{mandate}{} · {} · {time}</small>
         <div class="finding-body"><div><h3>Why this result?</h3><p>{reason}</p></div>{chart}</div>
-        {comparisons}{link}<details class="evidence"><summary>Evidence and checks</summary>
+        {comparisons}{test}{link}<details class="evidence"><summary>Evidence and checks</summary>
             <dl>{evidence}</dl>
             <details class="raw"><summary>Raw data (JSON)</summary><pre>{}</pre></details>
         </details>
@@ -487,6 +527,33 @@ mod tests {
     }
 
     #[test]
+    fn historical_tests_use_the_recorded_size_and_exclude_the_finding() {
+        let mut c = json!({"asset_class":"crypto","observed_utc":"2026-12-01T00:00:00Z",
+            "authoritative_numbers":{"mode":"base-dex","matched_size_weth":0.70,
+                "route":{"buy_pool":"U5","sell_pool":"P1"}}});
+        let spec = historical_test(&c).unwrap();
+        assert_eq!(spec["idea"]["size_weth"], 0.70);
+        assert_eq!(spec["idea"]["horizon_seconds"], 60);
+        assert_eq!(spec["idea"]["min_net_bps"], 0);
+        assert_eq!(spec["end"], 1796083200);
+        assert_eq!(spec["from"], 1793491200);
+        let html = render(&c, Path::new("missing"), &Default::default());
+        assert!(html.contains("Test this finding against historical data"));
+        let idea = json!({"name":"A \"quoted\" gap","size_weth":0.70,"min_net_bps":5,"horizon_seconds":120});
+        c["validation"] = json!({"case":{"idea":idea},"from":100,"end":300,"id":"original"});
+        assert_eq!(
+            historical_test(&c),
+            Some(json!({"idea":idea,"from":100,"end":300,"id":"original"}))
+        );
+        assert!(render(&c, Path::new("missing"), &Default::default()).contains("&quot;"));
+        c["authoritative_numbers"]["matched_size_weth"] = json!(0.5);
+        assert!(historical_test(&c).is_none());
+        c["authoritative_numbers"]["matched_size_weth"] = json!(0.07);
+        c["authoritative_numbers"]["route"]["sell_pool"] = json!("U1");
+        assert!(historical_test(&c).is_none());
+    }
+
+    #[test]
     fn stock_explains_model_and_distinguishes_rejection_from_edge() {
         let c = json!({"verdict":"REJECT","source_mode":"live-openshell-a",
             "alpha_metrics":{"instrument":"Example <img>","direction":"MEAN_REVERSION_LONG",
@@ -507,6 +574,7 @@ mod tests {
         }
         assert!(!html.contains("<script>") && !html.contains("<img>"));
         assert!(!html.contains("<details open"));
+        assert!(!html.contains("data-test-spec"));
     }
 
     #[test]
