@@ -13,10 +13,14 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
         path.join("routes.json"),
         r#"{"models":[{"key":"demo/example","input":"text","local":false,"available":true}]}"#,
     )?;
+    fs::write(
+        path.join("fallbacks.json"),
+        r#"{"fallbacks":["other/model"]}"#,
+    )?;
     #[cfg(windows)]
     fs::write(
         path.join("openclaw.cmd"),
-        "@echo off\r\nif not \"%~1 %~2 %~3\"==\"models list --json\" exit /b 1\r\ntype routes.json\r\n",
+        "@echo off\r\nif \"%~1 %~2 %~3\"==\"models list --json\" type routes.json\r\nif \"%~1 %~2 %~3\"==\"models fallbacks list\" type fallbacks.json\r\n",
     )?;
     #[cfg(unix)]
     {
@@ -24,7 +28,7 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
         let stub = path.join("openclaw");
         fs::write(
             &stub,
-            "#!/bin/sh\n[ \"$*\" = 'models list --json' ] && /bin/cat routes.json\n",
+            "#!/bin/sh\ncase \"$*\" in\n'models list --json') /bin/cat routes.json ;;\n'models fallbacks list --json') /bin/cat fallbacks.json ;;\nesac\n",
         )?;
         fs::set_permissions(stub, fs::Permissions::from_mode(0o700))?;
     }
@@ -47,6 +51,14 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
     let result = setup.wait_with_output()?;
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("Cancelled"));
+    let blocked = live()
+        .args(["--model", "demo/example", "--allow-hosted"])
+        .output()?;
+    assert!(!blocked.status.success());
+    assert!(
+        String::from_utf8_lossy(&blocked.stderr).contains("fallback models"),
+        "{blocked:?}"
+    );
     assert!(!path.join("live.json").exists());
     assert!(!path.join("profile.json").exists());
     assert!(!live().arg("--allow-hosted").output()?.status.success());

@@ -98,7 +98,7 @@ fn openclaw(args: &[&str], prompt: Option<&str>) -> Result<Value> {
     };
     ensure!(
         status.success(),
-        "OpenClaw failed. Check openclaw models list and openclaw infer model run --help. For a busy local profile use an independent OpenClaw profile without a running gateway."
+        "OpenClaw failed. Check openclaw models list, provider access and openclaw infer model run --help. For local models, check that the server is running."
     );
     reader
         .join()
@@ -139,14 +139,13 @@ fn select<'a>(models: &'a [Route], choice: &str) -> Result<&'a Route> {
         .context("Model unavailable. Run openclaw models list, then edgeforager live --setup. No substitute selected.")
 }
 
-fn verify(reply: &Value, model: &str, local: bool) -> Result<String> {
+fn verify(reply: &Value, model: &str) -> Result<String> {
     let (provider, id) = model.split_once('/').context("Expected provider/model")?;
     ensure!(
         reply["ok"] == true
             && reply["capability"] == "model.run"
             && reply["provider"] == provider
             && reply["model"] == id
-            && (!local || reply["transport"] == "local")
             && reply["attempts"].as_array().is_some_and(Vec::is_empty),
         "OpenClaw reported a failed, substituted or unverified model route. Result discarded."
     );
@@ -204,7 +203,9 @@ fn analyze(route: &Route, data: &Value) -> Result<String> {
     let prompt = format!(
         "Use only this public quote. Explain the move versus the previous close in two sentences, identify one limitation and suggest one check. Do not infer causes or recommend trades. Quote times are Unix seconds and may be stale. {data}"
     );
-    let mut args = vec![
+    // OpenClaw chooses the CLI or its running gateway. The transport is
+    // independent of whether the selected inference endpoint is local.
+    let args = [
         "infer",
         "model",
         "run",
@@ -212,10 +213,7 @@ fn analyze(route: &Route, data: &Value) -> Result<String> {
         &route.key,
         "--prompt-stdin",
     ];
-    if route.local {
-        args.push("--local");
-    }
-    verify(&openclaw(&args, Some(&prompt))?, &route.key, route.local)
+    verify(&openclaw(&args, Some(&prompt))?, &route.key)
 }
 
 impl Live {
@@ -298,6 +296,11 @@ impl Live {
                 "Cancelled. No quote or inference requested."
             );
         }
+        let policy = openclaw(&["models", "fallbacks", "list"], None)?;
+        ensure!(
+            policy["fallbacks"].as_array().is_some_and(Vec::is_empty),
+            "OpenClaw has fallback models or its fallback policy is unknown. Use a profile without fallbacks to keep this request on your chosen model."
+        );
         let data = quote(&choice.symbol)?;
         let answer = analyze(route, &data)?;
         if setup {
@@ -338,11 +341,11 @@ mod tests {
     #[test]
     fn require_an_exact_successful_route() {
         let mut reply = json!({"ok":true,"capability":"model.run","provider":"loopback","model":"test","attempts":[],"transport":"local","outputs":[{"text":"ok"}]});
-        assert_eq!(verify(&reply, "loopback/test", true).unwrap(), "ok");
-        assert!(verify(&reply, "cloud/test", false).is_err());
+        assert_eq!(verify(&reply, "loopback/test").unwrap(), "ok");
+        assert!(verify(&reply, "cloud/test").is_err());
         reply["transport"] = json!("gateway");
-        assert!(verify(&reply, "loopback/test", true).is_err());
+        assert!(verify(&reply, "loopback/test").is_ok());
         reply["attempts"] = json!([{"provider":"other"}]);
-        assert!(verify(&reply, "loopback/test", false).is_err());
+        assert!(verify(&reply, "loopback/test").is_err());
     }
 }

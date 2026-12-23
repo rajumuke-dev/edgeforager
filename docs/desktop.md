@@ -42,6 +42,6 @@ For background use, schedule the installed program with the `live` argument thro
 
 Yahoo Finance sees the requested symbol. [OpenClaw inference](https://docs.openclaw.ai/cli/infer) receives a fixed question and the public quote fields through standard input. EdgeForager does not send private cards, holdings, instructions or raw news. The command runs one text completion. It has no trading tools or alert delivery. Quotes can be delayed or from a closed market. Compare the observation and retrieval times.
 
-OpenClaw owns endpoint configuration, accounts and credentials. Verify where a local server forwards data. Local routes use direct CLI inference with `--local`. If a gateway owns that profile, use a separate OpenClaw profile without a running gateway for direct inference. Hosted runs use OpenClaw’s normal transport. EdgeForager rejects a reported model mismatch or fallback. That check happens after inference and cannot recall data already sent.
+OpenClaw owns endpoint configuration, accounts and credentials. Verify where a local server forwards data. OpenClaw uses its normal CLI or gateway transport for both local and hosted models. EdgeForager checks `openclaw models fallbacks list` before sending a request. Use a profile without fallback models. It also rejects a reported model mismatch or retry after inference. It cannot control forwarding inside a provider.
 
 The full private analyst, OpenShell sandboxes, dashboard and integrated timers remain a separate Linux setup. Keep sensitive research in that workflow.
