@@ -14,6 +14,7 @@
     <script defer src="/reports.js"></script>
     <script defer src="/validation.js"></script>
     <script defer src="/research-status.js"></script>
+    <script defer src="/activity.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -570,13 +571,36 @@
         <section id="system" hidden>
           <div class="line">
             <h2>Activity</h2>
-            <a class="report-link" href="#/hours">Working hours →</a>
-            <a class="report-link" href="#/alerts">Alert settings →</a>
+            <div class="line activity-links">
+              <a class="report-link" href="#/findings">Research controls</a>
+              <a class="report-link" href="#/hours">Working hours</a>
+              <a class="report-link" href="#/alerts">Alert settings</a>
+            </div>
           </div>
-          <p id="system-status">Checking the latest activity…</p>
-          <div class="grid" id="metrics"></div>
-          <h2>Model catalog</h2>
-          <div id="models"></div>
+          <div class="activity-overview">
+            <div>
+              <b id="system-status" role="status">Checking research status…</b>
+              <small id="activity-hours"></small>
+            </div>
+            <div>
+              <b id="collection-time">Checking for saved data…</b>
+              <small id="collection-detail"></small>
+            </div>
+          </div>
+          <p id="activity-errors" role="alert" hidden></p>
+          <div class="line">
+            <h3>Latest checks</h3>
+            <small id="activity-count"></small>
+          </div>
+          <div id="activity-checks"></div>
+          <details class="activity-details">
+            <summary>Technical details</summary>
+            <dl id="metrics"></dl>
+            <details>
+              <summary>Model catalog</summary>
+              <dl id="models"></dl>
+            </details>
+          </details>
         </section>
       </main>
       <div class="foot">EdgeForager · Research only · No trading or signing</div>

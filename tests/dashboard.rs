@@ -95,6 +95,7 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         "Source.woff2",
         "style.css",
         "app.js",
+        "activity.js",
         "timeline.js",
         "reports.js",
         "validation.js",

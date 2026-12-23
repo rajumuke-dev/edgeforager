@@ -397,7 +397,7 @@ fn summary(limit: usize, act: V) -> Result<V> {
             let id = txt(&c["card_id"]);
             let delivery = reports::delivery(&state(), id).unwrap_or_default();
             checks[&m.id] = json!({"id":id,"time":c["created_utc"],"verdict":c["verdict"],
-                "reason":delivery["reason"],"sent":delivery["sent"]});
+                "reason":delivery["reason"],"sent":delivery["sent"],"stage":delivery["dex_screen"]["stage"]});
         }
     }
     // Give each active question space even if another mandate generated
@@ -646,6 +646,7 @@ fn handler(
             .as_bytes(),
         ),
         "/validation.js" => Reply::asset("text/javascript", include_bytes!("web/validation.js")),
+        "/activity.js" => Reply::asset("text/javascript", include_bytes!("web/activity.js")),
         "/research-status.js" => {
             Reply::asset("text/javascript", include_bytes!("web/research-status.js"))
         }

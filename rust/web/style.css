@@ -1217,3 +1217,54 @@ body:not([data-page="findings"]) #markets { display: none; }
 #hours .a-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #hours-clock { font-size: 14px; margin: 4px 0 20px; }
 #hours-result { min-height: 1.5em; }
+
+/* Activity */
+.activity-links, #activity-checks a { font-size: 14px; font-weight: 550; }
+.activity-links { gap: 8px 20px; }
+.activity-overview, #activity-checks, .activity-details {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--panel);
+}
+.activity-overview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 20px 0 26px;
+  padding: 20px 24px;
+  background: linear-gradient(115deg, #152a38, var(--panel) 72%);
+}
+.activity-overview > div + div { border-left: 1px solid var(--line); padding-left: 24px; }
+.activity-overview > div:first-child { padding-right: 20px; }
+#system-status { color: var(--accent); }
+#system small { display: block; margin-top: 5px; }
+#system h3 { font-size: 19px; margin: 0; }
+#activity-errors, #system .feed-warning { color: #ffd1ad; }
+#activity-checks { padding: 0 22px; margin: 12px 0 20px; }
+#activity-checks > a { display: inline-block; margin-bottom: 14px; }
+#activity-checks article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 165px;
+  align-items: center;
+  gap: 14px 28px;
+  padding: 20px 0;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+#activity-checks article + article { border-top: 1px solid var(--line); }
+#activity-checks article > div:last-child { text-align: right; }
+#activity-checks p { font-size: 14px; margin: 7px 0 0; }
+#activity-checks .tag { display: inline-block; }
+.activity-details { padding: 15px 22px; background: transparent; }
+.activity-details > summary { color: var(--text); font-weight: 550; }
+.activity-details dl { display: grid; grid-template-columns: 1fr 2fr; gap: 10px 20px; font-size: 14px; }
+.activity-details dd { color: var(--muted); margin: 0; }
+@media (max-width: 850px) {
+  #activity-checks article, .activity-overview { grid-template-columns: 1fr; gap: 12px; }
+  .activity-overview > div + div { border: 0; border-top: 1px solid var(--line); padding: 12px 0 0; }
+  #activity-checks article > div:last-child { text-align: left; }
+  #activity-checks article > div:empty { display: none; }
+  .activity-overview, .activity-details { padding: 16px; }
+  #activity-checks { padding: 0 16px; }
+  .activity-links { gap: 6px 14px; font-size: 13px; }
+}
