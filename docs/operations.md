@@ -250,6 +250,8 @@ systemctl --user enable --now edgeforager-health.timer edgeforager-daily.timer e
 
 The scheduled local watcher checks memory and temperature before starting work. With a managed model and the specialist enabled on Spark, it reserves an additional 20 GiB for the specialist alongside the model files, 4 GiB of overhead and the existing system reserve. Under pressure the collector continues price checks, leaves the news poll due, withholds unscreened items and defers inference. Timer retries use 5, 10 and then 15 minutes of backoff, checked on the next due scan. The runtime guard remains active. No other GPU process is stopped.
 
+Yahoo Finance can leave the latest daily close blank overnight, including for the QQQ benchmark. When the regular-session quote matches that daily bar, EdgeForager uses its price and original timestamp. The previous close comes from the session metadata or the immediately preceding bar. A missing reference still blocks the comparison.
+
 Scheduled checks with missing, invalid or more than one-hour-old stock, futures or required QQQ prices record insufficient evidence without creating a scored card. The dashboard separates these checks from the last decision with fresh prices. For stock-only mandates, stale closes outside 15:00–20:00 UTC on weekdays, or on weekends, are treated as waiting for the market. This conservative notification window does not account for exchange holidays. Missing quotes and collection failures remain visible. The ledger preserves the failure category and resource measurements when available.
 
 ## Integration tests
