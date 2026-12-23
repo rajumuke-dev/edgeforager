@@ -20,7 +20,7 @@ To follow several questions, select **+ New mandate**. Each mandate pairs a priv
 
 ## Run a live scan
 
-With a local model configured, select **Start research** in **Findings**. Open **Activity** to check progress, model availability, resource use and feed errors. **Pause research** lets the current task finish. **Stop** requests cancellation. [Restart research](getting-started.md#research-controls) starts a new scan with the saved settings.
+With a local model configured, select **Start research** in **Findings**. Open **Activity** to check progress and see the latest result for each enabled mandate. **Pause research** lets the current task finish. **Stop** requests cancellation. [Restart research](getting-started.md#research-controls) starts a new scan with the saved settings.
 
 Public collection can continue while the model works. Mandates with identical public requests share a snapshot and receive separate analyses. The local model reviews them in turn. Check the [collection schedule](operations.md#collection-during-analysis) if new quotes arrive faster than research cards.
 
@@ -37,6 +37,15 @@ For command-line use, run these from the checkout after [local setup](getting-st
 
 The single-plan commands `collection`, `collect` and `run` start from the first mandate. So does `watch` with an explicit `--asset-class`. See [collection controls](getting-started.md#collection-controls) for filters and overrides.
 
+## Check research activity
+
+**Activity → Latest checks** lists each enabled mandate once, most recent check first. The scan interval is the configured frequency. Collection, model availability and working hours can affect when the next check finishes. Check and collection times use your browser’s local time. Working hours follow the research host’s clock.
+
+- **View decision** opens the report for that check. The row explains alert delivery when a matching record is available.
+- **Waiting for market** means fresh quotes are needed. **Previous decision** opens the last saved decision with fresh quotes when available.
+- For missing prices or failed checks, look for affected symbols, repeated failures and any retry time. Check **Settings → Data feeds** if a source keeps failing.
+- Expand **Technical details** for watch cycles, automatic research, host resources, the selected model and the model catalog.
+
 ## Read the evidence
 
 - **Findings → Ranked findings** shows the latest decision for each enabled mandate at its current revision. Filter by **Research mandate** to see more decisions. Open **View decision report** for the saved snapshot, the analyst’s reasoning, independent checks and any later paper outcome.
@@ -45,11 +54,11 @@ The single-plan commands `collection`, `collect` and `run` start from the first 
 
 For the AMD example, [check the timestamps](operations.md#reading-recorded-comparisons). A tech benchmark comparison requires USD returns from the same UTC day, recorded no more than five minutes apart. A missing comparison can mean the observations did not line up.
 
-## Test an idea
+## Test a finding against historical data
 
-In **Test an idea**, ask whether a price gap lasted a minute, or select **Validate this hypothesis** in a study report to reuse its rule. A local OpenClaw agent turns a typed question into a fixed rule. A separate program checks the rule against reserved quotes. Review the result in **Validation history**.
+On a Base WETH/USDC finding, select **Test this finding against historical data**. The same button appears in its decision report and beside replay rules in saved studies. Review the proposed test and dates, then select **Run historical test**. Close the window to return to the finding. Reopen it and expand **Validation history** to see previous results.
 
-The historical verifier currently covers WETH/USDC on Base across Uniswap and PancakeSwap. **Validation mandate** controls the horizon, venue, size and costs. Saving it also changes defaults for future studies and live Base reviews. See [validation examples and limits](validation.md).
+The test uses saved Uniswap and PancakeSwap quotes. For example, did price gaps at the recorded size still cover costs one minute later? You can select **Use a question instead** to ask about a different rule. See [validation examples and limits](validation.md).
 
 Run `./edgeforager swarm --register` to inspect [research history and coverage](research-vault.md#research-register-and-experiment-selection). Automatic studies wait until an eligible question has enough evidence.
 

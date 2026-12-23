@@ -265,6 +265,10 @@ function renderCards(cards, html) {
     card.querySelector(".raw").open = expanded.get(card.dataset.key);
   }
 }
+$("cards").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-test-spec]");
+  if (button) validation.open(JSON.parse(button.dataset.testSpec));
+});
 const findingMandate = $("finding-mandate");
 let findingPage = 1, findingRequest = 0, ranked, reviewCounts;
 function findingOptions(data) {
@@ -330,7 +334,11 @@ function showTab(name) {
   const previousPage = document.body.dataset.page;
   document.body.dataset.page = name;
   $("mandate-panel").hidden = !["private", "collection"].includes(name);
-  validation.show(name === "validation");
+  // Keep old bookmarks working without adding a fourth navigation tab.
+  if (page === "validation") {
+    history.replaceState(null, "", "#/findings");
+    validation.open();
+  } else if ($("validation").open) $("validation").close();
   showAlerts(name === "alerts");
   if (name === "reviews" || name === "findings") {
     loadFindings(previousPage === "reports" ? findingPage : 1);
@@ -787,60 +795,7 @@ async function update() {
   } else {
     loadFindings(findingPage);
   }
-  const out = $("metrics"),
-    r = data.resources;
-  out.replaceChildren();
-  const last = data.last || {},
-    cap = last.request_capture;
-  row(
-    out,
-    "Last collection",
-    last.ts
-      ? new Date(last.ts * 1000).toLocaleString() + " · " + (cap ? cap.request_count + " requests" : "Replay")
-      : "No collection yet",
-  );
-  row(
-    out,
-    "Latest symbols",
-    [
-      ...(last.request_descriptor?.symbols || []),
-      ...(last.request_descriptor?.has_base_dex ? ["WETH/USDC"] : []),
-    ].join(", ") || "—",
-  );
-  row(out, "Feed errors", last.errors?.join(", ") || "None recorded");
-  row(
-    out,
-    "Watch cycles",
-    (data.watch.completed || 0) + " completed (" + (data.watch.partial || 0) + " partial) · " + (data.watch.failed || 0) + " failed",
-  );
-  for (const m of data.mandates.filter(m => m.enabled)) {
-    const run = data.mandate_runs?.[m.id];
-    const last = run?.last_fresh;
-    const detail = run ? run.status + " · " + new Date(run.time).toLocaleTimeString() : "No run recorded yet";
-    const symbols = [...(run?.missing || []), ...(run?.stale || [])];
-    const reason = run?.deferred?.reason || run?.category;
-    const retry = run?.deferred?.retry_at;
-    row(out, m.name, detail + (symbols.length ? " · " + symbols.join(", ") : "") +
-      (run?.oldest_quote ? " · Oldest quote " + new Date(run.oldest_quote * 1000).toLocaleString() : "") +
-      (reason && reason !== run.status ? " · " + reason : "") +
-      (retry ? " · Retry after " + new Date(retry * 1000).toLocaleTimeString() : "") +
-      (run?.failures ? " · Consecutive failures " + run.failures : "") +
-      (last ? " · Last decision with fresh prices " + new Date(last).toLocaleString() : ""));
-  }
-  row(out, "Latest Base alert check", data.dex?.stage || "No check recorded");
-  row(out, "Automatic research", data.study?.reason || "No automatic study recorded");
-  if (data.study?.last_decision) row(out, "Last research decision", data.study.last_decision);
-  row(out, "Latest outcome", data.memory?.outcome_class || "No outcomes recorded");
-  row(
-    out,
-    "Host resources",
-    Math.round(r.memory_available_bytes / 2 ** 30) +
-      " GiB free · GPU " +
-      (r.gpu_temperature_c ?? "—") +
-      " °C",
-  );
-  $("models").replaceChildren();
-  for (const m of data.models) row($("models"), m.name, m.backend + (m.installed ? " · Installed" : ""));
+  renderActivity(data);
 }
 const pitch = document.querySelector(".pitch"),
   toggle = $("research-toggle"),
@@ -934,7 +889,7 @@ function showActivity(a) {
   stopResearch.disabled = false;
   stopResearch.hidden = mode === "stopped" || action === "start";
   stopResearch.title = "Cancel current work and prevent new scans and studies.";
-  let status;
+  let status, activitySummary;
   if (mode === "stopped") {
     status = stopping ? "Stopping research…" : "Research stopped. Your findings are saved.";
   } else if (mode === "paused") {
@@ -951,18 +906,24 @@ function showActivity(a) {
   } else if (a.collecting) {
     status = "Mo is collecting public market data…";
   } else if (!configured) {
+    if (a.preview === "failed") activitySummary = "Collection failed. Retry from Findings or check your data feeds.";
     status = a.preview ? "Explore public quotes without AWS or a model." : "Create a profile to start research.";
   } else if (hosted && !watching) {
     status = ranked?.count && !ranked?.preview ? "Start Bedrock research in a terminal with --bedrock-region." : "Choose a region in Findings to test your model.";
   } else if (watching || scheduled) {
     const failed = roster.filter(m => m.enabled && runHealth[m.id] && !["Completed", "Waiting for market"].includes(runHealth[m.id].status));
+    if (failed.length) activitySummary = "Research on · Some checks need attention.";
     status = failed.length ? "Research on · Check Activity for " + failed.map(m => m.name).join(", ") : lead
       ? "Research on · A validated finding is ready for review."
       : "Research on · Waiting for the next scan.";
   } else {
     status = workers ? "Mo is preparing research…" : "Start monitoring with your saved collection.";
   }
-  $("system-status").textContent = a.research.validating ? "Testing an idea against saved quotes. " + status : status;
+  const hoursWindow = hours.window;
+  $("activity-hours").textContent = (hoursWindow ? hoursWindow.start + "–" + hoursWindow.end + " daily" : "No daily limit") +
+    " · Host time " + hours.host_time;
+  const live = (a.research.validating ? "Running a historical test. " : "") + (activitySummary || status);
+  if ($("system-status").textContent !== live) $("system-status").textContent = live;
   if ($("activity").textContent !== status) $("activity").textContent = status;
   if (!celebration) motion(a.study || a.scans > 1 ? "team" : busy ? "searching" : "idle");
 }
@@ -1000,7 +961,9 @@ async function poll() {
           await update();
           if (version === controlVersion) showActivity(a);
         } catch (error) {
-          if (version === controlVersion) $("activity").textContent = "Dashboard refresh failed. " + error.message;
+          if (version === controlVersion) {
+            $("activity").textContent = $("system-status").textContent = "Dashboard refresh failed. " + error.message;
+          }
         }
       }
     }

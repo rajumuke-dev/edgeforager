@@ -388,6 +388,12 @@ const reports = (() => {
         r.automatic && r.trigger_block === c.block && (!r.trigger_card_id || r.trigger_card_id === data.id),
     );
   }
+  function historicalTest(spec) {
+    const button = add(detail, "button", "Test this finding against historical data", "historical-test");
+    button.type = "button";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.onclick = () => validation.open(spec);
+  }
   function decision(data) {
     const { card: c, evidence: e, delivery: d, settlement: settled } = data;
     const n = c.authoritative_numbers || {},
@@ -408,6 +414,7 @@ const reports = (() => {
       heading("Recorded comparisons");
       for (const line of data.comparisons) add(detail, "p", line);
     }
+    if (data.historical_test) historicalTest(data.historical_test);
     snapshot(data);
     const log = timeline(),
       trace = e?.trace;
@@ -779,13 +786,12 @@ const reports = (() => {
             r.validation.reports[i],
           );
         if (note.discovery.idea) {
-          const button = add(detail, "button", "Validate this hypothesis →");
-          button.onclick = () =>
-            validation.idea(
-              note.discovery.idea,
-              r.holdout_from || r.exclusive_end,
-              r.holdout_from ? r.exclusive_end : null,
-            );
+          historicalTest({
+            idea: note.discovery.idea,
+            from: r.holdout_from || r.exclusive_end,
+            end: r.holdout_from ? r.exclusive_end : null,
+            id: r.validation?.ids?.[i],
+          });
         }
       }
       for (const [i, test] of (r.holdout || []).entries())

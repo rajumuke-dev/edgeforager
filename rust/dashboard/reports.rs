@@ -207,6 +207,9 @@ fn decision(root: &Path, id: &str, detail: bool) -> Option<V> {
                 entry["comparisons"] = json!(comparison::lines(&c, &b, &dir, &Default::default()));
             }
         }
+        if let Some(spec) = findings::historical_test(&c) {
+            entry["historical_test"] = spec;
+        }
         entry["card"] = c;
     }
     Some(entry)

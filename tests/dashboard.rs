@@ -86,6 +86,8 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         .unwrap();
     assert!(!token.is_empty() && !token.contains("{{"));
     assert!(html.contains("src=\"/logo.svg\""));
+    assert!(!html.contains(r#"data-view="validation""#));
+    assert!(html.contains(r#"<dialog id="validation""#));
     for asset in [
         "logo.svg",
         "favicon.svg",
@@ -95,6 +97,7 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
         "Source.woff2",
         "style.css",
         "app.js",
+        "activity.js",
         "timeline.js",
         "reports.js",
         "validation.js",

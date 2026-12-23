@@ -16,9 +16,13 @@
 
 [![Validation of a recorded Base hypothesis with the local validator and a separate worker](validation.png)](validation.png)
 
-Open **Test an idea** on the [dashboard](http://127.0.0.1:18895/#/validation). Enter a question, choose a UTC window and expand **Validation mandate**. A local OpenClaw agent in OpenShell C turns your question into a test and explains what could make the result misleading. Inspect the frozen rule to check that it captures your intent. **Save mandate** also changes the defaults for future studies and live Base reviews. Running a single test keeps edits local to that test.
+Open [Findings](http://127.0.0.1:18895/#/findings) and select **Test this finding against historical data** on a Base WETH/USDC card or its decision report. If the finding has a saved test, the form reuses its rule and dates. Otherwise it checks positive gaps at the recorded size after 60 seconds, using the 30 days before the observation. The test compares each historical opportunity with a later quote on its own route.
 
-A study with a reserved period submits its proposals automatically. In **Findings → Saved reports**, select **Validate this hypothesis** to send a saved study rule unchanged to the form. The recorded example also bypasses model interpretation. Both use a fresh OpenShell C for scoring.
+In **Findings → Saved reports**, the same button beside a study replay reuses the study rule and its reserved dates. If the study had no reserved period, the test starts at the end of the study. A study with a reserved period also submits proposals automatically.
+
+Review the rule and UTC dates. To change the criteria for this run, expand **Validation mandate**. **Save mandate** also changes the defaults for future studies and live Base reviews. Select **Run historical test** to start. Open **Validation history** in the same window to review results.
+
+To ask a different question, select **Use a question instead**. A local OpenClaw agent in OpenShell C turns your question into a test and explains what could make the result misleading. Inspect the frozen rule to check that it captures your intent. Saved rules and the recorded example bypass model interpretation. A fresh OpenShell C scores the test.
 
 ```bash
 ./edgeforager validate \
