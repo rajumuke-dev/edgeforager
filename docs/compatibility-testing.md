@@ -74,9 +74,9 @@ For each new provider, test an unknown ID, unavailable model, missing credential
 
 Ask the participant to arrange a check while away, explain what happens if they close the laptop, find the last successful check and turn research off. Record the steps, any administrator help and whether they can tell when research is scheduled, running, waiting, failed or stopped.
 
-For native setup, follow the private link, close the terminal and check `live status`. Verify a later **Fetched** timestamp after five minutes with no additional inference. Try `live start` twice and check that both links match. Use `live stop` and verify the old link stops working. Restart and confirm a new private URL. Keep links out of reports.
+For native setup, follow the private link, close the terminal and check `live status`. Verify a later **Fetched** timestamp after five minutes with no additional inference. Try `live start` twice and check that both links match. Bookmark the full URL. Use `live stop` and verify the dashboard stops responding. Restart and check that the same bookmark opens the dashboard. Keep links out of reports.
 
-On each desktop OS, check that a new install starts with automatic startup off. Enable it in Setup, restart and sign in. Use `live status` to verify one dashboard, a fresh link and no inference. Repeat setup and press Return to keep the setting. Disable it with `live autostart off`, stop the dashboard and sign in again. Verify it stays stopped and `live start` still opens the saved profile.
+On each desktop OS, check that a new install starts with automatic startup off. Enable it in Setup, restart and sign in. Use `live status` to verify one dashboard, the original bookmarked URL and no inference. Repeat setup and press Return to keep the setting. Disable it with `live autostart off`, stop the dashboard and sign in again. Verify it stays stopped and `live start` still opens the saved profile.
 
 For the full Linux dashboard use an awake test host, one enabled synthetic mandate, a working local model and approved public feeds. Check that the next two scans are due during the test. Keep external notifications off. Record a baseline timestamp in **Activity** before each trial.
 

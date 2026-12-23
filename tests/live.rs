@@ -2,7 +2,7 @@
 use std::{
     fs,
     io::{Read, Write},
-    net::TcpStream,
+    net::{TcpListener, TcpStream},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -166,8 +166,47 @@ fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Res
     assert!(fetch("POST", url.path(), &host)?.contains("404"));
     assert!(live("stop")?.status.success());
     assert!(!live("status")?.status.success());
-    std::thread::sleep(Duration::from_millis(800));
     assert!(TcpStream::connect(&host).is_err());
+
+    // A bookmark must survive an immediate restart and a reconfigured report.
+    assert_eq!(live("start")?.stdout, start.stdout);
+    fs::write(
+        dir.path().join("live.json"),
+        r#"{"model":"loop/test","symbol":"AAPL","analysis":"New answer","quote":{"symbol":"AAPL","price":57,"change_pct":2}}"#,
+    )?;
+    assert!(fetch("GET", url.path(), &host)?.contains("AAPL"));
+    assert!(live("stop")?.status.success());
+
+    // Simulate the sign-in launcher with a saved session from before the
+    // clean shutdown flag existed. No prior process or OpenClaw is needed.
+    let file = dir.path().join("live-session.json");
+    let mut prior: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+    prior.as_object_mut().unwrap().remove("stopped");
+    fs::write(&file, serde_json::to_vec(&prior)?)?;
+    let mut login = Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+        .args(["live", "serve"])
+        .current_dir(dir.path())
+        .spawn()?;
+    for _ in 0..80 {
+        if live("status")?.status.success() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(live("status")?.stdout, start.stdout);
+    assert!(fetch("GET", url.path(), &host)?.contains("loop/test"));
+    assert!(live("stop")?.status.success());
+    assert!(login.wait()?.success());
+
+    // Fail closed if another app owns the port, then reuse the same link.
+    let busy = TcpListener::bind(&host)?;
+    let blocked = live("start")?;
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("saved port"));
+    assert!(blocked.stdout.is_empty());
+    drop(busy);
+    assert_eq!(live("start")?.stdout, start.stdout);
+    assert!(live("stop")?.status.success());
     Ok(())
 }
 

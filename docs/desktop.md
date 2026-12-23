@@ -18,7 +18,7 @@ If a build is unavailable for your processor, these installers also build from a
 3. To connect a **new** model, select local or hosted. Both open [OpenClaw’s model wizard](https://docs.openclaw.ai/cli/configure). It can update your OpenClaw default. For a local model, first start a server such as llama.cpp or Ollama. For hosted inference, sign in to your preferred provider. EdgeForager reloads the available models when the wizard closes.
 4. Choose a public ticker and approve one analysis and the background dashboard. Hosted calls may incur charges. EdgeForager checks for a successful answer from the selected model before saving. Cancelling preserves the previous EdgeForager settings.
 5. Choose whether to start the dashboard automatically at desktop sign-in. Press Return to keep the current setting. It starts off for new installations.
-6. When **Setup complete** appears, open the private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
+6. When **Setup complete** appears, open and bookmark the full private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
 
 A detected GPU makes a local model the recommendation. Otherwise setup suggests a hosted provider. You can use either. Check model memory requirements and verify where your server forwards prompts.
 
@@ -48,7 +48,9 @@ Use the following command for your platform, replacing `status` with another act
 
 ## After a restart
 
-With automatic startup on, sign in to your desktop and use `live status` to get a fresh private link. EdgeForager opens the saved dashboard and resumes quote checks. It never starts a model server or sends a model request at sign-in. If automatic startup is off, use `live start`.
+Use the same bookmark after a restart. With automatic startup on, sign in to your desktop and open the bookmark. Otherwise run `live start` first. Use `live status` to recover the link while the dashboard is running. Sign-in resumes quote checks without starting a model server or sending a model request.
+
+If another app is using the saved port, EdgeForager keeps the bookmark and waits for you to retry. Close the conflicting app, run `live start` and confirm the dashboard is running before using the bookmark.
 
 This setting applies to your account. It uses an XDG desktop autostart entry on Linux, a LaunchAgent on macOS or a Startup shortcut on Windows. Your operating system can block a startup item. Check your login settings if the dashboard stays stopped. A headless Linux session or a machine still at the login screen needs a separate service. Checks pause during sleep.
 
@@ -58,4 +60,4 @@ To stop now and stay stopped, run `live autostart off` and then `live stop`. Do 
 
 Yahoo Finance receives the ticker. [OpenClaw inference](https://docs.openclaw.ai/cli/infer) receives a fixed question and public quote fields. Credentials stay in OpenClaw. Use an OpenClaw profile without fallback models. EdgeForager checks before inference and discards reported mismatches. It cannot control forwarding inside a provider.
 
-The saved choice and latest analysis are in `~/.edgeforager/live.json`. The private link uses a random key stored in `live-session.json`. The read-only dashboard listens on loopback. The separate Linux OpenShell workflow handles private cards, multi-feed analysis, alerts and integrated timers.
+The saved choice and latest analysis are in `~/.edgeforager/live.json`. EdgeForager keeps the port and random key in `live-session.json` for this profile, including while stopped. Keep that file and the bookmark private. To replace a shared link, stop the dashboard, remove only `live-session.json`, then run `live start` and update your bookmark. The read-only dashboard listens on loopback. The separate Linux OpenShell workflow handles private cards, multi-feed analysis, alerts and integrated timers.

@@ -386,7 +386,7 @@ impl Live {
   {}  ·  {}
   Start at sign-in · {startup}
 
-  Open your private dashboard
+  Bookmark your private dashboard
   {url}
 
   Find this link again

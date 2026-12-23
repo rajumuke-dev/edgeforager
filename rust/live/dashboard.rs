@@ -38,17 +38,41 @@ pub(super) enum Action {
 struct Session {
     port: u16,
     key: String,
+    // Existing profiles already store the port and key. Stop keeps both.
+    #[serde(default)]
+    stopped: bool,
 }
 
-fn session(profile: &Path) -> Result<Session> {
-    Ok(serde_json::from_value(read_json(
-        profile.join("live-session.json"),
-    )?)?)
+fn dashboard_lock(profile: &Path) -> Result<fs::File> {
+    Ok(fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(profile.join("live-dashboard.lock"))?)
+}
+
+fn saved_session(profile: &Path) -> Result<Option<Session>> {
+    let path = profile.join("live-session.json");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let saved: Session = serde_json::from_value(read_json(path)?)?;
+    ensure!(
+        saved.port != 0
+            && saved.key.len() == 32
+            && saved.key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid saved dashboard link in live-session.json"
+    );
+    Ok(Some(saved))
 }
 
 // Verify the expected listener without sending its private link to a reused port.
 fn running(profile: &Path) -> Option<String> {
-    let Session { port, key } = session(profile).ok()?;
+    let Session { port, key, stopped } = saved_session(profile).ok()??;
+    if stopped {
+        return None;
+    }
     let timeout = Duration::from_millis(500);
     let mut stream =
         TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), timeout).ok()?;
@@ -80,6 +104,7 @@ pub(super) fn start() -> Result<String> {
     if let Some(url) = running(&profile) {
         return Ok(url);
     }
+    let saved = saved_session(&profile)?;
     let mut command = Command::new(std::env::current_exe()?);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -120,6 +145,12 @@ pub(super) fn start() -> Result<String> {
     }
     let _ = child.kill();
     let _ = child.wait();
+    if let Some(saved) = saved {
+        anyhow::bail!(
+            "Could not start the dashboard on its saved port {}. Check whether another application is using it, then retry live start. Your bookmark is unchanged.",
+            saved.port
+        );
+    }
     anyhow::bail!(
         "The dashboard did not start. Check your local network permissions and retry live start."
     )
@@ -137,9 +168,23 @@ pub(super) fn run(action: Action) -> Result<()> {
             running(&home()).context("Dashboard is stopped. Use live start.")?
         ),
         Action::Stop => {
-            let path = home().join("live-session.json");
-            if path.try_exists()? {
-                fs::remove_file(path)?;
+            let profile = home();
+            if let Some(mut saved) = saved_session(&profile)? {
+                saved.stopped = true;
+                save_json(
+                    profile.join("live-session.json"),
+                    &serde_json::to_value(saved)?,
+                )?;
+                // Don't return until an immediate restart can bind the same port.
+                let lock = dashboard_lock(&profile)?;
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                while lock.try_lock().is_err() {
+                    ensure!(
+                        std::time::Instant::now() < deadline,
+                        "Dashboard is still stopping."
+                    );
+                    thread::sleep(Duration::from_millis(30));
+                }
             }
             println!("Dashboard stopped.");
         }
@@ -160,11 +205,22 @@ fn serve(profile: &Path) -> Result<()> {
     if running(profile).is_some() {
         return Ok(());
     }
-    let server = Server::http(("127.0.0.1", 0)).map_err(|e| anyhow::anyhow!("{e}"))?;
+    // Serialize first launch and keep the lock until the listener is dropped.
+    let lock = dashboard_lock(profile)?;
+    lock.try_lock().context("Dashboard already starting")?;
+    let file = profile.join("live-session.json");
+    let saved = saved_session(profile)?;
+    // Only the first launch asks the OS for a free port. Never silently
+    // replace a bookmark when another program is using the saved port.
+    let requested = saved.as_ref().map_or(0, |s| s.port);
+    let server = Server::http(("127.0.0.1", requested)).map_err(|e| anyhow::anyhow!("{e}"))?;
     let port = server.server_addr().to_ip().unwrap().port();
     let own = Session {
         port,
-        key: uuid::Uuid::new_v4().simple().to_string(),
+        key: saved
+            .map(|s| s.key)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string()),
+        stopped: false,
     };
     let path = format!("/{}/", own.key);
     let proof = digest(&own.key);
@@ -182,11 +238,8 @@ fn serve(profile: &Path) -> Result<()> {
             }
         }
     });
-    save_json(
-        profile.join("live-session.json"),
-        &serde_json::to_value(&own)?,
-    )?;
-    while session(profile).is_ok_and(|current| current == own) {
+    save_json(file, &serde_json::to_value(&own)?)?;
+    while saved_session(profile)?.as_ref() == Some(&own) {
         let Some(request) = server.recv_timeout(Duration::from_millis(500))? else {
             continue;
         };
