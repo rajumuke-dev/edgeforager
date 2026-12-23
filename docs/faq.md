@@ -8,7 +8,7 @@
 
 ### What about the Linux dashboard?
 
-The [Ubuntu quick start](../README.md#full-linux-dashboard-and-private-analyst) fetches live quotes without a GPU or AWS account. If you don’t have access to a gateway or KVM, you can still [replay bundled quotes](getting-started.md#first-replay). For analysis, choose a [local model or endpoint](getting-started.md#local-inference) or [Amazon Bedrock](getting-started.md#amazon-bedrock).
+The [Linux analyst guide](getting-started.md#from-live-quotes-to-a-research-card) fetches live quotes without a GPU or AWS account. If you don’t have access to a gateway or KVM, you can still [replay bundled quotes](getting-started.md#first-replay). For analysis, choose a [local model or endpoint](getting-started.md#local-inference) or [Amazon Bedrock](getting-started.md#amazon-bedrock).
 
 ## Can EdgeForager trade for me?
 

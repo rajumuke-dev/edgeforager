@@ -21,7 +21,7 @@ impl Drop for Server {
 }
 
 #[test]
-fn developer_preview_does_not_require_a_wizard_or_cloud_credentials() -> Result<()> {
+fn public_preview_does_not_require_a_wizard_or_cloud_credentials() -> Result<()> {
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .unwrap();
@@ -73,14 +73,8 @@ esac
             .spawn()
     };
     assert!(start(&["--check", "--preview"])?.wait()?.success());
-    assert!(start(&["--check", "--developer"])?.wait()?.success());
+    assert_eq!(start(&["--preview", "--replay"])?.wait()?.code(), Some(2));
     for incompatible in ["--ergo", "--bedrock", "--replay"] {
-        assert_eq!(
-            start(&["--developer", incompatible])?.wait()?.code(),
-            Some(2)
-        );
-    }
-    for incompatible in ["--ergo", "--bedrock", "--replay", "--developer"] {
         assert_eq!(start(&["--gpu", incompatible])?.wait()?.code(), Some(2));
     }
     assert!(!start(&["--check", "--gpu=--verify"])?.wait()?.success());

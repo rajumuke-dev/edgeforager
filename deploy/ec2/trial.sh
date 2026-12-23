@@ -96,7 +96,7 @@ if [[ "$action" == start ]]; then
       cat >/dev/null
     fi
     cd "$HOME/edgeforager"
-    ./deploy/ec2/developer.sh
+    ./deploy/openshell.sh
     if ! command -v aws >/dev/null; then cloud-init status --wait || true; fi
     aws sts get-caller-identity --region eu-west-1 >/dev/null
     if test ! -e "$HOME/.edgeforager/profile.json"; then

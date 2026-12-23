@@ -27,43 +27,29 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
   </tr>
 </table>
 
-## Install and get started
-
-**Linux, Windows and macOS** can [run live quote analysis with OpenClaw](docs/desktop.md) on the same machine. Setup suggests a local model when it detects a GPU, or a hosted provider otherwise. You choose the route and approve the first call.
-
-1. **Install the package** for your computer with `./install.sh` on Linux and macOS or `Install.cmd` on Windows. Installation stops here.
-2. **Run setup** with `./setup.sh` on Linux and macOS or `Setup.cmd` on Windows. Reuse your OpenClaw model or connect a local server or provider. Confirm the first analysis and choose whether to start EdgeForager automatically when you sign in.
-3. **Bookmark your dashboard** using the private localhost link on the completion screen. The same link works after a restart. You can close the terminal. EdgeForager refreshes the public quote every five minutes. Model calls stay manual. See [dashboard controls](docs/desktop.md#manage-the-dashboard).
-
-### Full Linux dashboard and private analyst
-
-On Ubuntu 24.04 (x86_64 or ARM64), use a regular account with KVM access and the [build tools](docs/rust-install.md#ubuntu-build-tools). You can get live quotes without a GPU, model or AWS account.
-
-```bash
-git clone https://github.com/weijianzhg/edgeforager.git
-cd edgeforager
-./install.sh --developer
-```
-
-The installer sets up OpenShell if needed, builds EdgeForager and starts the local dashboard. Keep the terminal open.
-
-1. Open [Findings](http://127.0.0.1:18895/) and look for a timestamped quote under **Latest public snapshot**.
-2. Open **Choose data feeds**, pick your markets and click **Save collection**. Return to **Findings** and select **Refresh quotes**.
-3. For your [first research card](docs/getting-started.md#from-live-quotes-to-a-research-card), expand **Add research and phone alerts**. Choose a model and run the **Create profile** command in a second terminal from the same directory.
-4. Enter your question under **Settings → Private instructions**. Return to **Findings** and run the **Run one scan** command. [Bedrock scans](docs/getting-started.md#amazon-bedrock) send prompts to AWS and can incur charges.
-
 <details>
-<summary>See how to limit research and automatic alerts to working hours</summary>
+<summary>See how to limit Linux research scans and Telegram alerts to working hours</summary>
 
 [![Settings → Working hours lets you set a daily start and end time for research and automatic alerts.](docs/screenshots/working-hours.png)](docs/screenshots/working-hours.png)
 
 </details>
 
-[Linux GPU and DGX Spark](docs/linux-gpu.md) · [Amazon EC2](docs/ec2-launch.md) · [Remote dashboard over SSH](docs/getting-started.md#view-results-over-ssh)
+## Install and get started
+
+[Download and extract the package](docs/desktop.md#install-the-package) for your computer. In that folder, run **Install** once, then **Setup**.
+
+| System | 1. Install | 2. Setup |
+| --- | --- | --- |
+| Linux and macOS | `./install.sh` | `./setup.sh` |
+| Windows | Open `Install.cmd` | Open `Setup.cmd` |
+
+Setup guides you through reusing your OpenClaw model or connecting a local model or hosted provider. Approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
+
+**Bookmark the private dashboard link** on the completion screen. It stays the same after a restart. You can close the terminal. The [live dashboard](docs/desktop.md#manage-the-dashboard) refreshes the quote every five minutes and only calls a model when you ask.
 
 ## How a market scan works
 
-OpenClaw investigates your question using saved quotes and news. NVIDIA OpenShell separates collection, analysis and verification so the analyst cannot change the original evidence or grade its own answer.
+For research cards, scheduled scans and Telegram alerts, see the [Linux analyst guide](docs/getting-started.md#from-live-quotes-to-a-research-card). OpenClaw investigates your question using saved quotes and news. NVIDIA OpenShell separates collection, analysis and verification so the analyst cannot change the original evidence or grade its own answer.
 
 [![The Rust host saves public data from the collector, gives OpenClaw a copy with private instructions, repeats the verifier’s checks and sends results to the local dashboard and optional Telegram alerts.](docs/market-scan.jpg)](docs/market-scan.jpg)
 

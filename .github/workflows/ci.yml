@@ -58,7 +58,7 @@ jobs:
           bash -n install.sh
           sh -n setup.sh
           bash -n deploy/ec2/prepare-ubuntu.sh
-          bash -n deploy/ec2/developer.sh
+          bash -n deploy/openshell.sh
           bash -n deploy/ec2/trial.sh
           bash -n deploy/ec2/deploy-stack.sh
           bash -n deploy/ec2/package.sh

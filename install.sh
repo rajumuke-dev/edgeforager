@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build in the checkout. --developer and --gpu may start the user gateway.
+# Install the desktop package. Linux GPU setup can also start a user gateway.
 set -euo pipefail
 umask 077
 # The desktop installer is shared by macOS and Linux. No model or service setup.
@@ -35,13 +35,12 @@ caller=$PWD
 cd "$root"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH"
 gpu=0 gpu_args=()
-check=0 developer=0 replay=0 bedrock=0 preview=0 port=18895
+check=0 replay=0 bedrock=0 preview=0 port=18895
 model=bedrock-oss-20b
 for option in "$@"; do
   case "$option" in
     --analyst) ;;
     --check) check=1 ;;
-    --developer) developer=1 preview=1 ;;
     --gpu) gpu=1 preview=1 ;;
     --gpu=?*)
       gpu=1 preview=1
@@ -63,7 +62,6 @@ for option in "$@"; do
       echo '  --replay   Build for offline use. Skip OpenClaw, OpenShell and profile setup.'
       echo '  --bedrock  Check AWS CLI v2 and select GPT-OSS 20B for a new live profile.'
       echo '  --ergo     Select Amazon Ergo 1.0 (global Bedrock routing) for a new profile.'
-      echo '  --developer  Set up OpenShell under your home on Ubuntu EC2, then preview. No sudo.'
       echo '  --gpu      Verify a local GPU model and preview live quotes. Optional =MODEL_ID or =/path/to/chat.gguf.'
       echo '  --preview  Open public quotes without a wizard, AWS or an AI model. Optional =PORT.'
       exit 0 ;;
@@ -75,12 +73,8 @@ if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
   echo "Choose a dashboard port from 1 to 65535." >&2
   exit 2
 fi
-if (( gpu && (bedrock || developer || replay) )); then
-  echo "--gpu uses a local model. Omit --ergo, --bedrock, --developer and --replay." >&2
-  exit 2
-fi
-if (( developer && bedrock )); then
-  echo "--developer is for public quotes. Set up Bedrock separately." >&2
+if (( gpu && (bedrock || replay) )); then
+  echo "--gpu uses a local model. Omit --ergo, --bedrock and --replay." >&2
   exit 2
 fi
 if (( replay && (bedrock || preview) )); then
@@ -92,7 +86,7 @@ require_tool() {
     if [[ "$1" == openshell ]] && (( gpu )); then
       echo "OpenShell is missing. Run the same GPU command without --check for user installation on Ubuntu 24.04 with KVM. See docs/linux-gpu.md." >&2
     elif [[ "$1" == openshell ]] && (( lightweight )); then
-      echo "OpenShell is missing. On Ubuntu 24.04 x86_64 with KVM, run ./install.sh --developer to install it without sudo. See docs/ec2-developer.md." >&2
+      echo "A public preview needs a connected OpenShell gateway. See docs/getting-started.md#prepare-for-analyst-scans." >&2
     else
       echo "Missing $1. See docs/rust-install.md." >&2
     fi
@@ -132,10 +126,11 @@ if (( gpu )); then
     echo "$report" >&2
     exit 1
   fi
-  if (( check )); then echo "$report" >&2; fi
-fi
-if (( (developer || gpu) && ! check )); then
-  ./deploy/ec2/developer.sh
+  if (( check )); then
+    echo "$report" >&2
+  else
+    ./deploy/openshell.sh
+  fi
 fi
 if (( ! replay )); then
   for tool in timeout openshell; do require_tool "$tool"; done

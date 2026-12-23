@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# User-only native VM gateway for Linux installations. Called by install.sh.
+# Provision the user gateway for Linux GPU research and EC2 trials.
 set -euo pipefail
 umask 077
-cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.."
+cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
 export PATH="$HOME/.local/bin:$PATH"
 connected() {
   timeout 15 openshell status -o json 2>/dev/null | grep -Eq '"status"[[:space:]]*:[[:space:]]*"connected"'

@@ -1,6 +1,6 @@
 # Install the Rust CLI
 
-With the [prebuilt Ubuntu x86_64 package](ec2-developer.md#first-login-on-a-fresh-host), run `./install.sh --developer` to get public quotes without Rust or sudo.
+For the desktop dashboard, follow [Install and setup](desktop.md). The [prebuilt Ubuntu package](ec2-developer.md#first-login-on-a-fresh-host) includes the compiled CLI, so you can skip the Rust toolchain.
 
 For source builds use Linux with Bash, GNU coreutils, a C compiler, CMake, binutils and a current stable Rust toolchain. The locked dependencies require Rust 1.94.1 or later. The launcher checks the Cargo bin directory, including the default `~/.cargo/bin`. On a machine with rustup installed, use `rustup update stable` to update the toolchain.
 
@@ -8,7 +8,7 @@ Use [native GPU setup](linux-gpu.md) to verify an installed local model and open
 
 ## Ubuntu build tools
 
-For the [Ubuntu quick start](../README.md#full-linux-dashboard-and-private-analyst), install the following packages if missing.
+For the [Linux analyst guide](getting-started.md#from-live-quotes-to-a-research-card), install the following packages if missing.
 
 ```bash
 sudo apt-get update

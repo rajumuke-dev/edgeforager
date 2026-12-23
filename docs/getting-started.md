@@ -7,10 +7,9 @@ Start with a live public quote on your own computer. The full private analyst an
 | Your environment | Where to start | What to look for |
 |---|---|---|
 | Linux, Windows or macOS | [Install and choose an OpenClaw model](desktop.md) | A private localhost link to a running quote dashboard and an analysis from your model |
-| Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#full-linux-dashboard-and-private-analyst) with `./install.sh --developer` | A timestamped quote in **Findings** |
+| Linux with a connected OpenShell gateway | [Start the Linux analyst](#from-live-quotes-to-a-research-card) | A timestamped quote in **Findings** |
 | Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
-| Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |
-| Existing Ubuntu EC2 instance | [Use the prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) with KVM access and `./install.sh --developer`, or [build from source](#prepare-a-fresh-ubuntu-ec2-instance) | A quote on the [forwarded dashboard](ec2-developer.md#open-the-dashboard) |
+| Existing Ubuntu EC2 instance | [Use the prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) with a connected gateway, or [build from source](#prepare-a-fresh-ubuntu-ec2-instance) | A quote on the [forwarded dashboard](ec2-developer.md#open-the-dashboard) |
 | New Amazon EC2 workspace | [Launch a temporary trial](ec2-launch.md) with your team’s launcher | A private dashboard and a live NVDA quote |
 | Linux with Rust and [build tools](rust-install.md) | [Replay the bundled quotes](#first-replay) without a GPU, model or gateway | One signal with a one-minute follow-up |
 
@@ -18,9 +17,9 @@ For the Linux sandbox workflow, choose a [local model or endpoint](#local-infere
 
 ## From live quotes to a research card
 
-The [Ubuntu quick start](../README.md#full-linux-dashboard-and-private-analyst) needs a regular systemd user session with access to `/dev/kvm`. The installer reuses a connected OpenShell gateway or installs one in your home directory. Allow outbound access for downloads, sandbox images and feeds. If setup fails, [check KVM and gateway access](ec2-developer.md#if-the-host-isnt-ready).
+The Linux analyst needs a [connected OpenShell gateway](#prepare-for-analyst-scans). With a [prebuilt Ubuntu package](rust-install.md) or a [source checkout and build tools](rust-install.md#ubuntu-build-tools), run `./edgeforager dashboard --preview` from the project directory. Keep the terminal open and visit [Findings](http://127.0.0.1:18895/). The public preview needs no GPU, model or AWS account.
 
-1. In **Findings**, look for **Latest public snapshot**. The first image download can take a few minutes. Use **Choose data feeds** to review the public request preview before saving. Providers can see symbols, search terms and timing.
+1. In **Findings**, look for **Latest public snapshot**. The first image download can take a few minutes. Open **Choose data feeds**, pick your markets and review the public request preview. Providers can see symbols, search terms and timing. Click **Save collection**, return to **Findings** and select **Refresh quotes**.
 2. For a new profile, expand **Add research and phone alerts**. Choose an [installed local model](linux-gpu.md) or [configure Bedrock access](#amazon-bedrock). Click **Copy · Create profile** and run the command in a second terminal in the same checkout. Keep both terminals on the same host and profile.
 3. In **Settings → Private instructions**, enter a question about your selected markets. Save it and return to **Findings**.
 4. For a local model, copy **Run one scan** and run it in the second terminal. For Bedrock, enter your authorized region and [test model access](#amazon-bedrock) before running the scan. Check **Activity** for progress, then [read the research card](features.md#read-the-evidence) in **Findings**.
@@ -49,7 +48,7 @@ This SSH command forwards the dashboard to your laptop. Keep the session open. R
 
 The test host was an Ubuntu 24.04 x86_64 `m8i.2xlarge` in Ireland with nested virtualization enabled, 50 GiB of encrypted storage and an instance role. This is a tested configuration, not a minimum. We used SSH over Systems Manager with no security group ingress. Use an approved private connection and outbound access for the package registries, sandbox images, market feeds and AWS APIs. The [AWS nested virtualization guide](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) covers supported instance families.
 
-**For a source build with sudo.** For a developer without sudo, use the [prebuilt package and user-only gateway](ec2-developer.md#first-login-on-a-fresh-host). On a dedicated new instance, sign in as the regular Ubuntu user who will run the app. Open this checkout and review the [host preparation script](../deploy/ec2/prepare-ubuntu.sh). It uses sudo for build packages, OpenShell and KVM group membership. It installs Rust if needed, sets up a local VM gateway on loopback and starts its systemd user service. It creates no AWS resources. Public quotes need no instance role. Systems Manager access has separate requirements.
+**For a source build with sudo.** Without sudo, use the [prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) on a host with a connected gateway. On a dedicated new instance, sign in as the regular Ubuntu user who will run the app. Open this checkout and review the [host preparation script](../deploy/ec2/prepare-ubuntu.sh). It uses sudo for build packages, OpenShell and KVM group membership. It installs Rust if needed, sets up a local VM gateway on loopback and starts its systemd user service. It creates no AWS resources. Public quotes need no instance role. Systems Manager access has separate requirements.
 
 ```bash
 ./deploy/ec2/prepare-ubuntu.sh --install --preview
