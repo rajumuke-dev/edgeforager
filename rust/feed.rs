@@ -17,6 +17,18 @@ use std::{
 };
 const MAX: usize = 4_194_304;
 pub const BASE: &str = "mainnet.base.org";
+#[cfg(not(target_os = "linux"))]
+fn tls() -> Result<Arc<ClientConfig>> {
+    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    Ok(Arc::new(
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    ))
+}
+
+#[cfg(target_os = "linux")]
 fn tls() -> Result<Arc<ClientConfig>> {
     let mut roots = RootCertStore::empty();
     let file = std::fs::File::open(
@@ -682,6 +694,7 @@ mod tests {
             "indicators":{"quote":[{"close":[90,100,null]}]}}]}})
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn overnight_stock_and_benchmark_keep_their_session_and_freshness() -> Result<()> {
         let mut plan = Plan::base_only(None);

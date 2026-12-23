@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! CLI public/private boundary checks use isolated, disposable profiles only.
 use serde_json::{Value as V, json};
 use std::{

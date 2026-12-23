@@ -26,7 +26,7 @@ fetch() {
   printf '%s  %s\n' "$3" "$temp/$2" | sha256sum -c -
 }
 if ! sudo apt-get update -qq; then
-  echo "Host preparation needs sudo and package access. Without sudo, use the prebuilt package and ./install.sh --developer. See docs/ec2-developer.md." >&2
+  echo "Host preparation needs sudo and package access. Without sudo, ask the host owner for a connected OpenShell gateway and use the prebuilt package. See docs/ec2-developer.md." >&2
   exit 1
 fi
 sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake curl unzip git xz-utils ca-certificates

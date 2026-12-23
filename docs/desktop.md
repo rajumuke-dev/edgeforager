@@ -1,0 +1,63 @@
+# Install EdgeForager and open your dashboard
+
+## Install the package
+
+Choose a trusted build for your operating system and processor. For [GitHub Actions downloads](https://github.com/weijianzhg/edgeforager/actions/workflows/ci.yml), open a successful build and choose the matching artifact. Unzip the download and extract the inner `.tar.gz`. Keep the files together. Run **Install** under your own account. It verifies that the executable runs and copies it to your account. You can install without OpenClaw, credentials or a model.
+
+| System | Install | Run setup separately |
+|---|---|---|
+| Windows | Open `Install.cmd` | Open `Setup.cmd` |
+| Linux and macOS | Run `./install.sh` | Run `./setup.sh` |
+
+If a build is unavailable for your processor, these installers also build from a source checkout. Install stable Rust, Cargo and a C compiler. Use Visual Studio C++ build tools on Windows or Xcode Command Line Tools on macOS. Linux builds also need CMake and binutils.
+
+## Run setup
+
+1. Setup checks for OpenClaw. If missing, [install OpenClaw](https://docs.openclaw.ai/install), reopen the terminal and run **Setup** again. Use a version with `openclaw infer model run --prompt-stdin`.
+2. Reuse the suggested [OpenClaw model](https://docs.openclaw.ai/cli/models) or browse your existing text models. You can also enter an exact `provider/model`. Reusing a model leaves your OpenClaw default unchanged.
+3. To connect a **new** model, select local or hosted. Both open [OpenClaw’s model wizard](https://docs.openclaw.ai/cli/configure). It can update your OpenClaw default. For a local model, first start a server such as llama.cpp or Ollama. For hosted inference, sign in to your preferred provider. EdgeForager reloads the available models when the wizard closes.
+4. Choose a public ticker and approve one analysis and the background dashboard. Hosted calls may incur charges. EdgeForager checks for a successful answer from the selected model before saving. Cancelling preserves the previous EdgeForager settings.
+5. Choose whether to start the dashboard automatically at desktop sign-in. Press Return to keep the current setting. It starts off for new installations.
+6. When **Setup complete** appears, open and bookmark the full private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
+
+A detected GPU makes a local model the recommendation. Otherwise setup suggests a hosted provider. You can use either. Check model memory requirements and verify where your server forwards prompts.
+
+## Manage the dashboard
+
+You can close the terminal. The dashboard runs in your current user session and checks the public quote every five minutes. The page reloads every minute. Check the **Fetched** time because failed refreshes leave the last successful quote visible. The analysis shows its own original quote and timestamp. Background refreshes never call a model.
+
+Use the following command for your platform, replacing `status` with another action below.
+
+| System | Find your dashboard link |
+|---|---|
+| Windows PowerShell | `& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live status` |
+| macOS or Linux | `~/.local/share/edgeforager-live/edgeforager live status` |
+
+| Action after `live` | Effect |
+|---|---|
+| `autostart status` | Check whether EdgeForager has a sign-in entry |
+| `autostart on` | Enable startup at the next desktop sign-in |
+| `autostart off` | Remove the sign-in entry and keep the current dashboard running |
+| `stop` | Stop the current dashboard and quote checks. Do this before upgrading |
+| `start` | Restart after stopping or rebooting. Running twice returns the same link |
+| `--setup` | Run setup again and switch the saved model or ticker |
+| `--check` | Show hardware guidance and routes without a quote or inference |
+| Omit the action | Run a new analysis and update the dashboard |
+| `--model provider/model --symbol AAPL` | Try a model and ticker once without changing the dashboard |
+| `--model provider/model --allow-hosted` | Approve one hosted call without an interactive prompt |
+
+## After a restart
+
+Use the same bookmark after a restart. With automatic startup on, sign in to your desktop and open the bookmark. Otherwise run `live start` first. Use `live status` to recover the link while the dashboard is running. Sign-in resumes quote checks without starting a model server or sending a model request.
+
+If another app is using the saved port, EdgeForager keeps your bookmark. If you were changing models or tickers, it also keeps the previous working setup. Close the conflicting app, run `live start` and confirm the dashboard is running before using the bookmark. Run setup again to apply a change that failed.
+
+This setting applies to your account. It uses an XDG desktop autostart entry on Linux, a LaunchAgent on macOS or a Startup shortcut on Windows. Your operating system can block a startup item. Check your login settings if the dashboard stays stopped. A headless Linux session or a machine still at the login screen needs a separate service. Checks pause during sleep.
+
+To stop now and stay stopped, run `live autostart off` and then `live stop`. Do both before uninstalling. Your saved configuration remains available.
+
+## Data and permissions
+
+Yahoo Finance receives the ticker. [OpenClaw inference](https://docs.openclaw.ai/cli/infer) receives a fixed question and public quote fields. Credentials stay in OpenClaw. Use an OpenClaw profile without fallback models. EdgeForager checks before inference and discards reported mismatches. It cannot control forwarding inside a provider.
+
+The saved choice and latest analysis are in `~/.edgeforager/live.json`. EdgeForager keeps the port and random key in `live-session.json` for this profile, including while stopped. Keep that file and the bookmark private. To replace a shared link, stop the dashboard, remove only `live-session.json`, then run `live start` and update your bookmark. The read-only dashboard listens on loopback. The separate Linux OpenShell workflow handles private cards, multi-feed analysis, alerts and integrated timers.

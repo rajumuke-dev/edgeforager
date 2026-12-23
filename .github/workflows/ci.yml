@@ -10,6 +10,42 @@ permissions:
   contents: read
 
 jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - name: Test native live setup and quote handling
+        timeout-minutes: 8
+        run: cargo test --locked --all-targets
+      - run: cargo build --release --locked --bin edgeforager
+      - name: Check the standalone package outside the source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=edgeforager
+          scripts=(install.sh setup.sh)
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; scripts=(Install.cmd Setup.cmd); fi
+          mkdir -p target/desktop
+          cp "target/release/$exe" "${scripts[@]}" LICENSE docs/desktop.md target/desktop/
+          cd target/desktop
+          export EDGEFORAGER_HOME="$PWD/test-profile"
+          "./$exe" live --help | grep -q -- '--setup'
+          test ! -e test-profile
+          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" "${scripts[@]}" LICENSE desktop.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EdgeForager-${{ runner.os }}-${{ runner.arch }}
+          path: target/EdgeForager-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
   rust:
     runs-on: ubuntu-24.04
     steps:
@@ -20,8 +56,9 @@ jobs:
         run: |
           bash -n edgeforager
           bash -n install.sh
+          sh -n setup.sh
           bash -n deploy/ec2/prepare-ubuntu.sh
-          bash -n deploy/ec2/developer.sh
+          bash -n deploy/openshell.sh
           bash -n deploy/ec2/trial.sh
           bash -n deploy/ec2/deploy-stack.sh
           bash -n deploy/ec2/package.sh
@@ -55,6 +92,9 @@ jobs:
           cd edgeforager
           export HOME="$(mktemp -d)"
           export PATH=/usr/bin:/bin
+          ./install.sh
+          test -x "$HOME/.local/share/edgeforager-live/edgeforager"
+          test ! -e "$HOME/.edgeforager/live.json"
           ./edgeforager backtest --idea config/ideas/small-gap.json \
             --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z \
             | jq -e '.strategy.signals == 1 and .strategy.observed == 1'

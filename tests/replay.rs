@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Exercise the installed command surface with an isolated checkout containing
 //! only the shipped replay files. Adjacent dex-lab history must not leak in.
 use serde_json::Value;

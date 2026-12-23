@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Exercise real notification commands with an isolated owner and a local
 //! OpenClaw stub. No real profile, bot or network is available to this test.
 use anyhow::Result;

@@ -24,6 +24,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Cmd {
+    /// Guided live quote analysis through your OpenClaw models
+    Live(crate::live::Live),
     /// Set up a local profile, private mandate, model and optional notifications
     #[command(alias = "init")]
     Setup(Box<Setup>),
@@ -445,8 +447,11 @@ pub fn run() -> Result<()> {
         println!("{}", analyst::gpu_model(model.as_deref(), false)?);
         return Ok(());
     }
-    for dir in ["staged", "cards", "memory", "audit", "activity"] {
-        fs::create_dir_all(state().join(dir))?
+    // The portable live command never initializes a private analyst profile.
+    if !matches!(args.command, Cmd::Live(_)) {
+        for dir in ["staged", "cards", "memory", "audit", "activity"] {
+            fs::create_dir_all(state().join(dir))?
+        }
     }
     use crate::control::{self, Work};
     let work = match &args.command {
@@ -466,6 +471,7 @@ pub fn run() -> Result<()> {
         None
     };
     match args.command {
+        Cmd::Live(args) => args.run()?,
         Cmd::Setup(a) => setup(*a)?,
         Cmd::Evidence { question, model } => {
             use std::io::Read;

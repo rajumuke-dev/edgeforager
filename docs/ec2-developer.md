@@ -2,13 +2,13 @@
 
 [Launch a new instance with Bedrock](ec2-launch.md) if your platform team has provided a trial launcher. The instructions below cover an existing host.
 
-**On a fresh Ubuntu 24.04 x86_64 instance, use the prebuilt package and run `./install.sh --developer`.** The developer needs a regular SSH login, a writable home and access to KVM. No sudo, compiler, AWS CLI, IAM changes, OpenClaw, GPU or model are needed for quotes. Connecting may still require your organization's sign-in.
+For the [desktop quote dashboard](desktop.md), install and run setup on your computer. For the Linux research dashboard on an existing Ubuntu 24.04 host, use the prebuilt package and a connected OpenShell gateway.
 
 ## First login on a fresh host
 
 Get the [Ubuntu archive and checksum](#build-a-package-for-your-team) for your approved revision.
 
-**Host owner, once per dedicated instance.** Enable [nested virtualization](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) on a supported instance and include the Linux login in the `kvm` group before its first session. For an existing login the owner can run `sudo usermod -aG kvm developer` with the actual username. Allow outbound HTTPS for the [pinned OpenShell package](../deploy/ec2/developer.sh), sandbox images and public market feeds. The dashboard needs no inbound rule. Use an approved private tunnel.
+**Host owner, once per dedicated instance.** Enable [nested virtualization](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) on a supported instance and include the Linux login in the `kvm` group before its first session. For an existing login the owner can run `sudo usermod -aG kvm developer` with the actual username. Provide a [connected OpenShell gateway](getting-started.md#prepare-for-analyst-scans) for that login. Allow outbound HTTPS for sandbox images and public market feeds. The dashboard needs no inbound rule. Use an approved private tunnel.
 
 **Developer.** From the directory on your laptop containing the Ubuntu archive and checksum, run the following with your SSH alias. Use an empty destination. The first command checks that the archive matches the supplied checksum. On macOS, replace `sha256sum` with `shasum -a 256`.
 
@@ -17,14 +17,7 @@ sha256sum -c EdgeForager-Ubuntu-x86_64.tar.gz.sha256 &&
 ssh YOUR_EC2_ALIAS 'test ! -e ~/edgeforager && tar -xzf - -C "$HOME"' < EdgeForager-Ubuntu-x86_64.tar.gz
 ```
 
-```bash
-ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:18895:127.0.0.1:18895 \
-  YOUR_EC2_ALIAS 'cd ~/edgeforager && ./install.sh --developer'
-```
-
-Open [Findings](http://127.0.0.1:18895/). On a fresh host the installer checks KVM access for your shell and systemd session, verifies the OpenShell download, extracts it under `~/.local/opt` and starts a loopback gateway as your user. It reuses a connected gateway. It leaves a disconnected installation in place for you to reconnect. The first preview starts automatically. Repeat the same SSH command after signing back in. Ctrl+C stops the dashboard. Run `systemctl --user stop openshell-gateway` to stop your dedicated gateway when idle.
-
-If you only have the source archive, see [build prerequisites](rust-install.md). If your host already has a current build and gateway, [skip installation](#open-the-dashboard).
+Once the package is extracted, [open the dashboard](#open-the-dashboard). If the gateway is missing, ask the host owner to [prepare the instance](getting-started.md#prepare-a-fresh-ubuntu-ec2-instance).
 
 ## What can I do with my access?
 
@@ -75,7 +68,7 @@ Run `./install.sh --check --preview` on the instance. This checks local prerequi
 
 **Request for the platform team**
 
-> Please provide a dedicated Linux login with private SSH port forwarding, a writable home, Ubuntu 24.04 x86_64, nested virtualization and kvm group membership before my first login. Allow outbound access to GitHub releases, sandbox images and public feeds. I only need public quotes to get started. Please keep the dashboard port private.
+> Please provide a dedicated Linux login with private SSH port forwarding, a writable home, Ubuntu 24.04 x86_64, nested virtualization and kvm group membership before my first login. Please provide a connected OpenShell gateway for that account. Allow outbound access to GitHub releases, sandbox images and public feeds. I only need public quotes to get started. Please keep the dashboard port private.
 
 ## Add Amazon Ergo
 
@@ -116,4 +109,4 @@ Once you have a profile, [pair a dedicated Telegram bot](telegram.md#pair-a-dedi
 ./deploy/ec2/package.sh
 ```
 
-Distribute both files in `target/ec2/` through your approved channel. The archive includes the tracked checkout and the compiled CLI. The developer installer downloads OpenShell separately at first launch.
+Distribute both files in `target/ec2/` through your approved channel. The archive includes the tracked checkout and the compiled CLI. The host must provide OpenShell separately for sandboxed research.

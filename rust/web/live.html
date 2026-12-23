@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>{symbol} · EdgeForager</title>
+<style>
+*{{box-sizing:border-box}}
+body{{margin:0;background:#141329;color:#faf9ff;font:16px/1.55 system-ui,sans-serif}}
+main{{max-width:870px;margin:auto;padding:4vh 22px}}
+header,.row{{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}}
+header{{margin-bottom:52px}}svg{{width:34px;vertical-align:middle;margin-right:9px}}
+strong{{font-size:20px;letter-spacing:-.6px}}small,footer{{color:#b9b8d7;font-size:14px}}
+.up,header small{{color:#98f5db}}.down{{color:#ffabae}}
+h1{{font-size:36px;margin:0;letter-spacing:-1px}}
+h2{{font-size:20px;margin:0}}
+section{{background:#212042;border:1px solid #39375a;border-radius:20px;padding:clamp(18px,4vw,32px);margin:20px 0}}
+.price{{display:flex;flex-wrap:wrap;align-items:baseline;gap:18px;margin-bottom:16px;font-variant-numeric:tabular-nums}}
+b{{font-size:clamp(36px,8vw,60px);letter-spacing:-2px}}
+em{{font:600 23px system-ui}}p{{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}}
+code{{font-size:14px;color:#dcd5ff;overflow-wrap:anywhere}}
+footer{{padding:6px 0}}
+</style></head>
+<body><main>
+<header><strong>{logo}EdgeForager</strong><small>● &nbsp; Running locally</small></header>
+<div class="row"><h1>{symbol}</h1><small>Yahoo Finance · Quotes may be delayed</small></div>
+<section>
+<div class="price"><b>{price}</b><em class="{direction}">{change:+.2}%</em><small>Previous close &nbsp; {previous}</small></div>
+<div class="row"><small>Market time &nbsp; {observed}</small><small>Fetched &nbsp; {retrieved}</small></div>
+</section>
+<section>
+<div class="row"><h2>Latest analysis</h2><code>{model}</code></div>
+<p>{analysis}</p>
+<small>Based on {symbol} at {original} &nbsp; · &nbsp; {analyzed}</small>
+</section>
+<footer>EdgeForager checks the quote every five minutes. Run <code>edgeforager live</code> for a new analysis.</footer>
+</main></body></html>
