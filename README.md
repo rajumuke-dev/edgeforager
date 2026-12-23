@@ -14,16 +14,16 @@ In this example, NVIDIA (NVDA) is up **2.40%** from the previous close. The Linu
 
 [![Findings ranks NVDA for review and shows an estimated edge of 24 basis points before costs and 20 after costs.](docs/screenshots/findings.png)](docs/screenshots/findings.png)
 
-The [live dashboard](docs/desktop.md) pairs the quote with the latest model analysis on Linux, macOS and Windows. The full Linux analyst also offers [Telegram alerts](docs/telegram.md). Its in-app phone preview shows which price levels to check next.
+The [live dashboard](docs/desktop.md) pairs the NVDA quote with the latest model analysis on Linux, macOS and Windows. The full Linux analyst also offers [Telegram alerts](docs/telegram.md). The screenshot from Telegram Web shows a separate alert for CRWV, including how the move compared with QQQ and what to check next.
 
 <table>
   <tr>
-    <th width="50%">Live dashboard</th>
-    <th width="50%">Telegram alert preview</th>
+    <th width="38%">Live dashboard</th>
+    <th width="62%">Alert received in Telegram</th>
   </tr>
   <tr>
     <td valign="top"><a href="docs/screenshots/quote.png"><img src="docs/screenshots/quote.png" alt="NVDA at $153.60 with a suggestion to compare the move with QQQ over the same period."></a></td>
-    <td valign="top"><a href="docs/screenshots/telegram-alert.png"><img src="docs/screenshots/telegram-alert.png" alt="Example Telegram research alert with the quote time, the $150 reference close and a check for a move above $154.20."></a></td>
+    <td valign="top"><a href="docs/screenshots/telegram-alert.jpg"><img src="docs/screenshots/telegram-alert.jpg" alt="EdgeForager alert in Telegram showing CRWV down 5.19%, 3.52 percentage points behind QQQ, and suggesting a check near the $51.70 session low."></a></td>
   </tr>
 </table>
 
