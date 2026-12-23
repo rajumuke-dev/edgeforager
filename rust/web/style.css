@@ -993,6 +993,19 @@ footer {
 #count:empty {
   display: none;
 }
+#validation {
+  width: min(840px, 94vw);
+  max-height: 90dvh;
+  padding: clamp(14px, 3vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--bg);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+#validation::backdrop { background: #040915b5; }
+#validation #v-past > summary { margin-bottom: 12px; }
 #validation .v-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));

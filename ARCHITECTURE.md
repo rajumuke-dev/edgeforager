@@ -45,7 +45,7 @@ With a local model, the researcher can ask another OpenClaw agent to check a spe
 
 ## 3. Check the idea in OpenShell C
 
-If you type a question in **Test an idea**, an [OpenClaw agent](rust/analyst.rs) in C turns it into a test. For “Did the price gap last a minute?”, it specifies which prices to compare, how much to buy and how long to wait. It cannot see the prices reserved for scoring. EdgeForager saves the test and closes that workspace.
+If you select **Use a question instead** in a finding’s historical test and enter a question, an [OpenClaw agent](rust/analyst.rs) in C turns it into a test. For “Did the price gap last a minute?”, it specifies which prices to compare, how much to buy and how long to wait. It cannot see the prices reserved for scoring. EdgeForager saves the test and closes that workspace.
 
 Scans and saved rules already have a test, so they skip the design step. In every case, a [separate program](rust/research/validation.rs) in a fresh OpenShell C workspace checks the original evidence against your rules. The agent cannot grade its own idea.
 
@@ -53,7 +53,7 @@ For eligible price gaps on Base, the program also checks earlier examples. It co
 
 **Where does the answer go?** [EdgeForager](rust/decisions.rs) repeats the checks and saves a research card in **Findings** on the [local dashboard](http://127.0.0.1:18895/#/findings). You can open **View decision report** to see the evidence and why an idea was accepted for review or rejected. A later observation can show whether the price difference remained. A missing observation stays unknown.
 
-Tests you run from **Test an idea** or **Validate this hypothesis** in a saved report appear in **Validation history**. A [study](rust/research/study.rs) that sets aside data for testing also includes the result in its report. New data can add [follow-up results after 1, 7 and 30 days](docs/validation.md#storage-and-follow-up).
+Select **Test this finding against historical data** on a supported finding or saved report to run a test or view **Validation history**. A [study](rust/research/study.rs) that sets aside data for testing also includes the result in its report. New data can add [follow-up results after 1, 7 and 30 days](docs/validation.md#storage-and-follow-up).
 
 The diagram uses [recorded prices from 5 December 2026](docs/base-calibration.md#a-real-example). After estimated costs, the first comparison showed a gain of 0.0586 USDC. A minute later it showed a loss of 0.1208 USDC. The illustration rounds those amounts to cents using $1 per USDC. No trade took place.
 

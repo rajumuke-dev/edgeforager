@@ -265,6 +265,10 @@ function renderCards(cards, html) {
     card.querySelector(".raw").open = expanded.get(card.dataset.key);
   }
 }
+$("cards").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-test-spec]");
+  if (button) validation.open(JSON.parse(button.dataset.testSpec));
+});
 const findingMandate = $("finding-mandate");
 let findingPage = 1, findingRequest = 0, ranked, reviewCounts;
 function findingOptions(data) {
@@ -330,7 +334,11 @@ function showTab(name) {
   const previousPage = document.body.dataset.page;
   document.body.dataset.page = name;
   $("mandate-panel").hidden = !["private", "collection"].includes(name);
-  validation.show(name === "validation");
+  // Keep old bookmarks working without adding a fourth navigation tab.
+  if (page === "validation") {
+    history.replaceState(null, "", "#/findings");
+    validation.open();
+  } else if ($("validation").open) $("validation").close();
   showAlerts(name === "alerts");
   if (name === "reviews" || name === "findings") {
     loadFindings(previousPage === "reports" ? findingPage : 1);
@@ -962,7 +970,7 @@ function showActivity(a) {
   } else {
     status = workers ? "Mo is preparing research…" : "Start monitoring with your saved collection.";
   }
-  $("system-status").textContent = a.research.validating ? "Testing an idea against saved quotes. " + status : status;
+  $("system-status").textContent = a.research.validating ? "Running a historical test. " + status : status;
   if ($("activity").textContent !== status) $("activity").textContent = status;
   if (!celebration) motion(a.study || a.scans > 1 ? "team" : busy ? "searching" : "idle");
 }

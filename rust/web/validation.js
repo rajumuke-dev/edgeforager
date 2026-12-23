@@ -2,6 +2,7 @@
 
 const validation = (() => {
   const el = (name) => document.getElementById("v-" + name);
+  const dialog = document.getElementById("validation");
   const form = document.getElementById("validation-form");
   const field = (key) => form.elements.namedItem(key);
   const state = (text) => (el("state").textContent = text);
@@ -14,18 +15,45 @@ const validation = (() => {
     runs = [],
     timer,
     version = 0;
-  el("from").value = utc(Date.now() - 30 * 86400000);
+  function open(spec = {}) {
+    form.reset();
+    saved = null;
+    el("save").disabled = el("submit").disabled = true;
+    el("history").replaceChildren();
+    el("result").replaceChildren();
+    for (const details of dialog.querySelectorAll("details")) details.open = false;
+    idea(spec.idea, spec.from, spec.end);
+    state("Loading test settings…");
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    show(spec.id);
+  }
+  el("close").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    clearTimeout(timer);
+    ++version;
+  };
   function idea(value, start, end) {
     proposal = value;
     el("proposal").hidden = !value;
+    el("custom").hidden = !!value;
+    if (value) {
+      const gap = value.min_net_bps ? "a gap of at least " + value.min_net_bps + " bps" : "a positive price gap";
+      const terms = value.news_terms?.length ? " News filter · " + value.news_terms.join(", ") : "";
+      el("summary").textContent =
+        "For " + fixed(value.size_weth, 2) + " WETH, how often did " + gap +
+        " still cover costs on the same route " + value.horizon_seconds + " seconds later?" + terms;
+    }
     el("question").disabled = !!value;
     el("question").hidden = !!value;
     el("rule").textContent = value ? JSON.stringify(value, null, 2) : "";
-    if (start) el("from").value = utc(start * 1000);
+    el("from").value = utc(start ? start * 1000 : Date.now() - 30 * 86400000);
     el("end").value = end ? utc(end * 1000) : "";
-    location.hash = "/validation";
   }
-  el("clear").onclick = () => idea(null);
+  el("clear").onclick = () => {
+    idea(null);
+    el("question").focus();
+  };
   el("example").onclick = () =>
     idea(
       { name: "Recorded small gap", size_weth: 0.07, min_net_bps: 0.5, horizon_seconds: 60 },
@@ -60,7 +88,7 @@ const validation = (() => {
     const root = el("result");
     root.replaceChildren();
     const run = runs.find((r) => r.id === el("history").value);
-    if (!run) return add(root, "p", "Run a test or bring an idea here from a study report.");
+    if (!run) return add(root, "p", "No historical tests yet.");
     const box = add(root, "article");
     if (!run.report)
       return add(
@@ -166,15 +194,16 @@ const validation = (() => {
     add(details, "pre", JSON.stringify(run, null, 2));
   }
   el("history").onchange = render;
-  async function show(active, id) {
+  async function show(id) {
     clearTimeout(timer);
     const ticket = ++version;
-    if (!active) return;
+    if (!dialog.open) return;
     try {
       const data = await request("/api/validation");
       if (ticket !== version) return;
       if (!saved) {
         saved = data.mandate;
+        el("save").disabled = false;
         for (const [k, v] of Object.entries(saved)) field(k).value = v;
       }
       runs = data.runs;
@@ -193,16 +222,18 @@ const validation = (() => {
       picker.hidden = !runs.length;
       const busy = runs.some((r) => r.status === "RUNNING");
       el("submit").disabled = busy;
-      state(busy ? "Validation in progress. You can switch tabs." : "");
+      state(busy ? "Test in progress. You can close this window." : "");
       render();
-      if (busy) timer = setTimeout(() => show(true), 2500);
+      if (busy) timer = setTimeout(show, 2500);
     } catch (err) {
+      if (ticket !== version) return;
       state(err.message);
       el("submit").disabled = !saved;
     }
   }
   form.onsubmit = async (event) => {
     event.preventDefault();
+    const ticket = version;
     el("submit").disabled = true;
     try {
       const data = await request("/api/validation", {
@@ -211,11 +242,15 @@ const validation = (() => {
         as_of: el("end").value ? timestamp(el("end").value) : null,
         mandate: mandate(),
       });
-      await show(!document.getElementById("validation").hidden, data.id);
+      if (ticket !== version || !dialog.open) return;
+      el("past").open = true;
+      await show(data.id);
+      if (dialog.open) el("past").scrollIntoView({ block: "nearest" });
     } catch (err) {
+      if (ticket !== version) return;
       state(err.message);
       el("submit").disabled = false;
     }
   };
-  return { show, idea };
+  return { open };
 })();

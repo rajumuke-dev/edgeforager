@@ -25,7 +25,6 @@
         /></a>
         <nav aria-label="Main">
           <button data-view="findings" class="on">Findings <span id="count"></span></button>
-          <button data-view="validation">Test an idea</button>
           <button data-view="collection">Settings</button>
           <button data-view="system">Activity</button>
         </nav>
@@ -243,18 +242,15 @@
             </div>
           </div>
         </section>
-        <section id="validation" hidden>
+        <dialog id="validation" aria-labelledby="v-title">
           <div class="line">
-            <h2>Test an idea</h2>
-            <span class="tag">OpenShell C · Private</span>
+            <h2 id="v-title">Historical test</h2>
+            <button type="button" id="v-close" autofocus>Close</button>
           </div>
-          <p>
-            Test whether a Base WETH/USDC spread survives on the same route and size. No new market requests
-            or orders.
-          </p>
+          <p>Uses saved WETH/USDC quotes from Uniswap and PancakeSwap on Base. No live requests or trades.</p>
           <form id="validation-form">
             <article>
-              <div class="line">
+              <div class="line" id="v-custom">
                 <label for="v-question">Ask the local validator</label>
                 <button type="button" id="v-example">Load recorded example</button>
               </div>
@@ -267,16 +263,19 @@
                 required
               />
               <div hidden id="v-proposal">
-                <label>Exact hypothesis from research</label>
-                <pre id="v-rule"></pre>
+                <b id="v-summary"></b>
+                <details>
+                  <summary>Exact test rule</summary>
+                  <pre id="v-rule"></pre>
+                </details>
                 <button type="button" id="v-clear">Use a question instead</button>
               </div>
               <div class="v-fields">
                 <label
-                  >Holdout start · UTC<input type="datetime-local" step="1" id="v-from" required
+                  >Start · UTC<input type="datetime-local" step="1" id="v-from" required
                 /></label>
                 <label
-                  >Exclusive end · UTC (blank for now)<input type="datetime-local" step="1" id="v-end"
+                  >End · UTC (exclusive, blank for now)<input type="datetime-local" step="1" id="v-end"
                 /></label>
               </div>
               <details id="v-mandate">
@@ -372,17 +371,17 @@
                 <button type="button" id="v-save">Save mandate</button>
               </details>
               <div class="line">
-                <button class="primary" id="v-submit" disabled>Run validation</button>
+                <button class="primary" id="v-submit" disabled>Run historical test</button>
                 <small id="v-state" role="status"></small>
               </div>
             </article>
           </form>
-          <div class="line">
-            <h3>Validation history</h3>
+          <details id="v-past">
+            <summary>Validation history</summary>
             <select id="v-history" aria-label="Saved validation"></select>
-          </div>
-          <div id="v-result" aria-live="polite"></div>
-        </section>
+            <div id="v-result" aria-live="polite"></div>
+          </details>
+        </dialog>
         <section id="collection" hidden>
           <div class="line">
             <h2>Data feeds and schedule</h2>

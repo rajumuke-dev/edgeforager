@@ -45,11 +45,11 @@ The single-plan commands `collection`, `collect` and `run` start from the first 
 
 For the AMD example, [check the timestamps](operations.md#reading-recorded-comparisons). A tech benchmark comparison requires USD returns from the same UTC day, recorded no more than five minutes apart. A missing comparison can mean the observations did not line up.
 
-## Test an idea
+## Test a finding against historical data
 
-In **Test an idea**, ask whether a price gap lasted a minute, or select **Validate this hypothesis** in a study report to reuse its rule. A local OpenClaw agent turns a typed question into a fixed rule. A separate program checks the rule against reserved quotes. Review the result in **Validation history**.
+On a Base WETH/USDC finding, select **Test this finding against historical data**. The same button appears in its decision report and beside replay rules in saved studies. Review the proposed test and dates, then select **Run historical test**. Close the window to return to the finding. Reopen it and expand **Validation history** to see previous results.
 
-The historical verifier currently covers WETH/USDC on Base across Uniswap and PancakeSwap. **Validation mandate** controls the horizon, venue, size and costs. Saving it also changes defaults for future studies and live Base reviews. See [validation examples and limits](validation.md).
+The test uses saved Uniswap and PancakeSwap quotes. For example, did price gaps at the recorded size still cover costs one minute later? You can select **Use a question instead** to ask about a different rule. See [validation examples and limits](validation.md).
 
 Run `./edgeforager swarm --register` to inspect [research history and coverage](research-vault.md#research-register-and-experiment-selection). Automatic studies wait until an eligible question has enough evidence.
 
