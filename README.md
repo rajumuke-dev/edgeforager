@@ -6,7 +6,26 @@
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders.
 
-[Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
+[Quick start](#install-and-get-started) · [Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
+
+## From a quote to an alert
+
+In this example, NVIDIA (NVDA) is up **2.40%** from the previous close. The Linux research dashboard flags the move for review and shows how estimated costs affect the result.
+
+[![Findings ranks NVDA for review and shows an estimated edge of 24 basis points before costs and 20 after costs.](docs/screenshots/findings.png)](docs/screenshots/findings.png)
+
+The [live dashboard](docs/desktop.md) pairs the quote with the latest model analysis on Linux, macOS and Windows. The full Linux analyst also offers [Telegram alerts](docs/telegram.md). Its in-app phone preview shows which price levels to check next.
+
+<table>
+  <tr>
+    <th width="50%">Live dashboard</th>
+    <th width="50%">Telegram alert preview</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/screenshots/quote.png"><img src="docs/screenshots/quote.png" alt="NVDA at $153.60 with a suggestion to compare the move with QQQ over the same period."></a></td>
+    <td valign="top"><a href="docs/screenshots/telegram-alert.png"><img src="docs/screenshots/telegram-alert.png" alt="Example Telegram research alert with the quote time, the $150 reference close and a check for a move above $154.20."></a></td>
+  </tr>
+</table>
 
 ## Install and get started
 
@@ -32,6 +51,13 @@ The installer sets up OpenShell if needed, builds EdgeForager and starts the loc
 2. Open **Choose data feeds**, pick your markets and click **Save collection**. Return to **Findings** and select **Refresh quotes**.
 3. For your [first research card](docs/getting-started.md#from-live-quotes-to-a-research-card), expand **Add research and phone alerts**. Choose a model and run the **Create profile** command in a second terminal from the same directory.
 4. Enter your question under **Settings → Private instructions**. Return to **Findings** and run the **Run one scan** command. [Bedrock scans](docs/getting-started.md#amazon-bedrock) send prompts to AWS and can incur charges.
+
+<details>
+<summary>See how to limit research and automatic alerts to working hours</summary>
+
+[![Settings → Working hours lets you set a daily start and end time for research and automatic alerts.](docs/screenshots/working-hours.png)](docs/screenshots/working-hours.png)
+
+</details>
 
 [Linux GPU and DGX Spark](docs/linux-gpu.md) · [Amazon EC2](docs/ec2-launch.md) · [Remote dashboard over SSH](docs/getting-started.md#view-results-over-ssh)
 
