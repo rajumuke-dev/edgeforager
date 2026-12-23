@@ -1,8 +1,9 @@
 //! Native live research. Only validated public quote fields reach OpenClaw.
 //! No private analyst state, free-form feed text, tool calls or provider secrets.
+mod dashboard;
 use crate::{feed, home, plan::Plan, read_json, save_json};
 use anyhow::{Context, Result, ensure};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     io::{self, Read, Write},
@@ -12,7 +13,10 @@ use std::{
 use wait_timeout::ChildExt;
 
 #[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub struct Live {
+    #[command(subcommand)]
+    action: Option<dashboard::Action>,
     /// Choose a model and ticker again, saving only after a successful run
     #[arg(long, conflicts_with_all = ["model", "check", "allow_hosted"])]
     setup: bool,
@@ -37,9 +41,11 @@ struct Route {
     available: bool,
     #[serde(default)]
     input: String,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct Choice {
     model: String,
     symbol: String,
@@ -68,22 +74,33 @@ fn gpu_detected() -> bool {
     result.is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
 }
 
+fn openclaw_command() -> Result<Command> {
+    #[cfg(windows)]
+    let names = ["openclaw.exe", "openclaw.cmd"];
+    #[cfg(unix)]
+    let names = ["openclaw"];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let exe = std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .flat_map(|dir| names.map(|name| dir.join(name)))
+        .find(|file| file.is_file())
+        .context("OpenClaw was not found. Install it from https://docs.openclaw.ai/install and reopen Setup. If installed, check that openclaw is on PATH.")?;
+    Ok(Command::new(exe))
+}
+
 // Keep prompts off the process command line. Drain stdout while the CLI runs,
 // but never copy provider errors, auth material or raw CLI output to a report.
 fn openclaw(args: &[&str], prompt: Option<&str>) -> Result<Value> {
-    let mut command = Command::new("openclaw");
-    #[cfg(windows)]
-    if let Some(path) = std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .filter(|d| d.is_absolute())
-            .flat_map(|d| [d.join("openclaw.exe"), d.join("openclaw.cmd")])
-            .find(|p| p.is_file())
-    }) {
-        command = Command::new(path);
-    }
-    let mut child = command.args(args).arg("--json")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().context("Install OpenClaw from https://docs.openclaw.ai/install and run openclaw onboard. Then retry edgeforager live.")?;
+    let mut child = openclaw_command()?
+        .args(args)
+        .arg("--json")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context(
+            "OpenClaw could not start. Check that openclaw models list works in a terminal.",
+        )?;
     let mut input = child.stdin.take().unwrap();
     let output = child.stdout.take().unwrap();
     let reader = std::thread::spawn(move || serde_json::from_reader(output.take(4 << 20)));
@@ -174,30 +191,74 @@ fn quote(symbol: &str) -> Result<Value> {
     )
 }
 
-fn choose(models: &[Route], symbol: Option<String>) -> Result<Choice> {
+fn catalog(gpu: bool) -> Result<Vec<Route>> {
+    routes(openclaw(&["models", "list"], None)?, gpu)
+}
+
+fn show(models: &[Route]) -> Result<()> {
+    ensure!(
+        !models.is_empty(),
+        "No available text models. Run live --setup to connect one."
+    );
+    for (i, m) in models.iter().take(8).enumerate() {
+        let kind = if m.local { "local" } else { "hosted" };
+        eprintln!("  {}. {} ({kind})", i + 1, m.key);
+    }
+    eprintln!("For the full list, run openclaw models list.");
+    Ok(())
+}
+
+fn setup_model(models: &mut Vec<Route>, gpu: bool) -> Result<String> {
+    let default = models
+        .iter()
+        .find(|m| m.tags.iter().any(|t| t == "default"));
+    eprintln!("\n  1 / 3   Connect a model\n\n  OpenClaw detected. Credentials stay in OpenClaw.");
+    let suggested = default.or_else(|| models.first());
+    if let Some(m) = suggested {
+        let label = if default.is_some() {
+            "my OpenClaw default"
+        } else {
+            "an existing OpenClaw model"
+        };
+        eprintln!("  1. Reuse {label} ({})", m.key);
+        eprintln!("  2. Browse my OpenClaw models");
+    }
+    eprintln!("  3. Connect a local model server\n  4. Connect a hosted provider");
+    let selection = ask("Choose a connection (blank cancels)")?;
+    match selection.as_str() {
+        "1" => return Ok(suggested.context("Connect a model first.")?.key.clone()),
+        "2" if !models.is_empty() => {}
+        "3" | "4" => {
+            let local = selection == "3";
+            if local {
+                eprintln!(
+                    "Start your local server and select its provider or custom endpoint in OpenClaw."
+                );
+            } else {
+                eprintln!("Choose your provider and sign in through OpenClaw.");
+            }
+            eprintln!("OpenClaw's configuration wizard may change your default model.");
+            let status = openclaw_command()?
+                .args(["configure", "--section", "model"])
+                .status()?;
+            ensure!(status.success(), "OpenClaw configuration did not finish.");
+            *models = catalog(gpu)?;
+            models.retain(|m| m.local == local);
+        }
+        "" => anyhow::bail!("Setup cancelled."),
+        _ => anyhow::bail!("Choose one of the displayed connections."),
+    }
+    show(models)?;
     let answer = ask("Choose a number or enter provider/model (blank cancels)")?;
     ensure!(!answer.is_empty(), "Setup cancelled.");
-    let model = if let Ok(n) = answer.parse::<usize>() {
+    if let Ok(n) = answer.parse::<usize>() {
         ensure!(
             (1..=models.len().min(8)).contains(&n),
             "Choose a displayed number."
         );
-        models[n - 1].key.clone()
-    } else {
-        select(models, &answer)?.key.clone()
-    };
-    let symbol = match symbol {
-        Some(s) => s,
-        None => ask("Public ticker [NVDA]")?,
-    };
-    Ok(Choice {
-        model,
-        symbol: if symbol.is_empty() {
-            "NVDA".into()
-        } else {
-            symbol
-        },
-    })
+        return Ok(models[n - 1].key.clone());
+    }
+    Ok(select(models, &answer)?.key.clone())
 }
 
 fn analyze(route: &Route, data: &Value) -> Result<String> {
@@ -219,49 +280,42 @@ fn analyze(route: &Route, data: &Value) -> Result<String> {
 
 impl Live {
     pub fn run(self) -> Result<()> {
+        if let Some(action) = self.action {
+            return dashboard::run(action);
+        }
+        let one_off = self.model.is_some() || self.symbol.is_some();
         let path = home().join("live.json");
-        let setup = self.setup || (!self.check && self.model.is_none() && !path.try_exists()?);
-        let gpu = (setup || self.check) && gpu_detected();
-        if setup || self.check {
+        if !self.setup && !self.check && self.model.is_none() && !path.try_exists()? {
+            anyhow::bail!("Run Setup first, or use edgeforager live --setup.");
+        }
+        let gpu = (self.setup || self.check) && gpu_detected();
+        if self.setup || self.check {
+            eprintln!("\n  EdgeForager   /   OpenClaw\n");
             if gpu {
-                eprintln!(
-                    "GPU detected. Try a local model first. Check memory and start its model server."
-                );
+                eprintln!("  GPU detected. We recommend a local model that fits your memory.");
             } else {
-                eprintln!(
-                    "No supported GPU detected. Try a hosted provider, or choose an available local model."
-                );
+                eprintln!("  No supported GPU detected. We recommend a hosted provider.");
             }
         }
-        let models = routes(openclaw(&["models", "list"], None)?, gpu)?;
-        if setup || self.check {
-            if !models.iter().any(|m| m.local == gpu) {
-                let target = if gpu {
-                    "local model server"
+        let mut models = catalog(gpu)?;
+        if self.check {
+            return show(&models);
+        }
+        let mut choice = if self.setup {
+            let model = setup_model(&mut models, gpu)?;
+            eprintln!("\n  2 / 3   Check your connection\n");
+            let symbol = match self.symbol {
+                Some(s) => s,
+                None => ask("Public ticker [NVDA]")?,
+            };
+            Choice {
+                model,
+                symbol: if symbol.is_empty() {
+                    "NVDA".into()
                 } else {
-                    "hosted provider"
-                };
-                eprintln!(
-                    "To add a {target}, run openclaw onboard. Then retry edgeforager live --setup."
-                );
+                    symbol
+                },
             }
-            ensure!(
-                !models.is_empty(),
-                "No available text models. Run openclaw onboard to connect one."
-            );
-            for (i, m) in models.iter().take(8).enumerate() {
-                let kind = if m.local { "local" } else { "hosted" };
-                eprintln!("  {}. {} ({kind})", i + 1, m.key);
-            }
-            eprintln!(
-                "For all routes run openclaw models list. Keep provider credentials in OpenClaw."
-            );
-            if self.check {
-                return Ok(());
-            }
-        }
-        let mut choice = if setup {
-            choose(&models, self.symbol)?
         } else {
             let mut saved: Choice = if path.try_exists()? {
                 serde_json::from_value(read_json(&path)?)?
@@ -281,7 +335,7 @@ impl Live {
         };
         choice.symbol.make_ascii_uppercase();
         let route = select(&models, &choice.model)?;
-        if setup || (!route.local && !self.allow_hosted) {
+        if self.setup || (!route.local && !self.allow_hosted) {
             eprintln!(
                 "Yahoo Finance receives the ticker. OpenClaw sends the public quote and a fixed question to {}.",
                 route.key
@@ -290,6 +344,11 @@ impl Live {
                 eprintln!(
                     "Hosted inference may incur charges. Unattended use requires --model {} --allow-hosted.",
                     route.key
+                );
+            }
+            if self.setup {
+                eprintln!(
+                    "The local dashboard will run in the background and refresh the public quote every five minutes. Model calls are manual."
                 );
             }
             ensure!(
@@ -304,14 +363,40 @@ impl Live {
         );
         let data = quote(&choice.symbol)?;
         let answer = analyze(route, &data)?;
-        if setup {
-            save_json(&path, &json!(choice))?;
-            eprintln!("Saved. Use live to run again or live --setup to switch.");
+        let report = json!({"model":choice.model,"symbol":choice.symbol,"source":"query1.finance.yahoo.com","quote":data,"analysis":answer});
+        if self.setup {
+            eprintln!("\n  3 / 3   Starting your dashboard…");
+            save_json(&path, &report)?;
+            let url = dashboard::start()?;
+            #[cfg(windows)]
+            let cli = r#"& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe""#;
+            #[cfg(unix)]
+            let cli = "~/.local/share/edgeforager-live/edgeforager";
+            println!(
+                "
+  ────────────────────────────────────────────────
+  ✓  Setup complete
+
+  EdgeForager is running in the background.
+  {}  ·  {}
+
+  Open your private dashboard
+  {url}
+
+  Find this link again
+  {cli} live status
+
+  Stop the dashboard
+  {cli} live stop
+  ────────────────────────────────────────────────",
+                choice.symbol, choice.model
+            );
+        } else {
+            if !one_off {
+                save_json(&path, &report)?;
+            }
+            println!("{report:#}");
         }
-        println!(
-            "{:#}",
-            json!({"model":choice.model,"source":"query1.finance.yahoo.com","quote":data,"analysis":answer})
-        );
         Ok(())
     }
 }

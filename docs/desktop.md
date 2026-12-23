@@ -1,47 +1,52 @@
-# Live research on Linux, Windows and macOS
+# Install EdgeForager and open your dashboard
 
-Choose a ticker and a model. EdgeForager fetches a public quote, checks the symbol and previous close, and asks OpenClaw for an interpretation, a limitation and a suggested next check. The result includes the source, observation time and model. This path runs directly on your computer without SSH, KVM or a second machine.
+## Install the package
 
-## Install
+Choose a trusted build for your operating system and processor. For GitHub Actions downloads, unzip the download and extract the inner `.tar.gz`. Keep the files together. Run **Install** under your own account. It verifies that the executable runs and copies it to your account. You can install without OpenClaw, credentials or a model.
 
-1. [Install OpenClaw](https://docs.openclaw.ai/install) and open a fresh terminal. Run `openclaw onboard` if you haven’t connected a model. Keep credentials in OpenClaw. Check that `openclaw infer model run --help` lists `--prompt-stdin`.
-2. Extract a trusted build for your OS and processor. For GitHub Actions artifacts, unzip the download and extract the inner `.tar.gz` file. Keep the folder together.
-3. Run the installer below as your regular user. It copies the CLI to your account, then starts setup. It leaves existing Linux analyst settings and your OpenClaw default unchanged.
-
-| System | Installer | Run again |
+| System | Install | Run setup separately |
 |---|---|---|
-| Windows | Open `Install.cmd` | In PowerShell use `& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live` |
-| macOS | Open `Install.command` | In Terminal use `~/.local/share/edgeforager-live/edgeforager live` |
-| Linux | Run `./install.sh --live` | Use `~/.local/share/edgeforager-live/edgeforager live` |
+| Windows | Open `Install.cmd` | Open `Setup.cmd` |
+| macOS | Open `Install.command` | Open `Setup.command` |
+| Linux | Run `./install.sh --live` | Run `./Setup.command` |
 
-From a source checkout the same installers build with stable Rust, Cargo and a C compiler. Use Visual Studio C++ build tools on Windows or Xcode Command Line Tools on macOS. Linux builds also need CMake and binutils. If a build is unavailable for your architecture, test from source before relying on it.
+If a build is unavailable for your processor, these installers also build from a source checkout. Install stable Rust, Cargo and a C compiler. Use Visual Studio C++ build tools on Windows or Xcode Command Line Tools on macOS. Linux builds also need CMake and binutils.
 
-## Choose a model
+## Run setup
 
-Setup reads [OpenClaw’s model list](https://docs.openclaw.ai/cli/models). Hardware detection only changes the order of suggestions.
+1. Setup checks for OpenClaw. If missing, [install OpenClaw](https://docs.openclaw.ai/install), reopen the terminal and run **Setup** again. Use a version with `openclaw infer model run --prompt-stdin`.
+2. Reuse the suggested [OpenClaw model](https://docs.openclaw.ai/cli/models) or browse your existing text models. You can also enter an exact `provider/model`. Reusing a model leaves your OpenClaw default unchanged.
+3. To connect a **new** model, select local or hosted. Both open [OpenClaw’s model wizard](https://docs.openclaw.ai/cli/configure). It can update your OpenClaw default. For a local model, first start a server such as llama.cpp or Ollama. For hosted inference, sign in to your preferred provider. EdgeForager reloads the available models when the wizard closes.
+4. Choose a public ticker and approve one analysis and the background dashboard. Hosted calls may incur charges. EdgeForager checks for a successful answer from the selected model before saving. Cancelling preserves the previous EdgeForager settings.
+5. When **Setup complete** appears, open the private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
 
-- **GPU detected.** Start a local server that fits your memory. Connect it through OpenClaw, for example using an existing llama.cpp or Ollama server. Check `openclaw models list --local`. The GPU check cannot confirm model fit or acceleration.
-- **No GPU detected.** Use `openclaw onboard` to sign into your preferred provider. Existing CPU or local servers remain selectable. Hosted inference can incur charges.
+A detected GPU makes a local model the recommendation. Otherwise setup suggests a hosted provider. You can use either. Check model memory requirements and verify where your server forwards prompts.
 
-Choose a number or type an exact `provider/model` from `openclaw models list`. Enter a public ticker such as `NVDA` or `BTC-USD`. Review the destination and confirm one call. EdgeForager saves just the model ID and ticker in `~/.edgeforager/live.json` after a successful response. If setup fails or you decline, the previous choice survives.
+## Manage the dashboard
 
-## Switch or repeat
+You can close the terminal. The dashboard runs in your current user session and checks the public quote every five minutes. The page reloads every minute. Check the **Fetched** time because failed refreshes leave the last successful quote visible. The analysis shows its own original quote and timestamp. Background refreshes never call a model.
 
-Append these options to the **Run again** command above.
+Use the following command for your platform, replacing `status` with another action below.
 
-| Option | Effect |
+| System | Find your dashboard link |
 |---|---|
-| `--check` | Show the hardware recommendation and available routes without requesting a quote or inference |
-| `--setup` | Choose and test a new saved model or ticker |
-| `--model provider/model --symbol AAPL` | Try a different route and ticker once |
-| `--model provider/model --allow-hosted` | Authorize one hosted run without the interactive prompt. Charges may apply |
+| Windows PowerShell | `& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live status` |
+| macOS or Linux | `~/.local/share/edgeforager-live/edgeforager live status` |
 
-For background use, schedule the installed program with the `live` argument through Task Scheduler, a launchd agent or a systemd user timer. Use your regular account with OpenClaw on PATH, capture the JSON output in a private file and prevent overlapping runs. Use an explicit model and `--allow-hosted` only if you intend to pay for each scheduled call. Disable the job in the same scheduler to stop. Installing alone schedules nothing. The machine must be awake.
+| Action after `live` | Effect |
+|---|---|
+| `stop` | Stop the dashboard and quote checks. Do this before upgrading |
+| `start` | Restart after stopping or rebooting. Running twice returns the same link |
+| `--setup` | Run setup again and switch the saved model or ticker |
+| `--check` | Show hardware guidance and routes without a quote or inference |
+| Omit the action | Run a new analysis and update the dashboard |
+| `--model provider/model --symbol AAPL` | Try a model and ticker once without changing the dashboard |
+| `--model provider/model --allow-hosted` | Approve one hosted call without an interactive prompt |
 
-## What leaves the machine
+No startup service is installed. Checks pause when the machine sleeps. Use `live start` after signing in again.
 
-Yahoo Finance sees the requested symbol. [OpenClaw inference](https://docs.openclaw.ai/cli/infer) receives a fixed question and the public quote fields through standard input. EdgeForager does not send private cards, holdings, instructions or raw news. The command runs one text completion. It has no trading tools or alert delivery. Quotes can be delayed or from a closed market. Compare the observation and retrieval times.
+## Data and permissions
 
-OpenClaw owns endpoint configuration, accounts and credentials. Verify where a local server forwards data. OpenClaw uses its normal CLI or gateway transport for both local and hosted models. EdgeForager checks `openclaw models fallbacks list` before sending a request. Use a profile without fallback models. It also rejects a reported model mismatch or retry after inference. It cannot control forwarding inside a provider.
+Yahoo Finance receives the ticker. [OpenClaw inference](https://docs.openclaw.ai/cli/infer) receives a fixed question and public quote fields. Credentials stay in OpenClaw. Use an OpenClaw profile without fallback models. EdgeForager checks before inference and discards reported mismatches. It cannot control forwarding inside a provider.
 
-The full private analyst, OpenShell sandboxes, dashboard and integrated timers remain a separate Linux setup. Keep sensitive research in that workflow.
+The saved choice and latest analysis are in `~/.edgeforager/live.json`. The private link uses a random key stored in `live-session.json`. The read-only dashboard listens on loopback. The separate Linux OpenShell workflow handles private cards, multi-feed analysis, alerts and integrated timers.

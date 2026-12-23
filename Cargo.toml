@@ -21,6 +21,8 @@ tempfile = "3"
 clap = {version="4",features=["derive"]}
 num-bigint = "0.4"
 rayon = "1"
+tiny_http = "0.12"
+uuid = {version="1",features=["v4"]}
 wait-timeout = "0.2"
 url = "2"
 httparse = "1"
@@ -35,8 +37,6 @@ webpki-roots = "1"
 rand = "0.9"
 base64 = "0.22"
 csv = "1"
-tiny_http = "0.12"
-uuid = {version="1",features=["v4"]}
 reqwest = {version="0.12",default-features=false,features=["json","blocking","rustls-tls-webpki-roots-no-provider","gzip"]}
 rusqlite = {version="0.37",features=["bundled"]}
 num-traits = "0.2"

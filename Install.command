@@ -11,8 +11,12 @@ if [ -f Cargo.toml ]; then
         cargo build --release --locked --bin edgeforager
     fi
 fi
+if ! "$binary" live --help >/dev/null; then
+    echo "Cannot run this build. Choose the EdgeForager package for $(uname -s) $(uname -m)." >&2
+    exit 1
+fi
 dest="$HOME/.local/share/edgeforager-live"
 mkdir -p "$dest"
 install -m 700 "$binary" "$dest/edgeforager"
-echo "Installed. Run $dest/edgeforager live to start again."
-exec "$dest/edgeforager" live --setup
+echo "EdgeForager installed for $(uname -s) $(uname -m)."
+echo "When ready, run ./Setup.command in this folder."

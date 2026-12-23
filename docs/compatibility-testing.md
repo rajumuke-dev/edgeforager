@@ -14,7 +14,7 @@ Give each participant the installation guide and the three tasks below. Observe 
 
 Use the [native installer](desktop.md) on Linux, Windows and macOS. Include both GPU and CPU-only systems, fresh accounts and existing OpenClaw users. Record OS version, architecture, detected hardware, model server and OpenClaw version. Keep VM and native results separate.
 
-1. Ask the participant to install the app, choose a model and explain where a public ticker will go. Cancel before the first call and verify no selection was saved.
+1. Install without OpenClaw. Verify no model prompt, profile or process appears. Run Setup separately, connect OpenClaw, choose a model and explain where a public ticker will go. Cancel before the first call and verify no selection was saved.
 2. Repeat with consent. Confirm a timestamped quote and an answer from the selected model. Check the observation time separately from retrieval time. Disconnect the model and confirm a visible failure without a substitute.
 3. Try another available provider with `live --model provider/model`. Verify the saved choice on the next run. Use `live --setup` to change it permanently. Check that the original OpenClaw default and any private analyst configuration survive.
 4. Try missing OpenClaw, missing authentication, an unavailable local server and a machine with a GPU but no local models. Verify that setup explains how to proceed. Check that hosted runs require explicit consent.
@@ -74,7 +74,9 @@ For each new provider, test an unknown ID, unavailable model, missing credential
 
 Ask the participant to arrange a check while away, explain what happens if they close the laptop, find the last successful check and turn research off. Record the steps, any administrator help and whether they can tell when research is scheduled, running, waiting, failed or stopped.
 
-For native live use, schedule one public check under the user account and compare its output with a manual run. Verify that disabling the OS job stops future calls. For the Linux dashboard use an awake test host, one enabled synthetic mandate, a working local model and approved public feeds. Check that the next two scans are due during the test. Keep external notifications off. Record a baseline timestamp in **Activity** before each trial.
+For native setup, follow the private link, close the terminal and check `live status`. Verify a later **Fetched** timestamp after five minutes with no additional inference. Try `live start` twice and check that both links match. Use `live stop` and verify the old link stops working. Restart and confirm a new private URL. Keep links out of reports.
+
+For the full Linux dashboard use an awake test host, one enabled synthetic mandate, a working local model and approved public feeds. Check that the next two scans are due during the test. Keep external notifications off. Record a baseline timestamp in **Activity** before each trial.
 
 | Trial | Evidence to look for |
 |---|---|
@@ -87,8 +89,6 @@ For native live use, schedule one public check under the user account and compar
 **Linux unattended trial.** Use a disposable Linux account with a synthetic **default** profile at `~/.edgeforager`. The bundled [systemd user timer](operations.md#linux-timers) targets this profile. It does not use the temporary directory above. Verify the CLI link, gateway and local model first. End any interactive watcher before enabling the timer. The [service](../deploy/systemd/edgeforager-scan.service) runs `watch --until-idle` and can exit between wakes. It supplies no Bedrock region. Keep the dashboard private and reopen its SSH tunnel when reconnecting.
 
 Check `systemctl --user list-timers edgeforager-scan.timer` alongside **Activity** and the local `state/audit/mandate_runs.jsonl`. Logout and reboot depend on the user manager and gateway being available. Record whether the host was configured to keep user services running after logout. To finish, pause research, let active work finish, then run `systemctl --user disable --now edgeforager-scan.timer`. Confirm no further scan starts after the next due time.
-
-**Proposed experience across platforms.** Offer one opt-in **Run in background** setting with the profile, model, destination, schedule, last success, next check and a visible off switch. Explain separately what runs after closing the window, signing out and restarting. Default to off. Require separate consent and cost limits for unattended hosted calls. Evaluate a systemd user timer on Linux, Task Scheduler on Windows and a launchd agent on macOS. Test enable, status, failure recovery, disable and uninstall under an ordinary account. Verify that disabling survives reboot and removal leaves no scheduled job. For continuous coverage while a laptop sleeps, offer the always-on Linux host option.
 
 ## Record a session
 

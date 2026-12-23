@@ -1,17 +1,64 @@
-//! Exercise the native first run without credentials, feeds or inference.
+//! Exercise the native package and dashboard without credentials or a public feed.
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
+    net::TcpStream,
     process::{Command, Stdio},
+    time::Duration,
 };
 
 #[test]
-fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
+fn install_and_setup_are_separate() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path();
+    let exe = format!("edgeforager{}", std::env::consts::EXE_SUFFIX);
+    fs::copy(env!("CARGO_BIN_EXE_edgeforager"), path.join(&exe))?;
+    #[cfg(windows)]
+    let (installer, setup, dest) = ("Install.cmd", "Setup.cmd", "Programs/EdgeForager");
+    #[cfg(unix)]
+    let (installer, setup, dest) = (
+        "Install.command",
+        "Setup.command",
+        ".local/share/edgeforager-live",
+    );
+    fs::copy(installer, path.join(installer))?;
+    fs::copy(setup, path.join(setup))?;
+    let search = std::env::join_paths(std::iter::once(path.to_owned()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))?;
+    let launch = |file: &str| {
+        let mut cmd = Command::new(path.join(file));
+        cmd.current_dir(path)
+            .env("HOME", path)
+            .env("LOCALAPPDATA", path)
+            .env("EDGEFORAGER_HOME", path)
+            .env("PATH", &search);
+        cmd
+    };
+    let installed = launch(installer).output()?;
+    assert!(installed.status.success(), "{installed:?}");
+    assert!(!String::from_utf8_lossy(&installed.stderr).contains("OpenClaw"));
+    assert!(!path.join("live-session.json").exists());
+    assert!(!path.join("live.json").exists());
+    let program = path.join(dest).join(exe);
+    let live = || {
+        let mut cli = Command::new(&program);
+        cli.current_dir(path)
+            .env("PATH", path)
+            .env("EDGEFORAGER_HOME", path)
+            .arg("live");
+        cli
+    };
+    let missing = live().arg("--setup").output()?;
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("docs.openclaw.ai/install"));
+
     fs::write(
         path.join("routes.json"),
-        r#"{"models":[{"key":"demo/example","input":"text","local":false,"available":true}]}"#,
+        r#"{"models":[
+        {"key":"loop/test","input":"text","local":true,"available":true},
+        {"key":"demo/example","input":"text","local":false,"available":true,"tags":["default"]}
+    ]}"#,
     )?;
     fs::write(
         path.join("fallbacks.json"),
@@ -20,7 +67,11 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
     #[cfg(windows)]
     fs::write(
         path.join("openclaw.cmd"),
-        "@echo off\r\nif \"%~1 %~2 %~3\"==\"models list --json\" type routes.json\r\nif \"%~1 %~2 %~3\"==\"models fallbacks list\" type fallbacks.json\r\n",
+        r#"@echo off
+if "%~1 %~2 %~3"=="models list --json" type routes.json
+if "%~1 %~2 %~3"=="models fallbacks list" type fallbacks.json
+if "%~1 %~2 %~3"=="configure --section model" echo wizard>configured
+"#,
     )?;
     #[cfg(unix)]
     {
@@ -28,50 +79,42 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
         let stub = path.join("openclaw");
         fs::write(
             &stub,
-            "#!/bin/sh\ncase \"$*\" in\n'models list --json') /bin/cat routes.json ;;\n'models fallbacks list --json') /bin/cat fallbacks.json ;;\nesac\n",
+            r#"#!/bin/sh
+case "$*" in
+'models list --json') /bin/cat routes.json ;;
+'models fallbacks list --json') /bin/cat fallbacks.json ;;
+'configure --section model') echo wizard >configured ;;
+esac
+"#,
         )?;
         fs::set_permissions(stub, fs::Permissions::from_mode(0o700))?;
     }
-    let live = || {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_edgeforager"));
-        cli.current_dir(path)
-            .env("PATH", path)
-            .env("EDGEFORAGER_HOME", path)
-            .arg("live");
-        cli
-    };
     let check = live().arg("--check").output()?;
     assert!(check.status.success(), "{check:?}");
     assert!(String::from_utf8_lossy(&check.stderr).contains("demo/example (hosted)"));
-    // Launch the packaged installer in a disposable user account.
-    let exe = format!("edgeforager{}", std::env::consts::EXE_SUFFIX);
-    fs::copy(env!("CARGO_BIN_EXE_edgeforager"), path.join(&exe))?;
-    #[cfg(windows)]
-    let (installer, dest) = ("Install.cmd", "Programs/EdgeForager");
-    #[cfg(unix)]
-    let (installer, dest) = ("Install.command", ".local/share/edgeforager-live");
-    fs::copy(installer, path.join(installer))?;
-    let search = std::env::join_paths(std::iter::once(path.to_owned()).chain(
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
-    ))?;
-    let mut setup = Command::new(path.join(installer))
-        .current_dir(path)
-        .env("HOME", path)
-        .env("LOCALAPPDATA", path)
-        .env("EDGEFORAGER_HOME", path)
-        .env("PATH", search)
-        .stdout(Stdio::piped())
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    setup.stdin.take().unwrap().write_all(b"1\nNVDA\nn\n")?;
-    let result = setup.wait_with_output()?;
-    assert!(!result.status.success());
-    assert!(
-        String::from_utf8_lossy(&result.stderr).contains("Cancelled"),
-        "{result:?}"
-    );
-    assert!(path.join(dest).join(exe).is_file());
+    for (input, expected, configured) in [
+        ("1\nNVDA\nn\n", "question to demo/example", false),
+        ("2\nloop/test\nNVDA\nn\n", "question to loop/test", false),
+        ("3\n1\nNVDA\nn\n", "question to loop/test", true),
+        ("4\n1\nNVDA\nn\n", "question to demo/example", true),
+    ] {
+        let mut child = launch(setup)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        child.stdin.take().unwrap().write_all(input.as_bytes())?;
+        let result = child.wait_with_output()?;
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && err.contains("Cancelled") && err.contains(expected),
+            "{result:?}"
+        );
+        assert_eq!(path.join("configured").exists(), configured);
+        if configured {
+            fs::remove_file(path.join("configured"))?;
+        }
+    }
     let blocked = live()
         .args(["--model", "demo/example", "--allow-hosted"])
         .output()?;
@@ -81,7 +124,53 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
         "{blocked:?}"
     );
     assert!(!path.join("live.json").exists());
+    assert!(!path.join("live-session.json").exists());
     assert!(!path.join("profile.json").exists());
     assert!(!live().arg("--allow-hosted").output()?.status.success());
+    Ok(())
+}
+
+#[test]
+fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let live = |action: &str| {
+        Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+            .env("EDGEFORAGER_HOME", dir.path())
+            .args(["live", action])
+            .output()
+    };
+    assert!(!live("start")?.status.success());
+    fs::write(
+        dir.path().join("live.json"),
+        r#"{"model":"loop/test","symbol":"NVDA","analysis":"<script>bad</script>","quote":{"symbol":"NVDA","price":42,"change_pct":1}}"#,
+    )?;
+    let start = live("start")?;
+    assert!(start.status.success(), "{start:?}");
+    assert_eq!(start.stdout, live("status")?.stdout);
+    assert_eq!(start.stdout, live("start")?.stdout);
+    let url = url::Url::parse(std::str::from_utf8(&start.stdout)?.trim())?;
+    assert_eq!(url.host_str(), Some("127.0.0.1"));
+    let host = format!("127.0.0.1:{}", url.port().unwrap());
+    let fetch = |method: &str, path: &str, hostname: &str| -> anyhow::Result<String> {
+        let mut socket = TcpStream::connect(&host)?;
+        socket.set_read_timeout(Some(Duration::from_secs(3)))?;
+        write!(
+            socket,
+            "{method} {path} HTTP/1.0\r\nHost: {hostname}\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut body = String::new();
+        socket.read_to_string(&mut body)?;
+        Ok(body)
+    };
+    let page = fetch("GET", url.path(), &host)?;
+    assert!(page.contains("NVDA") && page.contains("loop/test"));
+    assert!(page.contains("&lt;script&gt;") && !page.contains("<script>"));
+    assert!(fetch("GET", "/", &host)?.contains("404"));
+    assert!(fetch("GET", url.path(), "example.org")?.contains("404"));
+    assert!(fetch("POST", url.path(), &host)?.contains("404"));
+    assert!(live("stop")?.status.success());
+    assert!(!live("status")?.status.success());
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(TcpStream::connect(&host).is_err());
     Ok(())
 }

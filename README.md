@@ -12,7 +12,9 @@
 
 **Linux, Windows and macOS** can [run live quote analysis with OpenClaw](docs/desktop.md) on the same machine. Setup suggests a local model when it detects a GPU, or a hosted provider otherwise. You choose the route and approve the first call.
 
-After [installing OpenClaw](https://docs.openclaw.ai/install), run `openclaw onboard` if needed. Open `Install.cmd` on Windows, `Install.command` on macOS or run `./install.sh --live` on Linux. Pick a model and a ticker to get your first result.
+1. **Install the package** for your computer with `Install.cmd` on Windows, `Install.command` on macOS or `./install.sh --live` on Linux. Installation stops here.
+2. **Run setup** with `Setup.cmd` on Windows or `./Setup.command` on macOS and Linux. Reuse your OpenClaw model or connect a local server or provider. Confirm the first analysis.
+3. **Open your dashboard** using the private localhost link on the completion screen. You can close the terminal. EdgeForager refreshes the public quote every five minutes. Model calls stay manual. See [dashboard controls](docs/desktop.md#manage-the-dashboard).
 
 ### Full Linux dashboard and private analyst
 

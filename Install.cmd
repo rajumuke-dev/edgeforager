@@ -6,14 +6,17 @@ if exist Cargo.toml (
     cargo build --release --locked --bin edgeforager || goto fail
     set "binary=target\release\edgeforager.exe"
 )
+"%binary%" live --help >nul || (
+    echo Cannot run this build. Choose a Windows package for %PROCESSOR_ARCHITECTURE%.
+    goto fail
+)
 set "dest=%LOCALAPPDATA%\Programs\EdgeForager"
 if not exist "%dest%" mkdir "%dest%" || goto fail
 copy /Y "%binary%" "%dest%\edgeforager.exe" >nul || goto fail
-echo Installed. Run "%dest%\edgeforager.exe" live to start again.
-"%dest%\edgeforager.exe" live --setup || goto fail
+echo EdgeForager installed. When ready, open Setup.cmd in this folder.
 pause
 exit /b 0
 :fail
-echo Setup did not finish. Review the message above and run Install.cmd again.
+echo Installation failed. Close any running EdgeForager dashboard with live stop before updating.
 pause
 exit /b 1

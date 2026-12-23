@@ -28,15 +28,15 @@ jobs:
         run: |
           set -euo pipefail
           exe=edgeforager
-          setup=Install.command
-          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; setup=Install.cmd; fi
+          ext=command
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; ext=cmd; fi
           mkdir -p target/desktop
-          cp "target/release/$exe" "$setup" LICENSE docs/desktop.md target/desktop/
+          cp "target/release/$exe" "Install.$ext" "Setup.$ext" LICENSE docs/desktop.md target/desktop/
           cd target/desktop
           export EDGEFORAGER_HOME="$PWD/test-profile"
           "./$exe" live --help | grep -q -- '--setup'
           test ! -e test-profile
-          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" "$setup" LICENSE desktop.md
+          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" "Install.$ext" "Setup.$ext" LICENSE desktop.md
       - uses: actions/upload-artifact@v7
         with:
           name: EdgeForager-${{ runner.os }}-${{ runner.arch }}
@@ -56,6 +56,7 @@ jobs:
           bash -n edgeforager
           bash -n install.sh
           sh -n Install.command
+          sh -n Setup.command
           bash -n deploy/ec2/prepare-ubuntu.sh
           bash -n deploy/ec2/developer.sh
           bash -n deploy/ec2/trial.sh

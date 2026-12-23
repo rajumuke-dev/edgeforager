@@ -6,7 +6,7 @@ Start with a live public quote on your own computer. The full private analyst an
 
 | Your environment | Where to start | What to look for |
 |---|---|---|
-| Linux, Windows or macOS | [Install and choose an OpenClaw model](desktop.md) | A timestamped public quote and interpretation from your selected model |
+| Linux, Windows or macOS | [Install and choose an OpenClaw model](desktop.md) | A private localhost link to a running quote dashboard and an analysis from your model |
 | Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#install-and-get-started) with `./install.sh --developer` | A timestamped quote in **Findings** |
 | Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
 | Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |
