@@ -88,7 +88,11 @@ const validation = (() => {
     const root = el("result");
     root.replaceChildren();
     const run = runs.find((r) => r.id === el("history").value);
-    if (!run) return add(root, "p", "No historical tests yet.");
+    if (!run) {
+      if (el("history").value) return add(root, "p", "This test is unavailable in recent history.");
+      if (!runs.length) add(root, "p", "No historical tests yet.");
+      return;
+    }
     const box = add(root, "article");
     if (!run.report)
       return add(
@@ -209,7 +213,12 @@ const validation = (() => {
       runs = data.runs;
       const picker = el("history"),
         selected = id || picker.value;
+      // History is capped. Never show an unrelated result when the linked
+      // test is missing, even while polling another test in progress.
+      const placeholder = new Option(selected ? "Linked test unavailable" : "Choose a saved test", selected);
+      placeholder.disabled = true;
       picker.replaceChildren(
+        ...(runs.some((r) => r.id === selected) ? [] : [placeholder]),
         ...runs.map(
           (r) =>
             new Option(
@@ -218,7 +227,7 @@ const validation = (() => {
             ),
         ),
       );
-      if (runs.some((r) => r.id === selected)) picker.value = selected;
+      picker.value = selected;
       picker.hidden = !runs.length;
       const busy = runs.some((r) => r.status === "RUNNING");
       el("submit").disabled = busy;
