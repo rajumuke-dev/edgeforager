@@ -1,16 +1,30 @@
+#[cfg(target_os = "linux")]
 mod analyst;
+#[cfg(target_os = "linux")]
 mod base;
+#[cfg(target_os = "linux")]
 mod cli;
+#[cfg(target_os = "linux")]
 mod collection;
+#[cfg(target_os = "linux")]
 mod control;
+#[cfg(target_os = "linux")]
 mod dashboard;
+#[cfg(target_os = "linux")]
 mod decisions;
+#[cfg(any(test, not(target_os = "linux")))]
+mod desktop;
 mod evidence;
+#[cfg(target_os = "linux")]
 mod feed;
+#[cfg(target_os = "linux")]
 mod mandates;
 mod plan;
+mod remote;
 mod research;
+#[cfg(target_os = "linux")]
 mod scan;
+#[cfg(target_os = "linux")]
 mod verify;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value as V, json};
@@ -21,13 +35,27 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(not(target_os = "linux"))]
+fn main() -> Result<()> {
+    desktop::run()
+}
+
 fn root() -> PathBuf {
+    // Desktop packages keep the replay data next to the executable.
+    #[cfg(not(target_os = "linux"))]
+    if env::var_os("EDGEFORAGER_ROOT").is_none()
+        && let Ok(exe) = env::current_exe()
+        && let Some(dir) = exe.parent()
+        && dir.join("config/replay/quotes.jsonl").is_file()
+    {
+        return dir.to_owned();
+    }
     env::var_os("EDGEFORAGER_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
 }
 fn home() -> PathBuf {
-    let base = PathBuf::from(env::var_os("HOME").expect("HOME required"));
+    let base = env::home_dir().expect("Cannot locate the user home directory");
     if let Ok(value) = env::var("EDGEFORAGER_HOME")
         && !value.is_empty()
     {
@@ -41,6 +69,7 @@ fn home() -> PathBuf {
 fn state() -> PathBuf {
     home().join("state")
 }
+#[cfg(target_os = "linux")]
 fn guest_binary() -> Result<tempfile::TempPath> {
     // Pin this invocation's inode. A rebuild can replace target/release/edgeforager
     // while a watcher is running. Uploading the replacement would mix versions.
@@ -94,11 +123,15 @@ fn profile() -> Result<V> {
     }
     Ok(p)
 }
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "linux")]
 static STOP: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "linux")]
 fn stopping() -> bool {
     STOP.load(Ordering::Relaxed) || control::cancelled()
 }
+#[cfg(any(test, target_os = "linux"))]
 fn db_open(path: impl AsRef<Path>) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -111,6 +144,7 @@ fn db_open_readonly(path: impl AsRef<Path>) -> Result<rusqlite::Connection> {
     db.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(db)
 }
+#[cfg(target_os = "linux")]
 fn main() -> Result<()> {
     init_tls();
     // Each new profile directory, ledger and child inherits owner-only permissions.
@@ -143,6 +177,7 @@ fn main() -> Result<()> {
     }
     cli::run()
 }
+#[cfg(target_os = "linux")]
 fn init_tls() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {

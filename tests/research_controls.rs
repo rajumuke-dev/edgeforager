@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Exercise dashboard controls with real watcher processes, no model or network.
 use anyhow::Result;
 use reqwest::blocking::Client;

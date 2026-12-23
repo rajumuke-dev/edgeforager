@@ -26,7 +26,7 @@ A recorded follow-up can answer what happened once. The verifier needs enough el
 
 ## Can I open the dashboard from another computer?
 
-Use a [private SSH tunnel](getting-started.md#ec2-over-ssh) and open [Findings](http://127.0.0.1:18895/) on your own computer. Keep the SSH session open and the dashboard port private. If the gateway fails to start, check [KVM and session access](ec2-developer.md#if-the-host-isnt-ready).
+On Windows or macOS, [use the desktop CLI](desktop.md#use-a-linux-host-for-live-research) to start or connect to the dashboard. You can also use a [private SSH tunnel](getting-started.md#ec2-over-ssh) and open [Findings](http://127.0.0.1:18895/) on your own computer. Keep the SSH session open and the dashboard port private. If the gateway fails to start, check [KVM and session access](ec2-developer.md#if-the-host-isnt-ready).
 
 ## Can research continue after I close my laptop?
 

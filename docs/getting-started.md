@@ -2,10 +2,11 @@
 
 [README](../README.md) · [Features and dashboard](features.md) · [FAQ](faq.md) · [Troubleshooting](#troubleshooting)
 
-Run EdgeForager on a Linux host. Choose a setup below, then run commands from the repository root or the extracted package directory.
+Use the desktop CLI for offline research or a Linux host for the full analyst and dashboard. Choose a setup below, then run commands from the repository root or the extracted package directory.
 
 | Your environment | Where to start | What to look for |
 |---|---|---|
+| Windows or macOS | [Build or unpack the native CLI](desktop.md) for offline research and SSH access | Replay a recorded quote locally, then connect to a Linux host for live analysis |
 | Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#install-and-get-started) with `./install.sh --developer` | A timestamped quote in **Findings** |
 | Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
 | Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |

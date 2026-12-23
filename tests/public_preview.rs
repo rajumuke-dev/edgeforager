@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 // A prebuilt host needs only the gateway for public quotes. Deliberately fail
 // collection offline so we can verify recovery without contacting a market.
 use anyhow::{Result, ensure};

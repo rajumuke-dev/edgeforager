@@ -13,17 +13,17 @@ Give each participant the installation guide and the three tasks below. Observe 
 | Environment | What to try today | What counts as evidence |
 |---|---|---|
 | Linux, x86-64 and ARM64 | Clean install, offline replay, analyst, background schedule | Record each architecture and GPU or CPU setup separately |
-| Windows and macOS | Browser and SSH client connected to a [private Linux host](getting-started.md#view-results-over-ssh) | Record client OS, browser and Linux host. Disconnect and reconnect from the client |
+| Windows and macOS | [Native offline CLI](desktop.md) and a private connection to a Linux host | Record the desktop OS and architecture, browser and Linux host separately. Test a fresh package, model selection via SSH, disconnect and reconnect |
 | Linux VM or WSL | Check replay and sandbox prerequisites in the guest | Identify the guest and hypervisor. A Linux guest does not establish native desktop support |
-| Native Windows and native macOS | Future porting targets | Mark native hosting unavailable today. A remote dashboard proves client access only |
+| Native Windows and macOS live hosting | Future porting targets | Mark native live hosting unavailable today. A remote dashboard proves client access only |
 
-For a native port, start with a clean installation and offline replay. Then verify private file permissions, resource checks, process cancellation, guest execution and background scheduling on the actual OS. The current host uses [Unix permissions](../rust/analyst/model.rs), [Linux process paths](../rust/main.rs) and [Linux resource counters](../rust/analyst/resources.rs). A native host also needs a Linux-compatible worker for the sandbox. Track replay, analysis and unattended operation separately.
+For native live hosting, start with the desktop replay checks. Then verify private file permissions, resource checks, process cancellation, guest execution and background scheduling on the actual OS. The current host uses [Unix permissions](../rust/analyst/model.rs), [Linux process paths](../rust/main.rs) and [Linux resource counters](../rust/analyst/resources.rs). A native host also needs a Linux-compatible worker for the sandbox. Track replay, analysis and unattended operation separately.
 
 ## Task 1. Get a result you can check
 
 Ask the participant to replay the bundled quote, then find out whether an analyst would flag it. Can they explain which parts needed a model and where the question went?
 
-1. Follow [First replay](getting-started.md#first-replay). Expect one signal, one observation and zero positive outcomes. This checks the host calculation only.
+1. Follow [First replay on Linux](getting-started.md#first-replay) or the [desktop check](desktop.md#first-offline-check). Expect one signal, one observation and zero positive outcomes. This checks the host calculation only.
 2. Prepare [OpenClaw and OpenShell](getting-started.md#prepare-for-analyst-scans). Use synthetic data, local notifications and a fresh directory. Run the following in Bash on the Linux host. Use the same directory in every terminal. Replace the example with an available local chat model.
 
 ```bash

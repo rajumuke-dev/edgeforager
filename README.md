@@ -10,6 +10,8 @@
 
 ## Install and get started
 
+**Windows or macOS?** [Install the desktop CLI](docs/desktop.md) to replay quotes, score panels and plan research locally. Connect to a Linux host for live analysis and unattended scans.
+
 On Ubuntu 24.04 (x86_64 or ARM64), use a regular account with KVM access and the [build tools](docs/rust-install.md#ubuntu-build-tools). You can get live quotes without a GPU, model or AWS account.
 
 ```bash

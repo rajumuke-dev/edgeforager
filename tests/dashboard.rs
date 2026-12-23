@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Exercise the actual local server with a fresh, offline profile.
 use reqwest::blocking::Client;
 use serde_json::{Value, json};

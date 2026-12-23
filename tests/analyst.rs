@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Verify the native guest, OpenClaw and a deterministic loopback model together.
 //! Run with cargo test --release --test analyst -- --ignored on an OpenShell host.
 use serde_json::{Value as V, json};

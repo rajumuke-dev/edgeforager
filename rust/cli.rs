@@ -24,6 +24,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Cmd {
+    /// Open a private dashboard tunnel to a Linux host
+    Connect(crate::remote::Connect),
+    /// Run an EdgeForager command on a Linux host over SSH
+    Remote(crate::remote::Remote),
     /// Set up a local profile, private mandate, model and optional notifications
     #[command(alias = "init")]
     Setup(Box<Setup>),
@@ -427,6 +431,12 @@ fn setup(mut a: Setup) -> Result<()> {
 }
 pub fn run() -> Result<()> {
     let args = Cli::parse();
+    // Client commands need neither a local profile nor a local gateway.
+    match &args.command {
+        Cmd::Connect(c) => return c.run(),
+        Cmd::Remote(c) => return c.run(),
+        _ => {}
+    }
     if let Cmd::Models(Models::Gpu {
         model,
         verify: false,
@@ -451,6 +461,7 @@ pub fn run() -> Result<()> {
         _ => None,
     };
     match args.command {
+        Cmd::Connect(_) | Cmd::Remote(_) => unreachable!(),
         Cmd::Setup(a) => setup(*a)?,
         Cmd::Evidence { question, model } => {
             use std::io::Read;
