@@ -1198,3 +1198,9 @@ body:not([data-page="findings"]) #markets { display: none; }
 #mandate-search[hidden] { display: none; }
 #mandate-scope { overflow-wrap: anywhere; }
 #alert-mandate-list { max-height: 430px; overflow: auto; }
+
+#hours input[type="time"] { color-scheme: dark; min-width: 0; }
+#hours input:disabled { opacity: 0.55; }
+#hours .a-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#hours-clock { font-size: 14px; margin: 4px 0 20px; }
+#hours-result { min-height: 1.5em; }

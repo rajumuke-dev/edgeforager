@@ -79,6 +79,7 @@
         <div class="subnav" role="navigation" aria-label="Settings" data-parent="collection" hidden>
           <a href="#/collection">Data feeds</a>
           <a href="#/private">Private instructions</a>
+          <a href="#/hours">Working hours</a>
           <a href="#/alerts">Alerts</a>
         </div>
         <div id="mandate-panel" hidden>
@@ -147,6 +148,31 @@
             <small id="command-note">Run commands in a second terminal on the same host, in the same checkout and profile. <a href="#/system">Check activity</a></small>
           </article>
           <div id="cards"></div>
+        </section>
+        <section id="hours" hidden>
+          <h2>Working hours</h2>
+          <p>Set one daily schedule for all research mandates in this profile.</p>
+          <div class="layout">
+            <form id="hours-form" autocomplete="off">
+              <article>
+                <label class="check"><input type="checkbox" id="hours-limit" disabled />Limit research to these hours</label>
+                <div class="a-fields">
+                  <label>Start<input type="time" id="hours-start" value="08:00" required disabled /></label>
+                  <label>End<input type="time" id="hours-end" value="20:00" required disabled /></label>
+                </div>
+                <p id="hours-clock"></p>
+                <button class="primary" id="hours-save" disabled>Save working hours</button>
+                <small role="status" id="hours-result"></small>
+              </article>
+            </form>
+            <article>
+              <div class="line"><b id="hours-current">Checking schedule…</b></div>
+              <p id="hours-state"></p>
+              <p>At the end time, scans and studies stop at the next safe point. Automatic alerts pause too.</p>
+              <p>A running watcher or timer resumes on its next eligible scan. Manual Pause and Stop stay in effect.</p>
+              <a class="report-link" href="#/findings">Research controls →</a>
+            </article>
+          </div>
         </section>
         <section id="alerts" hidden>
           <div class="line">
@@ -545,6 +571,7 @@
         <section id="system" hidden>
           <div class="line">
             <h2>Activity</h2>
+            <a class="report-link" href="#/hours">Working hours →</a>
             <a class="report-link" href="#/alerts">Alert settings →</a>
           </div>
           <p id="system-status">Checking the latest activity…</p>

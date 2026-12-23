@@ -116,6 +116,16 @@ enum Models {
 }
 #[derive(Subcommand)]
 enum Config {
+    /// Show or set daily research hours in the host's local time
+    Hours {
+        #[arg(long, requires = "end", value_name = "HH:MM")]
+        start: Option<String>,
+        #[arg(long, requires = "start", value_name = "HH:MM")]
+        end: Option<String>,
+        /// Remove the daily limit without changing manual Pause or Stop
+        #[arg(long, conflicts_with_all = ["start", "end"])]
+        off: bool,
+    },
     Show {
         #[arg(long)]
         plugins: bool,
@@ -445,17 +455,22 @@ pub fn run() -> Result<()> {
             fs::create_dir_all(state().join(dir))?
         }
     }
-    let _worker = match &args.command {
+    use crate::control::{self, Work};
+    let work = match &args.command {
+        Cmd::Watch(a) if a.continuous() => Some(Work::Continuous),
         Cmd::MetalReference
         | Cmd::Watch(_)
-        | Cmd::Swarm(research::SwarmArgs { once: true, .. }) => {
-            let Some(worker) = crate::control::enter(true)? else {
-                return Ok(());
-            };
-            Some(worker)
-        }
-        Cmd::Run(_) | Cmd::Research(_) => crate::control::enter(false)?,
+        | Cmd::Swarm(research::SwarmArgs { once: true, .. }) => Some(Work::Scheduled),
+        Cmd::Run(_) | Cmd::Research(_) => Some(Work::Manual),
         _ => None,
+    };
+    let _worker = if let Some(work) = work {
+        let Some(worker) = control::enter(work)? else {
+            return Ok(());
+        };
+        Some(worker)
+    } else {
+        None
     };
     match args.command {
         Cmd::Connect(c) => c.run()?,
@@ -509,6 +524,14 @@ pub fn run() -> Result<()> {
             port,
             preview,
         } => dashboard::run(terminal, limit, port, preview)?,
+        Cmd::Config(Config::Hours { start, end, off }) => {
+            if off {
+                control::hours::set(&V::Null, None)?;
+            } else if let (Some(start), Some(end)) = (start, end) {
+                control::hours::set(&json!({"start": start, "end": end}), None)?;
+            }
+            println!("{:#}", control::hours::status()?);
+        }
         Cmd::Config(Config::Show { plugins }) => {
             let p = if home().join("profile.json").exists() {
                 profile()?

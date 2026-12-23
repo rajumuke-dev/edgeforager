@@ -128,6 +128,14 @@ Open **Findings** on the dashboard for the same data directory as the workers. P
 
 While paused or stopped, scheduled `watch` and `swarm --once` invocations skip their work. The timers stay installed. Manual `run` and `research` commands report the hold. Standalone `collect` and offline backtests remain available. With a Bedrock profile, **Enable research** clears the hold so you can launch a new hosted run from the CLI with an explicit region.
 
+### Working hours
+
+To run only from 8 a.m. to 8 p.m., open **Settings → Working hours**, check **Limit research to these hours**, leave **Start** at **08:00** and **End** at **20:00**, then select **Save working hours**. The limit is off by default. Times follow the research machine’s local clock, including daylight saving changes. An end time earlier than the start runs overnight.
+
+The limit applies to every mandate in this profile. At 20:00 EdgeForager stops admitting work, requests cancellation at the next safe point and pauses automatic alerts. An outstanding request or cleanup can take time. A continuous watcher starts fresh at 08:00. Timers resume on their next eligible tick. Manual **Pause** and **Stop** stay in effect. Saving hours alone does not start research.
+
+To remove the limit, uncheck the box and save. You can also [manage working hours from the terminal](operations.md#daily-working-hours).
+
 ## Prepare for analyst scans
 
 1. Install [OpenClaw](https://docs.openclaw.ai/install) and [OpenShell](https://github.com/ai-openshell/openshell) on the host. Start the OpenShell gateway and check the tools below. For a microVM host, confirm access to `/dev/kvm`.

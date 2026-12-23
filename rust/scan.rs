@@ -57,6 +57,11 @@ pub struct Watch {
     #[arg(long)]
     bedrock_region: Option<String>,
 }
+impl Watch {
+    pub fn continuous(&self) -> bool {
+        self.cycles == 0 && !self.until_idle
+    }
+}
 fn model(p: &V) -> Result<&str> {
     p["active_chat_model"]
         .as_str()
@@ -305,8 +310,8 @@ pub fn run(a: Run) -> Result<()> {
         return Ok(());
     }
     live(
-        p,
-        Watch {
+        &p,
+        &Watch {
             asset_class: a.asset_class,
             interval: None,
             cycles: 1,
@@ -337,7 +342,20 @@ pub fn watch(a: Watch) -> Result<()> {
         )?;
     }
     analyst::validate_route(model(&p)?, a.bedrock_region.as_deref())?;
-    live(p, a, true)
+    // Keep the watcher lock and CLI options overnight. Start with a fresh
+    // feed in the morning so no queued quote or Base check crosses the gap.
+    loop {
+        if a.continuous() && !crate::control::wait_for_hours()? {
+            return Ok(());
+        }
+        let result = live(&p, &a, true);
+        if !crate::control::closed_for_hours() {
+            return result;
+        }
+        if !a.continuous() {
+            return Ok(());
+        }
+    }
 }
 
 // Unblock the other side even if a worker unwinds during a scan.
@@ -350,12 +368,12 @@ impl Drop for SignalOnExit<'_> {
     }
 }
 
-fn live(p: V, a: Watch, watch: bool) -> Result<()> {
+fn live(p: &V, a: &Watch, watch: bool) -> Result<()> {
     let specialist = !a.no_live_decision
         && (!watch || (p["use_decision_model"] == true && a.bedrock_region.is_none()));
     let reserve = if watch && a.bedrock_region.is_none() {
         let specs = analyst::models()?;
-        let spec = &specs[model(&p)?];
+        let spec = &specs[model(p)?];
         (spec["backend"] == "llama-server")
             .then(|| analyst::model_reserve_bytes(spec))
             .transpose()?
@@ -378,7 +396,7 @@ fn live(p: V, a: Watch, watch: bool) -> Result<()> {
         });
         let result = {
             let mut cancel = SignalOnExit((a.cycles == 0).then_some(&feed.shutdown));
-            let result = consume(&feed, &p, &a, specialist, watch);
+            let result = consume(&feed, p, a, specialist, watch);
             // A normal timer handoff still owes its last Base checkpoints.
             if feed.draining() {
                 cancel.0 = None;
