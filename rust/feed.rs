@@ -330,29 +330,41 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
     let row = &v["chart"]["result"][0];
     let m = &row["meta"];
     let price = m["regularMarketPrice"].as_f64().context("Missing price")?;
-    // chartPreviousClose precedes the entire five-day chart. Prefer a
-    // session reference, else require the immediately preceding daily bar.
-    let daily = &row["indicators"]["quote"][0];
+    let observed = m["regularMarketTime"]
+        .as_i64()
+        .filter(|t| *t > 0 && *t <= now())
+        .context("Invalid market time")?;
+    let bars = row["indicators"]["quote"][0]["close"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let aligned = row["timestamp"].as_array().is_some_and(|times| {
+        let [.., prior, last] = times.as_slice() else {
+            return false;
+        };
+        let (Some(prior), Some(last)) = (prior.as_i64(), last.as_i64()) else {
+            return false;
+        };
+        times.len() == bars.len()
+            && prior > 0
+            && prior < last
+            && (0..86400).contains(&(observed - last))
+    });
+    // Overnight Yahoo can leave the quoted session's close null. Its regular
+    // price still belongs to that bar. Never shift the previous close back
+    // another day or use chartPreviousClose (the start of the five-day range).
+    let use_quote = ac == "stocks"
+        && m["dataGranularity"] == "1d"
+        && aligned
+        && bars.last().is_some_and(V::is_null);
     let prev = m["previousClose"]
         .as_f64()
         .or_else(|| m["regularMarketPreviousClose"].as_f64())
-        .or_else(|| {
-            let bars = daily["close"].as_array()?;
-            let times = row["timestamp"].as_array()?;
-            let last = bars.len().checked_sub(1)?;
-            if times.len() != bars.len()
-                // The current daily bar can be unfinished. The price comes
-                // from regularMarketPrice, only the preceding close is needed.
-                || !(bars[last].is_null() || bars[last].is_number())
-                || !(0..86400).contains(
-                    &m["regularMarketTime"]
-                        .as_i64()?
-                        .checked_sub(times[last].as_i64()?)?,
-                )
-            {
-                return None;
+        .or_else(|| match bars {
+            [.., prior, last] if aligned && (last.as_f64().is_some() || use_quote) => {
+                prior.as_f64()
             }
-            bars[last.checked_sub(1)?].as_f64()
+            _ => None,
         })
         .context("Missing previous daily close")?;
     ensure!(
@@ -363,11 +375,10 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
                 .is_some_and(|s| s.eq_ignore_ascii_case(sym)),
         "Wrong instrument or price"
     );
-    let closes: Vec<_> = row["indicators"]["quote"][0]["close"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let closes: Vec<_> = bars
+        .iter()
         .filter_map(V::as_f64)
+        .chain(use_quote.then_some(price))
         .collect();
     let venue = if ac == "stocks" {
         "equities-public"
@@ -375,7 +386,7 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
         "futures-energy"
     };
     Ok(
-        json!({"asset_class":ac,"venue":venue,"symbol":sym,"name":sym,"price":round(price,1e4),"prev_close":round(prev,1e4),"change_pct":round((price-prev)*100./prev,1e3),"range_5d_low":closes.iter().copied().reduce(f64::min).unwrap_or(price),"range_5d_high":closes.iter().copied().reduce(f64::max).unwrap_or(price),"currency":m["currency"],"observed_ts":m["regularMarketTime"].as_i64().filter(|t|*t>0 && *t<=now()).context("Invalid market time")?,
+        json!({"asset_class":ac,"venue":venue,"symbol":sym,"name":sym,"price":round(price,1e4),"prev_close":round(prev,1e4),"change_pct":round((price-prev)*100./prev,1e3),"range_5d_low":closes.iter().copied().reduce(f64::min).unwrap_or(price),"range_5d_high":closes.iter().copied().reduce(f64::max).unwrap_or(price),"currency":m["currency"],"observed_ts":observed,
          "day_volume":m["regularMarketVolume"].as_u64(),"day_low":m["regularMarketDayLow"].as_f64(),"day_high":m["regularMarketDayHigh"].as_f64()}),
     )
 }
@@ -670,10 +681,68 @@ mod tests {
         let row = price("stocks", "XYZ", &v).unwrap();
         assert_eq!(row["prev_close"], 100.);
         assert_eq!(row["change_pct"], 1.);
-        v["chart"]["result"][0]["indicators"]["quote"][0]["close"][2] = V::Null;
-        assert_eq!(price("stocks", "XYZ", &v).unwrap()["prev_close"], 100.);
         v["chart"]["result"][0]["indicators"]["quote"][0]["close"][1] = V::Null;
         assert!(price("stocks", "XYZ", &v).is_err());
+    }
+
+    fn overnight_chart(sym: &str, price: f64) -> V {
+        // The provider has rolled its calendar forward but the quote still
+        // belongs to the last regular session. Use synthetic prices and dates.
+        json!({"chart":{"result":[{"timestamp":[100,86500,172900],
+            "meta":{"symbol":sym,"chartPreviousClose":50,"regularMarketTime":196300,
+                "regularMarketPrice":price,"dataGranularity":"1d"},
+            "indicators":{"quote":[{"close":[90,100,null]}]}}]}})
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn overnight_stock_and_benchmark_keep_their_session_and_freshness() -> Result<()> {
+        let mut plan = Plan::base_only(None);
+        plan.base = false;
+        plan.stocks = vec!["CRWV".into(), "ORCL".into()];
+        plan.extras = vec!["tech-index".into()];
+        let a = price("stocks", "CRWV", &overnight_chart("CRWV", 105.))?;
+        let b = price("stocks", "ORCL", &overnight_chart("ORCL", 85.))?;
+        let q = price("stocks", "QQQ", &overnight_chart("QQQ", 99.))?;
+        for row in [&a, &b, &q] {
+            assert_eq!(row["prev_close"], 100.);
+            assert_eq!(row["observed_ts"], 196300);
+        }
+        assert_eq!(a["change_pct"], 5.);
+        assert_eq!(b["change_pct"], -15.);
+        assert_eq!(q["change_pct"], -1.);
+        assert_eq!(a["range_5d_high"], 105.);
+        assert_eq!(b["range_5d_low"], 85.);
+        let bundle = json!({"instruments":[a,b],"supplement":{"tech-index":{"data":q}}});
+        assert!(crate::scan::prices::gap(&plan, &bundle, 196310).is_none());
+        let gap = crate::scan::prices::gap(&plan, &bundle, 220000).unwrap();
+        assert_eq!(gap["status"], "Waiting for market");
+        assert_eq!(gap["stale"], json!(["CRWV", "ORCL", "QQQ"]));
+        Ok(())
+    }
+
+    #[test]
+    fn null_close_never_bridges_a_missing_previous_session_or_bad_chart() {
+        for (pointer, value) in [
+            ("/timestamp", json!([100, 86500])),
+            ("/timestamp", json!([100, 172900, 172900])),
+            ("/timestamp", json!([100, 86500, 196301])),
+            ("/timestamp", json!([100, 86500, 109900])),
+            ("/meta/regularMarketPrice", V::Null),
+            ("/meta/regularMarketTime", V::Null),
+            ("/meta/dataGranularity", json!("1h")),
+            ("/indicators/quote/0/close/1", V::Null),
+            ("/indicators/quote/0/close/1", json!(0)),
+            ("/indicators/quote/0/close/2", json!("bad")),
+        ] {
+            let mut v = overnight_chart("XYZ", 105.);
+            *v["chart"]["result"][0].pointer_mut(pointer).unwrap() = value;
+            assert!(price("stocks", "XYZ", &v).is_err(), "{pointer}");
+        }
+        let mut v = overnight_chart("XYZ", 105.);
+        assert!(price("commodities", "XYZ", &v).is_err());
+        v["chart"]["result"][0]["meta"]["previousClose"] = json!(103.);
+        assert_eq!(price("stocks", "XYZ", &v).unwrap()["prev_close"], 103.);
     }
 
     #[test]
