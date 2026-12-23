@@ -71,7 +71,24 @@ pub(super) fn start() -> Result<String> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000); // CREATE_NO_WINDOW
+    {
+        use windows_sys::Win32::{
+            Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation},
+            System::Console::{
+                GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+            },
+        };
+        // A detached Windows process can inherit extra copies of the caller's
+        // pipes even with null stdio. The caller then waits forever for EOF.
+        for stream in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: only clear inheritance on our own standard handles.
+            // Missing handles have no flag to clear. We never close them.
+            unsafe {
+                SetHandleInformation(GetStdHandle(stream), HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000); // CREATE_NO_WINDOW
+    }
     let mut child = command
         .args(["live", "serve"])
         .env("EDGEFORAGER_HOME", home().canonicalize()?)

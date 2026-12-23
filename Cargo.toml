@@ -29,6 +29,9 @@ httparse = "1"
 chunked_transfer = "1"
 roxmltree = "0.21"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = {version="0.61",features=["Win32_Foundation","Win32_System_Console"]}
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 rustls = {version="0.23",default-features=false,features=["ring","std","tls12"]}
 webpki-roots = "1"

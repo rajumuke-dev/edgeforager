@@ -21,6 +21,7 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - name: Test native live setup and quote handling
+        timeout-minutes: 8
         run: cargo test --locked --all-targets
       - run: cargo build --release --locked --bin edgeforager
       - name: Check the standalone package outside the source tree

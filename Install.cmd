@@ -14,9 +14,9 @@ set "dest=%LOCALAPPDATA%\Programs\EdgeForager"
 if not exist "%dest%" mkdir "%dest%" || goto fail
 copy /Y "%binary%" "%dest%\edgeforager.exe" >nul || goto fail
 echo EdgeForager installed. When ready, open Setup.cmd in this folder.
-pause
+if not defined CI pause
 exit /b 0
 :fail
 echo Installation failed. Close any running EdgeForager dashboard with live stop before updating.
-pause
+if not defined CI pause
 exit /b 1
