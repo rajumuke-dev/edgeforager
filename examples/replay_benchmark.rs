@@ -50,7 +50,7 @@ fn main() -> Result<()> {
             .parent()
             .and_then(Path::parent)
             .context("Cannot locate release directory")?
-            .join(format!("edgeforager{}", env::consts::EXE_SUFFIX)),
+            .join("edgeforager"),
     }
     .canonicalize()
     .context("Build the Rust binary first with cargo build --release")?;

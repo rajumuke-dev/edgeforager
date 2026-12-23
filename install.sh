@@ -30,7 +30,7 @@ for option in "$@"; do
     --preview) preview=1 ;;
     --preview=*) preview=1 port="${option#*=}" ;;
     --help|-h)
-      echo 'Usage: ./install.sh [--check] [--replay | --bedrock | --ergo | --developer | --gpu[=MODEL]] [--preview[=PORT]]'
+      echo 'Usage: ./install.sh --live | [--check] [--replay | --bedrock | --ergo | --developer | --gpu[=MODEL]] [--preview[=PORT]]'
       echo '  --live     Install native live research and choose an OpenClaw model.'
       echo '  --check    Check build and runtime tools without building or installing.'
       echo '  --replay   Build for offline use. Skip OpenClaw, OpenShell and profile setup.'

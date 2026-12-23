@@ -43,14 +43,35 @@ fn setup_discovers_openclaw_and_can_be_cancelled() -> anyhow::Result<()> {
     let check = live().arg("--check").output()?;
     assert!(check.status.success(), "{check:?}");
     assert!(String::from_utf8_lossy(&check.stderr).contains("demo/example (hosted)"));
-    let mut setup = live()
+    // Launch the packaged installer in a disposable user account.
+    let exe = format!("edgeforager{}", std::env::consts::EXE_SUFFIX);
+    fs::copy(env!("CARGO_BIN_EXE_edgeforager"), path.join(&exe))?;
+    #[cfg(windows)]
+    let (installer, dest) = ("Install.cmd", "Programs/EdgeForager");
+    #[cfg(unix)]
+    let (installer, dest) = ("Install.command", ".local/share/edgeforager-live");
+    fs::copy(installer, path.join(installer))?;
+    let search = std::env::join_paths(std::iter::once(path.to_owned()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))?;
+    let mut setup = Command::new(path.join(installer))
+        .current_dir(path)
+        .env("HOME", path)
+        .env("LOCALAPPDATA", path)
+        .env("EDGEFORAGER_HOME", path)
+        .env("PATH", search)
+        .stdout(Stdio::piped())
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
     setup.stdin.take().unwrap().write_all(b"1\nNVDA\nn\n")?;
     let result = setup.wait_with_output()?;
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("Cancelled"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("Cancelled"),
+        "{result:?}"
+    );
+    assert!(path.join(dest).join(exe).is_file());
     let blocked = live()
         .args(["--model", "demo/example", "--allow-hosted"])
         .output()?;

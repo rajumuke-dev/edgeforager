@@ -9,7 +9,6 @@ if exist Cargo.toml (
 set "dest=%LOCALAPPDATA%\Programs\EdgeForager"
 if not exist "%dest%" mkdir "%dest%" || goto fail
 copy /Y "%binary%" "%dest%\edgeforager.exe" >nul || goto fail
-xcopy /I /Y /E config "%dest%\config" >nul || goto fail
 echo Installed. Run "%dest%\edgeforager.exe" live to start again.
 "%dest%\edgeforager.exe" live --setup || goto fail
 pause

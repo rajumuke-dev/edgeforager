@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 //! Exercise the installed command surface with an isolated checkout containing
 //! only the shipped replay files. Adjacent dex-lab history must not leak in.
 use serde_json::Value;
@@ -89,7 +91,6 @@ fn rejects_ambiguous_or_reversed_window() {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn validation_requires_a_prior_baseline_and_never_backfills_a_missing_quote() {
     for (end, later) in [

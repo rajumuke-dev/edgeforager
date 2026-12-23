@@ -1,6 +1,6 @@
 //! Native live research. Only validated public quote fields reach OpenClaw.
 //! No private analyst state, free-form feed text, tool calls or provider secrets.
-use crate::{feed, home, plan::Settings, read_json, save_json};
+use crate::{feed, home, plan::Plan, read_json, save_json};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -158,9 +158,10 @@ fn verify(reply: &Value, model: &str) -> Result<String> {
 }
 
 fn quote(symbol: &str) -> Result<Value> {
-    let mut settings = Settings::defaults()?;
-    settings.stocks = vec![symbol.to_owned()];
-    let plan = settings.plan("stocks", false)?;
+    let plan = Plan {
+        stocks: vec![symbol.to_owned()],
+        ..Plan::default()
+    };
     let result = feed::worker(&plan, "live", false)?;
     let row = &result["instruments"][0];
     ensure!(

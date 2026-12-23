@@ -11,10 +11,7 @@ mod control;
 mod dashboard;
 #[cfg(target_os = "linux")]
 mod decisions;
-#[cfg(any(test, not(target_os = "linux")))]
-mod desktop;
-// The portable CLI uses a subset of the shared host modules.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "linux")]
 mod evidence;
 mod feed;
 mod live;
@@ -22,7 +19,7 @@ mod live;
 mod mandates;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod plan;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "linux")]
 mod research;
 #[cfg(target_os = "linux")]
 mod scan;
@@ -39,18 +36,18 @@ use std::{
 
 #[cfg(not(target_os = "linux"))]
 fn main() -> Result<()> {
-    desktop::run()
+    use clap::Parser;
+    #[derive(Parser)]
+    #[command(name = "edgeforager", version)]
+    enum Command {
+        /// Guided live quote analysis through your OpenClaw models
+        Live(live::Live),
+    }
+    let Command::Live(args) = Command::parse();
+    args.run()
 }
 
 fn root() -> PathBuf {
-    // Desktop packages keep the replay data next to the executable.
-    if env::var_os("EDGEFORAGER_ROOT").is_none()
-        && let Ok(exe) = env::current_exe()
-        && let Some(dir) = exe.parent()
-        && dir.join("config/replay/quotes.jsonl").is_file()
-    {
-        return dir.to_owned();
-    }
     env::var_os("EDGEFORAGER_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
@@ -70,6 +67,7 @@ fn home() -> PathBuf {
     }
     base.join(".edgeforager")
 }
+#[cfg(target_os = "linux")]
 fn state() -> PathBuf {
     home().join("state")
 }
@@ -96,7 +94,6 @@ fn read_json(path: impl AsRef<Path>) -> Result<V> {
     ))
     .with_context(|| format!("Reading {}", path.display()))
 }
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn save_json(path: impl AsRef<Path>, v: &V) -> Result<()> {
     let path = path.as_ref();
     let dir = path.parent().context("Missing parent directory")?;
@@ -137,13 +134,14 @@ static STOP: AtomicBool = AtomicBool::new(false);
 fn stopping() -> bool {
     STOP.load(Ordering::Relaxed) || control::cancelled()
 }
-#[cfg(any(test, target_os = "linux"))]
+#[cfg(target_os = "linux")]
 fn db_open(path: impl AsRef<Path>) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(5))?;
     db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
     Ok(db)
 }
+#[cfg(target_os = "linux")]
 fn db_open_readonly(path: impl AsRef<Path>) -> Result<rusqlite::Connection> {
     let db =
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -192,7 +190,7 @@ fn init_tls() {
             .expect("Install Rustls provider");
     });
 }
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod db_tests {
     use super::*;
     #[test]

@@ -6,7 +6,7 @@ Choose a ticker and a model. EdgeForager fetches a public quote, checks the symb
 
 1. [Install OpenClaw](https://docs.openclaw.ai/install) and open a fresh terminal. Run `openclaw onboard` if you haven’t connected a model. Keep credentials in OpenClaw. Check that `openclaw infer model run --help` lists `--prompt-stdin`.
 2. Extract a trusted build for your OS and processor. For GitHub Actions artifacts, unzip the download and extract the inner `.tar.gz` file. Keep the folder together.
-3. Run the installer below as your regular user. It copies the CLI and bundled configuration to your account, then starts setup. It leaves existing Linux analyst settings and your OpenClaw default unchanged.
+3. Run the installer below as your regular user. It copies the CLI to your account, then starts setup. It leaves existing Linux analyst settings and your OpenClaw default unchanged.
 
 | System | Installer | Run again |
 |---|---|---|

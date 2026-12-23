@@ -100,7 +100,7 @@ pub struct Settings {
     pub news_interval: u64,
     pub retention_days: u64,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub stocks: Vec<String>,
@@ -307,17 +307,10 @@ impl Settings {
 impl Plan {
     pub fn base_only(pinned: Option<u64>) -> Self {
         Self {
-            stocks: vec![],
-            commodities: vec![],
-            event_ids: vec![],
-            event_limit: 0,
             base: true,
-            base_status: false,
-            topics: vec![],
-            rss: vec![],
-            extras: vec![],
             pinned,
             quotes_only: pinned.is_none(),
+            ..Self::default()
         }
     }
     pub fn asset(&self) -> &'static str {
