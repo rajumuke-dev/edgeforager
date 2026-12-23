@@ -7,12 +7,9 @@ use std::{num::NonZeroU16, process::Command};
 pub struct Connect {
     /// SSH alias or user@host
     host: String,
-    /// Local loopback port
+    /// Same loopback port on both machines, as required by the dashboard Host check
     #[arg(long, default_value = "18895")]
     port: NonZeroU16,
-    /// Dashboard port on the Linux host
-    #[arg(long, default_value = "18895")]
-    remote_port: NonZeroU16,
     /// Forward a running dashboard instead of launching one
     #[arg(long)]
     existing: bool,
@@ -58,17 +55,15 @@ fn wait(mut cmd: Command) -> Result<()> {
 impl Connect {
     fn command(&self) -> Result<Command> {
         let mut cmd = ssh(&self.host)?;
-        cmd.arg("-L").arg(format!(
-            "127.0.0.1:{}:127.0.0.1:{}",
-            self.port, self.remote_port
-        ));
+        cmd.arg("-L")
+            .arg(format!("127.0.0.1:{}:127.0.0.1:{}", self.port, self.port));
         if self.existing {
             cmd.args(["-N", "--", &self.host]);
         } else {
             // A remote terminal lets Ctrl+C stop just this dashboard.
             cmd.args(["-t", "--", &self.host]).arg(format!(
                 r#"exec "$HOME/.local/bin/edgeforager" dashboard --port {}"#,
-                self.remote_port
+                self.port
             ));
         }
         Ok(cmd)
@@ -116,19 +111,18 @@ mod tests {
         let mut link = Connect {
             host: "user@my-host".into(),
             port: NonZeroU16::new(18900).unwrap(),
-            remote_port: NonZeroU16::new(18895).unwrap(),
             existing: true,
         };
         let cmd = link.command()?;
         let args = cmd.get_args().collect::<Vec<_>>();
-        assert!(args.iter().any(|s| *s == "127.0.0.1:18900:127.0.0.1:18895"));
+        assert!(args.iter().any(|s| *s == "127.0.0.1:18900:127.0.0.1:18900"));
         assert!(args.iter().any(|s| *s == "-N"));
         assert_eq!(args.last().unwrap().to_str(), Some("user@my-host"));
         link.existing = false;
         let cmd = link.command()?;
         assert_eq!(
             cmd.get_args().last().unwrap(),
-            r#"exec "$HOME/.local/bin/edgeforager" dashboard --port 18895"#
+            r#"exec "$HOME/.local/bin/edgeforager" dashboard --port 18900"#
         );
         Ok(())
     }

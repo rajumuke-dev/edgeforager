@@ -14,13 +14,17 @@ mod dashboard;
 mod decisions;
 #[cfg(any(test, not(target_os = "linux")))]
 mod desktop;
+// The desktop CLI uses the offline subset of the shared host modules.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod evidence;
 #[cfg(target_os = "linux")]
 mod feed;
 #[cfg(target_os = "linux")]
 mod mandates;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod plan;
 mod remote;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod research;
 #[cfg(target_os = "linux")]
 mod scan;
@@ -55,6 +59,9 @@ fn root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
 }
 fn home() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    let base = PathBuf::from(env::var_os("HOME").expect("HOME required"));
+    #[cfg(not(target_os = "linux"))]
     let base = env::home_dir().expect("Cannot locate the user home directory");
     if let Ok(value) = env::var("EDGEFORAGER_HOME")
         && !value.is_empty()
@@ -92,6 +99,7 @@ fn read_json(path: impl AsRef<Path>) -> Result<V> {
     ))
     .with_context(|| format!("Reading {}", path.display()))
 }
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn save_json(path: impl AsRef<Path>, v: &V) -> Result<()> {
     let path = path.as_ref();
     let dir = path.parent().context("Missing parent directory")?;
@@ -103,6 +111,7 @@ fn save_json(path: impl AsRef<Path>, v: &V) -> Result<()> {
     file.persist(path)?;
     Ok(())
 }
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn profile() -> Result<V> {
     let mut p = read_json(home().join("profile.json")).context("Run ./edgeforager setup first")?;
     ensure!(p.is_object(), "Expected profile object");

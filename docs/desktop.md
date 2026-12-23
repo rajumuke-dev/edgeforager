@@ -38,7 +38,7 @@ Run these examples from macOS Terminal. On Windows use `.\edgeforager.exe` in pl
 ./edgeforager connect research-box
 ```
 
-Open http://127.0.0.1:18895/ after SSH connects. Keep the terminal open. **Connect** starts a dashboard on the Linux host and forwards it to this computer's loopback interface. If the host already has a dashboard running, add `--existing`. Use `--port 18900` for a different local port or `--remote-port 18901` for a different host port. Keep both computers private. The dashboard has no separate sign-in.
+Open http://127.0.0.1:18895/ after SSH connects. Keep the terminal open. **Connect** starts a dashboard on the Linux host and forwards it to this computer's loopback interface. If the host already has a dashboard running, add `--existing`. Use `--port 18900` to change the port on both ends. The dashboard checks the browser’s host and port, so they must match the remote listener. Keep both computers private. The dashboard has no separate sign-in.
 
 **Remote** runs a single EdgeForager command with the Linux user's environment. All paths, saved model changes, credentials and charges apply on that host. For example, `./edgeforager remote research-box models use inkling-2-mini` selects that model for subsequent runs if installed. Restart a watcher to pick up a new model. Keep keys and sensitive text out of command arguments. For interactive setup, use an ordinary SSH login. Bedrock calls require explicit region selection and may incur charges.
 
