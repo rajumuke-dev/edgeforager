@@ -36,7 +36,7 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
 
 ## Install and get started
 
-Use the latest [GitHub Release](https://github.com/weijianzhg/edgeforager/releases/latest). With [GitHub CLI](https://cli.github.com/) signed in to an account with repository access, run the two lines for your computer. If there is no release yet, use the [development build](docs/desktop.md#development-builds).
+Use the latest [GitHub Release](https://github.com/weijianzhg/edgeforager/releases). With [GitHub CLI](https://cli.github.com/) signed in to an account with repository access, run the two lines for your computer. If there is no release yet, use the [development build](docs/desktop.md#development-builds).
 
 **Linux and macOS**
 

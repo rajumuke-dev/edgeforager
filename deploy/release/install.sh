@@ -8,8 +8,7 @@ tag='@TAG@'
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64)  asset=edgeforager-linux-x64; expected=@edgeforager-linux-x64@ ;;
   Linux-aarch64) asset=edgeforager-linux-arm64; expected=@edgeforager-linux-arm64@ ;;
-  Darwin-x86_64) asset=edgeforager-macos-x64; expected=@edgeforager-macos-x64@ ;;
-  Darwin-arm64)  asset=edgeforager-macos-arm64; expected=@edgeforager-macos-arm64@ ;;
+  Darwin-x86_64|Darwin-arm64) asset=edgeforager-macos; expected=@edgeforager-macos@ ;;
   *) echo "No EdgeForager build for $(uname -s) $(uname -m)." >&2; exit 1 ;;
 esac
 

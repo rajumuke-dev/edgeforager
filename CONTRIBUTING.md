@@ -67,7 +67,7 @@ Use [GitHub Releases](https://github.com/weijianzhg/edgeforager/releases) in thi
 
 1. Choose a tested commit on `main`. Check the version in `Cargo.toml` and `Cargo.lock`. Push the matching new `vMAJOR.MINOR.PATCH` tag on that commit.
 2. The [desktop release workflow](.github/workflows/release.yml) builds both x64 and ARM64 on Linux, macOS and Windows. It tests fresh installs, upgrades and corrupt downloads. A tag creates a **draft** after all checks pass. Pull requests touching release tooling exercise the same packaging without release permissions.
-3. Review the notes, six executables, both installers and `SHA256SUMS`. Check the tag and commit. Publish the draft as the latest release only when ready. Fix a published build with a new version.
+3. Review the notes, five executables (the Mac build is universal), both installers, `LICENSES.txt` and `SHA256SUMS`. Check the tag and commit. Publish the draft as the latest release only when ready. Fix a published build with a new version.
 
 Private releases use the signed-in GitHub CLI. When opening the repository, review previous releases and artifacts for public distribution. After switching visibility, test the following anonymous downloads from a clean account and use them for the README install lines. The setup lines stay the same.
 

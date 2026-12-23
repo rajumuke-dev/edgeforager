@@ -19,11 +19,13 @@ with tempfile.TemporaryDirectory(prefix="EdgeForager test ") as name:
         (assets / asset).touch()
     shutil.copyfile(binary, assets / binary.name)
     prepare(assets, "example/test", release_tag())
+    for asset in BINARIES - {binary.name}:
+        (assets / asset).unlink()
     if windows:
         (home / "gh.cmd").write_text(
             '@echo off\nif "%1"=="auth" exit /b 0\ncopy /b "assets\\%7" "%~9" >nul\n'
         )
-        cmd = ["powershell.exe", "-NoProfile", "-Command", "Get-Content -Raw assets/install.ps1 | Invoke-Expression"]
+        cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Get-Content -Raw assets/install.ps1 | Invoke-Expression"]
         dest = home / "Programs/EdgeForager/edgeforager.exe"
     else:
         gh = home / "gh"

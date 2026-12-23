@@ -16,8 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025, windows-11-arm]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -27,17 +28,24 @@ jobs:
           python-version: '3.13'
       - run: rustup update stable --no-self-update
       - run: cargo +stable build --release --locked --bin edgeforager
+      - name: Build one macOS executable for Apple silicon and Intel
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add --toolchain stable x86_64-apple-darwin
+          cargo +stable build --release --locked --bin edgeforager --target x86_64-apple-darwin
+          lipo -create target/release/edgeforager target/x86_64-apple-darwin/release/edgeforager -output target/universal
+          lipo target/universal -verify_arch arm64 x86_64
       - name: Test installation without a checkout or credentials
         shell: bash
         run: |
           set -eu
-          exe=edgeforager
-          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; fi
-          asset=$(echo "edgeforager-$RUNNER_OS-$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')
-          if [[ "$RUNNER_OS" == Windows ]]; then asset="$asset.exe"; fi
           mkdir dist
-          cp "target/release/$exe" "dist/$asset"
-          python -B deploy/release/test_install.py "dist/$asset"
+          case "$RUNNER_OS" in
+            macOS)   cp target/universal dist/edgeforager-macos ;;
+            Windows) cp target/release/edgeforager.exe "dist/edgeforager-windows-${RUNNER_ARCH,,}.exe" ;;
+            Linux)   cp target/release/edgeforager "dist/edgeforager-linux-${RUNNER_ARCH,,}" ;;
+          esac
+          python -B deploy/release/test_install.py dist/edgeforager-*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-${{ matrix.os }}
@@ -94,4 +102,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --generate-notes --title "EdgeForager $GITHUB_REF_NAME" \
             --notes "Install the live dashboard from [the setup guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/desktop.md)." \
-            edgeforager-* install.sh install.ps1 SHA256SUMS
+            edgeforager-* install.sh install.ps1 LICENSES.txt SHA256SUMS
