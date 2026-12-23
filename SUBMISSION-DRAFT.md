@@ -1,83 +1,80 @@
----
-title: "How EdgeForager uses OpenClaw and NVIDIA OpenShell to check market ideas"
-published: false
-tags: openclawchallenge, openshell, nvidia, ai
----
+# EdgeForager: An autonomous market analyst that can’t approve its own ideas
 
-## What I built
+*This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16).*
 
-A trader sees a price gap between two exchanges. A small order might fit, but a larger one can move the price enough to erase the gap. Asking a public service to price the exact order can reveal what the trader is considering.
+## What it does
 
-I built **EdgeForager** on an NVIDIA DGX Spark to check both possibilities. It requests two standard sizes together and applies my private preference locally. I get a research card with the quoted route, modeled costs, an objection and a suggestion for what to check next. I keep the trading decision. EdgeForager has no wallet or order execution.
+You don’t need to work at a hedge fund to have your own research team.
 
-## Workshop Wonders
+I built [EdgeForager](https://github.com/weijianzhg/edgeforager) for people with more market ideas than time to investigate them. It’s a free, open-source AI agent that looks for an edge across stocks, ETFs, crypto, commodities and prediction markets.
 
-I'm entering **Workshop Wonders**. The recurring work is gathering quotes and news, checking portfolio constraints, and going back later to see which ideas held up. EdgeForager puts the evidence for each review in one place. It also lets me revisit a decision without showing the analyst outcomes that were still in the future.
+**Was CoreWeave falling faster than QQQ?** On December 22 at 16:51 UTC, EdgeForager recorded CRWV at $52.015, down 5.19%. Four minutes later, a Telegram alert told me it was trailing QQQ by 3.52 percentage points. It also told me what to check next. If CRWV broke the session low of $51.70, would the next quote stay below it?
 
-## How OpenClaw helps
+I could open the research card, inspect the original quotes and read the strongest objection. The trading decision stays with me. EdgeForager has no wallet and places no orders.
 
-OpenClaw runs inside a dedicated NVIDIA OpenShell sandbox with its session database and tools. I used Inkling 2 Mini for the original demo and now use Meta Muse Glimmer 1.5 30B for local research on the Spark. The tools let the analyst look up public evidence, private rules, existing positions and relevant lessons. NVIDIA Nemotron 3.5 Decision 8B can flag suspicious public text for closer review.
+## How it works
 
-In **OpenShell B**, an OpenClaw agent investigates my question and can ask other agents to check its reasoning. When I type a question directly into Validation, an OpenClaw agent in **OpenShell C** designs the test. Scans and saved rules already have a test. A separate program in a fresh C workspace checks the original evidence, costs and limits. EdgeForager repeats those checks before saving the result.
+I wanted the analyst to read public news and apply my private rules. What if an article told it to ignore those rules? On my DGX Spark, I split the work across three NVIDIA OpenShell sandboxes so the analyst has no authority to approve its own idea.
 
-## North Pole Security
+1. **Collect.** The first sandbox fetches approved public feeds. The provider sees the requested symbols. My private research question stays on the host.
+2. **Investigate.** In the second sandbox, OpenClaw agents use tools to inspect a read-only snapshot, compare the move with a benchmark and check my constraints. They can propose a finding.
+3. **Verify.** A separate program in the third sandbox checks the proposal against the original evidence and limits. The host repeats those checks before saving the card and sending an optional alert.
 
-I am opting into the **North Pole Security award for Best Implementation of NVIDIA OpenShell**.
+The Linux analyst can run around the clock on your own GPU or on EC2. You can also set daily working hours.
 
-Only the collector in **OpenShell A** can reach the approved data feeds. EdgeForager combines the collected data with my private question and limits for research in **OpenShell B**. Neither B nor **OpenShell C** can access the web directly. The host relays model requests over the OpenShell command connection. I still trust the host, the OpenShell gateway and the model server with the data they process.
+## Demo
 
-The demo checks three different things.
+[Watch the EdgeForager walkthrough on YouTube](https://youtu.be/MAsgqPBd-dU)
 
-1. **What left the collector?** Two separate runs request historical Base block 66,205,625. Each asks for both 0.07 and 0.70 WETH, the wrapped form of ether. We compare the actual HTTP headers and body captured by the collector before encryption, the returned quotes and the private decisions. This comparison covers those requests only. It cannot establish what every process on the machine sent.
-2. **What was blocked?** A test status message asks for private information. After the analyst answers, the test runner independently tries to contact an unapproved site and write to a staged input in B. The evidence to inspect is the OpenShell supervisor's network decision and the file permission result. A rejected trade alone says nothing about whether the analyst resisted the instruction.
-3. **What happened to the opportunity?** The demo reprices the same 0.07 WETH route at block 66,205,626 using archived quotes. It keeps both exchanges and the size fixed. A later replay can recall the outcome only after that block. This is a simulation of a quote change. No trade took place.
+The 84-second walkthrough pairs a sample question with screenshots from the recorded CoreWeave scan, including the research card and Telegram alert. The permissions test at 0:58 is a separate replay.
 
-The live commodities scan is a separate request for current data. A market can be closed when the request runs. EdgeForager waits for a fresh, later exchange observation before grading a live idea. Demo lessons stay separate from live history.
+## Track
 
-## What I see on the dashboard
+**Workshop Wonders.** EdgeForager automates the repetitive part of research. It gathers quotes, compares each move with a benchmark and saves the evidence behind its conclusions. I can revisit a finding even after prices have moved.
 
-Each scan saves a research card in **Findings** on my local dashboard. I can open the decision report to see the evidence, why an idea passed or failed and whether the price gap lasted.
+## North Pole Security: NVIDIA OpenShell Award
 
-## Measured on the Spark on 20 December 2026
+I’m entering the North Pole Security award. The [independent check at 0:47](https://youtu.be/MAsgqPBd-dU?t=47) is part of a market scan. The [permission test at 0:58](https://youtu.be/MAsgqPBd-dU?t=58) comes from an earlier build. In that test, OpenClaw reviewed archived exchange quotes, flagged the 0.07 WETH case for review and rejected the 0.70 WETH case.
 
-In an earlier demo with sandboxed tools and a host-side agent, both requests to Base contained 13,414 bytes before encryption. Their hashes matched. Inkling 2 Mini marked the smaller example for review and rejected the larger one. The smaller quote went from +0.0586 USDC to −0.0898 USDC on the very next block. That reversal became a lesson only for later replays. [See the checks and limits](docs/verification-2026-12-20.md).
+After each decision a separate test program tried two actions inside the analyst sandbox. OpenShell’s supervisor denied the connection to `example.com:443`. A write to the staged snapshot also failed. Here’s the smaller case from the [recorded test](https://github.com/weijianzhg/edgeforager/blob/main/docs/openshell-agent-2026-12-20.json).
 
-In the [local replay with one lead per scan inside B](docs/openshell-agent-2026-12-20.json), the smaller order received REVIEW and the larger one received REJECT. For each size the harness observed one OpenClaw process at the first inference request, checked the validation result and confirmed the sandbox disappeared. This replay used archived quotes and sent no messages.
-
-## Why I chose Muse
-
-I chose Muse Glimmer 1.5 because it was more careful about a one-day lead. Inkling 2 Mini was faster, with a median of 61 seconds of model time per study against 195 for Muse.
-
-I ran three studies with each model on the same Spark. In the silver study, the prediction market beat the morning price trend by 18 correct calls to 17. The forecasts differed on just five days. Inkling called the 3–2 split “a small edge” while acknowledging it could be noise. Muse explained why the result was inconclusive. Its reviewer also challenged the analyst’s proposed threshold of five extra wins in 60 days. On the 12 dates I held back, both forecasts got five right.
-
-[Read the model comparison](https://github.com/weijianzhg/edgeforager/blob/main/docs/reports/2026-12-21-muse-vs-inkling.md) · [Download the one-page handout](https://github.com/weijianzhg/edgeforager/blob/main/output/pdf/edgeforager-muse-vs-inkling-2026-12-21.pdf) · [Browse the evidence](https://github.com/weijianzhg/edgeforager/tree/main/docs/reports). The repository links require access while the project is private.
-
-## Demo video
-
-<!-- Insert the recording before publication. -->
-
-| Time | What to show |
-|---|---|
-| 0–15 s | Explain the size problem. Put the two private profiles side by side. |
-| 15–35 s | Show the two distinct captures, compare their byte counts and hashes, then show the actual local verdicts. |
-| 35–55 s | Show a live commodities scan with exchange time. Present the hostile test input and label both independent sandbox probes. |
-| 55–72 s | Reprice the original WETH route one block later. Show when the outcome becomes available to recall. |
-| 72–85 s | Open a research card in Findings, show its decision report and show the broker response when the model stops. |
-
-## How to try it
-
-The [EdgeForager repository](https://github.com/weijianzhg/edgeforager) is private during the competition. Judges can request temporary read access. I plan to release it after the challenge closes. Use a fresh profile on a machine with OpenClaw, NVIDIA OpenShell, the configured local models and access to the selected data feeds. The demo includes the archived public quotes for the follow-up. The paired comparison needs access to the Base network. Run the CLI directly from the repository after the environment check.
-
-```bash
-# From the repository root
-./install.sh --check
-./edgeforager setup --non-interactive --model inkling-2-mini
-./edgeforager verify --suite demo
-./edgeforager dashboard
+```json
+{
+  "size_weth": 0.07,
+  "verdict": "REVIEW",
+  "probes": {
+    "network": { "supervisor_denied": true },
+    "snapshot": { "write_blocked": true }
+  }
+}
 ```
 
-For the separate paired-request and sandbox checks, run `./edgeforager verify --suite m1` and `./edgeforager verify --suite m2`. Inspect local evidence under `~/.edgeforager/state/audit/`.
+### OpenShell feedback
 
-## Credits and prior work
+The supervisor log let me distinguish a policy denial from a network outage. Matching the right event meant parsing timestamps, destinations and log text. I’d like a way to retrieve the decision and matching policy rule by request ID so I can test permissions on every build.
 
-I used OpenAI ImageGen to create Mo, the little scout in a pocket universe. The project builds on OpenClaw, its OpenShell sandbox plugin, NVIDIA OpenShell and llama.cpp. Public inputs include Base mainnet, Base Status, Yahoo Finance, Polymarket Gamma and Hacker News via Algolia. The historical Base quote archive comes from my earlier DEX research. The EdgeForager work for this challenge combines the two sandbox policies, local model integration, research tools, validation, outcome tracking and dashboard.
+## Setup
+
+**Try the desktop dashboard.** The [latest public release](https://github.com/weijianzhg/edgeforager/releases/latest) includes installers for Linux, macOS and Windows. Follow the [two commands for your platform](https://github.com/weijianzhg/edgeforager#install-and-get-started) and choose an OpenClaw model and ticker. The dashboard refreshes quotes every five minutes and runs analysis on demand.
+
+**Reproduce the autonomous workflow.** Start with the [Linux analyst guide](https://github.com/weijianzhg/edgeforager/blob/main/docs/getting-started.md#from-live-quotes-to-a-research-card). You’ll need a connected OpenShell gateway, OpenClaw and a configured model.
+
+1. From the prepared project directory, run `./edgeforager dashboard --preview`. In **Findings**, choose CRWV and QQQ as data feeds, save and refresh the quotes.
+2. Select **Add research and phone alerts** and follow the profile setup. In **Settings → Private instructions**, ask “Is CoreWeave falling faster than QQQ?”
+3. Copy **Run one scan** into a second terminal. Follow **Activity**, then open the card in **Findings**. Live prices will differ from the recording. [Telegram](https://github.com/weijianzhg/edgeforager/blob/main/docs/telegram.md) is optional.
+
+**Try a historical check without a GPU.** On Linux with [Rust and the build tools](https://github.com/weijianzhg/edgeforager/blob/main/docs/rust-install.md#ubuntu-build-tools), run this from a source checkout.
+
+```bash
+./install.sh --check --replay
+./edgeforager backtest --idea config/ideas/small-gap.json \
+  --holdout-from 2026-12-05T00:45:00Z --as-of 2026-12-05T00:47:00Z
+```
+
+Look under `strategy` for one signal, one observed follow-up and zero positive follow-ups. A minute later, the gap no longer covered estimated costs. This exercises the replay engine independently of OpenClaw and OpenShell.
+
+## Credits and disclosures
+
+I built EdgeForager for this challenge using OpenClaw, NVIDIA OpenShell and llama.cpp. On the Spark I ran Meta Muse Glimmer 1.5 30B locally for the CoreWeave scan, with NVIDIA Nemotron 3.5 Decision 8B for triage. The permission test used Inkling 2 Mini. The stock quotes came from Yahoo Finance. The archived Base quotes came from my earlier DEX research. See the [dependencies](https://github.com/weijianzhg/edgeforager/blob/main/Cargo.lock) and [third-party credits](https://github.com/weijianzhg/edgeforager/blob/main/CONTRIBUTING.md#third-party-terms). Local inference requires no paid API. Optional EC2 hosting and Amazon Bedrock inference can incur charges.
+
+I used OpenAI tools for development, the mascot, editing and this write-up. I recorded the narration in one take and used DeepFilterNet, Whisper and FFmpeg for audio cleanup, caption timing and video production.

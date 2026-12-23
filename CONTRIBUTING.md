@@ -69,12 +69,4 @@ Use [GitHub Releases](https://github.com/weijianzhg/edgeforager/releases) in thi
 2. The [desktop release workflow](.github/workflows/release.yml) builds both x64 and ARM64 on Linux, macOS and Windows. It tests fresh installs, upgrades and corrupt downloads. A tag creates a **draft** after all checks pass. Pull requests touching release tooling exercise the same packaging without release permissions.
 3. Review the notes, five executables (the Mac build is universal), both installers, `LICENSES.txt` and `SHA256SUMS`. Check the tag and commit. Publish the draft as the latest release only when ready. Fix a published build with a new version.
 
-Private releases use the signed-in GitHub CLI. When opening the repository, review previous releases and artifacts for public distribution. After switching visibility, test the following anonymous downloads from a clean account and use them for the README install lines. The setup lines stay the same.
-
-```bash
-curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/install.sh | bash
-```
-
-```powershell
-Invoke-RestMethod https://github.com/weijianzhg/edgeforager/releases/latest/download/install.ps1 | Invoke-Expression
-```
+After publishing, test the [README installation commands](README.md#install-and-get-started) from a clean account without GitHub credentials. Check that each installer selects the right asset and verifies its checksum. Keep setup separate so users can install before configuring OpenClaw.

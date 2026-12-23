@@ -2,11 +2,13 @@
 
 <a href="docs/mascot.md"><img align="right" src="src/assets/mo-solo.png" width="104" alt="Mo, the EdgeForager scout"></a>
 
-**EdgeForager is a self-hosted tool for market research.** Ask a question and get a research card with sources, the strongest objection and a suggested next check. Each card links to the quotes and news the analyst saw, so you can check the reasoning even after prices change.
+**EdgeForager is a free, open-source AI agent that looks for an edge across markets.** Give it a question like “Is CoreWeave falling faster than QQQ?” The Linux analyst can work around the clock, check each lead against your rules and send you a Telegram alert. Each research card includes the original evidence, the strongest objection and what to check next.
+
+Run it on your own GPU with local models or on a Linux server such as EC2. Follow stocks, ETFs, commodities, crypto and prediction markets. You can modify the code under the [Apache 2.0 licence](LICENSE).
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders.
 
-[Quick start](#install-and-get-started) · [Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
+[Install the dashboard](#install-and-get-started) · [Run autonomous scans](#how-a-market-scan-works) · [Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
 
 ## From a quote to an alert
 
@@ -36,25 +38,27 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
 
 ## Install and get started
 
-Use the latest [GitHub Release](https://github.com/weijianzhg/edgeforager/releases). With [GitHub CLI](https://cli.github.com/) signed in to an account with repository access, run the two lines for your computer. If there is no release yet, use the [development build](docs/desktop.md#development-builds).
+For **live quotes and analysis on demand**, run the two commands for your system in order. The first downloads the desktop installer from the [latest public GitHub release](https://github.com/weijianzhg/edgeforager/releases/latest). No GitHub account, CLI or source checkout is required. The second starts setup and needs [OpenClaw](https://docs.openclaw.ai/install).
+
+For **scheduled scans and Telegram alerts**, go directly to the [Linux analyst guide](docs/getting-started.md#from-live-quotes-to-a-research-card). This workflow uses OpenClaw and a connected NVIDIA OpenShell gateway.
 
 **Linux and macOS**
 
 ```bash
-gh release download -R weijianzhg/edgeforager -p install.sh -O - | bash
+curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/install.sh | bash
 ~/.local/share/edgeforager-live/edgeforager live --setup
 ```
 
 **Windows PowerShell**
 
 ```powershell
-gh release download -R weijianzhg/edgeforager -p install.ps1 -O - | Out-String | Invoke-Expression
+Invoke-RestMethod https://github.com/weijianzhg/edgeforager/releases/latest/download/install.ps1 | Invoke-Expression
 & "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live --setup
 ```
 
-The first line installs the [desktop build](docs/desktop.md) for your processor under your account. The second starts setup.
+The [installer](docs/desktop.md) selects the x64 or ARM64 binary, verifies its SHA-256 checksum and installs it under your account.
 
-Setup guides you through reusing your OpenClaw model or connecting a local model or hosted provider. Approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
+Setup guides you through reusing your OpenClaw model or connecting a local model or hosted provider. Hosted models and cloud infrastructure can incur charges. Approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
 
 **Bookmark the private dashboard link** on the completion screen. It stays the same after a restart. You can close the terminal. The [live dashboard](docs/desktop.md#manage-the-dashboard) refreshes the quote every five minutes and only calls a model when you ask.
 
