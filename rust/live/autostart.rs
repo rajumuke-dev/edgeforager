@@ -43,7 +43,7 @@ pub(super) fn configure(setting: Setting) -> Result<&'static str> {
     match setting {
         Setting::On => {
             let profile = std::path::absolute(home())?;
-            super::dashboard::check_setup(&profile)?;
+            super::dashboard::read_report(&profile)?;
             fs::create_dir_all(path.parent().unwrap())?;
             register(&path, &env::current_exe()?, &profile)?;
             ensure!(path.is_file(), "Startup item was not created.");
@@ -124,16 +124,11 @@ fn register(path: &Path, exe: &Path, profile: &Path) -> Result<()> {
 #[cfg(windows)]
 fn register(path: &Path, exe: &Path, profile: &Path) -> Result<()> {
     // Give the shortcut literal paths, never interpolate them into a shell command.
-    let powershell = PathBuf::from(env::var_os("SystemRoot").context("Cannot find Windows")?)
-        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let status = std::process::Command::new(powershell)
+    let status = super::powershell()?
         .env("EF_LINK", path)
         .env("EF_PROGRAM", exe)
         .env("EF_PROFILE", profile)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
+        .arg(
             r#"
             $ErrorActionPreference = 'Stop'
             $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:EF_LINK)
@@ -143,7 +138,7 @@ fn register(path: &Path, exe: &Path, profile: &Path) -> Result<()> {
             $link.WindowStyle = 7
             $link.Save()
         "#,
-        ])
+        )
         .status()?;
     ensure!(
         status.success(),

@@ -1,9 +1,9 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-set "binary=edgeforager.exe"
+cd /d "%~dp0" || goto fail
+set "binary=.\edgeforager.exe"
 if exist Cargo.toml (
-    cargo build --release --locked --bin edgeforager || goto fail
+    cargo build --release --locked --target-dir target --bin edgeforager || goto fail
     set "binary=target\release\edgeforager.exe"
 )
 "%binary%" live --help >nul || (

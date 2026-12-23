@@ -2,7 +2,7 @@
 
 ## Install the package
 
-Choose a trusted build for your operating system and processor. For GitHub Actions downloads, unzip the download and extract the inner `.tar.gz`. Keep the files together. Run **Install** under your own account. It verifies that the executable runs and copies it to your account. You can install without OpenClaw, credentials or a model.
+Choose a trusted build for your operating system and processor. For [GitHub Actions downloads](https://github.com/weijianzhg/edgeforager/actions/workflows/ci.yml), open a successful build and choose the matching artifact. Unzip the download and extract the inner `.tar.gz`. Keep the files together. Run **Install** under your own account. It verifies that the executable runs and copies it to your account. You can install without OpenClaw, credentials or a model.
 
 | System | Install | Run setup separately |
 |---|---|---|
@@ -50,7 +50,7 @@ Use the following command for your platform, replacing `status` with another act
 
 Use the same bookmark after a restart. With automatic startup on, sign in to your desktop and open the bookmark. Otherwise run `live start` first. Use `live status` to recover the link while the dashboard is running. Sign-in resumes quote checks without starting a model server or sending a model request.
 
-If another app is using the saved port, EdgeForager keeps the bookmark and waits for you to retry. Close the conflicting app, run `live start` and confirm the dashboard is running before using the bookmark.
+If another app is using the saved port, EdgeForager keeps your bookmark. If you were changing models or tickers, it also keeps the previous working setup. Close the conflicting app, run `live start` and confirm the dashboard is running before using the bookmark. Run setup again to apply a change that failed.
 
 This setting applies to your account. It uses an XDG desktop autostart entry on Linux, a LaunchAgent on macOS or a Startup shortcut on Windows. Your operating system can block a startup item. Check your login settings if the dashboard stays stopped. A headless Linux session or a machine still at the login screen needs a separate service. Checks pause during sleep.
 

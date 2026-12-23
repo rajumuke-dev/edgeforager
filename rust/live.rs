@@ -52,27 +52,36 @@ struct Choice {
     symbol: String,
 }
 
+#[cfg(windows)]
+fn powershell() -> Result<Command> {
+    let windows = std::env::var_os("SystemRoot").context("Cannot find Windows")?;
+    let mut command = Command::new(
+        std::path::PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    );
+    command.args(["-NoProfile", "-NonInteractive", "-Command"]);
+    Ok(command)
+}
+
+#[cfg(windows)]
+const GPU_QUERY: &str =
+    "@((Get-CimInstance Win32_VideoController).Name) -match 'NVIDIA|Radeon|Intel.*Arc'";
+
 fn gpu_detected() -> bool {
     #[cfg(target_os = "macos")]
     if cfg!(target_arch = "aarch64") {
         return true;
     }
     #[cfg(target_os = "windows")]
-    let result = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "(Get-CimInstance Win32_VideoController).Name -match 'NVIDIA|Radeon|Intel.*Arc'",
-        ])
-        .output();
+    // Match an array even with a single adapter. Scalar -match prints
+    // "False" on a miss, which would look like a detected device.
+    let result = powershell().and_then(|mut cmd| Ok(cmd.arg(GPU_QUERY).output()?));
     #[cfg(not(target_os = "windows"))]
     let result = Command::new("nvidia-smi").arg("-L").output();
     #[cfg(target_os = "linux")]
     if std::path::Path::new("/dev/kfd").exists() {
         return true;
     }
-    result.is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+    result.is_ok_and(|out| out.status.success() && !out.stdout.trim_ascii().is_empty())
 }
 
 fn openclaw_command() -> Result<Command> {
@@ -285,7 +294,8 @@ impl Live {
             return dashboard::run(action);
         }
         let one_off = self.model.is_some() || self.symbol.is_some();
-        let path = home().join("live.json");
+        let profile = home();
+        let path = profile.join("live.json");
         if !self.setup && !self.check && self.model.is_none() && !path.try_exists()? {
             anyhow::bail!("Run Setup first, or use edgeforager live --setup.");
         }
@@ -367,8 +377,7 @@ impl Live {
         let report = json!({"model":choice.model,"symbol":choice.symbol,"source":"query1.finance.yahoo.com","quote":data,"analysis":answer});
         if self.setup {
             eprintln!("\n  3 / 3   Starting your dashboard…");
-            save_json(&path, &report)?;
-            let url = dashboard::start()?;
+            let url = dashboard::save_and_start(&profile, &report)?;
             let startup = autostart::prompt().unwrap_or_else(|error| {
                 eprintln!("Could not confirm automatic startup. {error:#}");
                 "check with live autostart status"
@@ -410,6 +419,24 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn windows_gpu_guidance_checks_single_and_multiple_adapters() -> Result<()> {
+        for (names, expected) in [
+            ("'Intel UHD Graphics'", false),
+            ("'NVIDIA GeForce'", true),
+            ("'Intel UHD Graphics','AMD Radeon'", true),
+        ] {
+            let script = format!(
+                "function Get-CimInstance {{ foreach ($name in @({names})) {{ [pscustomobject]@{{Name=$name}} }} }}; {GPU_QUERY}"
+            );
+            let out = powershell()?.arg(script).output()?;
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(!out.stdout.trim_ascii().is_empty(), expected);
+        }
+        Ok(())
+    }
+
     #[test]
     fn gpu_changes_guidance_without_removing_alternatives() -> Result<()> {
         let catalog = json!({"models":[

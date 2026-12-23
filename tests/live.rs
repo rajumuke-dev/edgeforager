@@ -12,25 +12,35 @@ fn install_and_setup_are_separate() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path();
     let exe = format!("edgeforager{}", std::env::consts::EXE_SUFFIX);
-    fs::copy(env!("CARGO_BIN_EXE_edgeforager"), path.join(&exe))?;
     #[cfg(windows)]
     let (installer, setup, dest) = ("Install.cmd", "Setup.cmd", "Programs/EdgeForager");
     #[cfg(unix)]
     let (installer, setup, dest) = ("install.sh", "setup.sh", ".local/share/edgeforager-live");
     fs::copy(installer, path.join(installer))?;
     fs::copy(setup, path.join(setup))?;
-    let search = std::env::join_paths(std::iter::once(path.to_owned()).chain(
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
-    ))?;
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_edgeforager"));
+    let search = std::env::join_paths(
+        [path.to_owned(), binary.parent().unwrap().to_owned()]
+            .into_iter()
+            .chain(std::env::split_paths(
+                &std::env::var_os("PATH").unwrap_or_default(),
+            )),
+    )?;
     let launch = |file: &str| {
         let mut cmd = Command::new(path.join(file));
         cmd.current_dir(path)
             .env("HOME", path)
+            .env("CI", "1")
             .env("LOCALAPPDATA", path)
             .env("EDGEFORAGER_HOME", path)
             .env("PATH", &search);
         cmd
     };
+    assert!(!launch(setup).output()?.status.success());
+    // An incomplete package must not pick up another copy from PATH.
+    assert!(!launch(installer).output()?.status.success());
+    assert!(!path.join(dest).join(&exe).exists());
+    fs::copy(binary, path.join(&exe))?;
     let installed = launch(installer).output()?;
     assert!(installed.status.success(), "{installed:?}");
     assert!(!String::from_utf8_lossy(&installed.stderr).contains("OpenClaw"));
@@ -136,10 +146,11 @@ fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Res
             .output()
     };
     assert!(!live("start")?.status.success());
-    fs::write(
-        dir.path().join("live.json"),
-        r#"{"model":"loop/test","symbol":"NVDA","analysis":"<script>bad</script>","quote":{"symbol":"NVDA","price":42,"change_pct":1}}"#,
-    )?;
+    let report = dir.path().join("live.json");
+    let original = r#"{"model":"loop/test","symbol":"NVDA","analysis":"<script>bad</script>","quote":{"symbol":"NVDA","price":42,"previous_close":41.58,"change_pct":1}}"#;
+    fs::write(&report, r#"{"analysis":"incomplete"}"#)?;
+    assert!(!live("start")?.status.success());
+    fs::write(&report, original)?;
     let start = live("start")?;
     assert!(start.status.success(), "{start:?}");
     assert_eq!(start.stdout, live("status")?.stdout);
@@ -164,6 +175,16 @@ fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Res
     assert!(fetch("GET", "/", &host)?.contains("404"));
     assert!(fetch("GET", url.path(), "example.org")?.contains("404"));
     assert!(fetch("POST", url.path(), &host)?.contains("404"));
+    // An unreadable report must not kill the listener or render invalid fields.
+    for invalid in ["{".to_owned(), original.replace("42", r#""<script>""#)] {
+        fs::write(&report, invalid)?;
+        let error = fetch("GET", url.path(), &host)?;
+        assert!(error.starts_with("HTTP/1.0 503") || error.starts_with("HTTP/1.1 503"));
+        assert!(!error.contains("<script>"));
+    }
+    fs::write(&report, original)?;
+    assert!(fetch("GET", url.path(), &host)?.contains("NVDA"));
+    assert_eq!(live("status")?.stdout, start.stdout);
     assert!(live("stop")?.status.success());
     assert!(!live("status")?.status.success());
     assert!(TcpStream::connect(&host).is_err());
@@ -171,8 +192,8 @@ fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Res
     // A bookmark must survive an immediate restart and a reconfigured report.
     assert_eq!(live("start")?.stdout, start.stdout);
     fs::write(
-        dir.path().join("live.json"),
-        r#"{"model":"loop/test","symbol":"AAPL","analysis":"New answer","quote":{"symbol":"AAPL","price":57,"change_pct":2}}"#,
+        &report,
+        r#"{"model":"loop/test","symbol":"AAPL","analysis":"New answer","quote":{"symbol":"AAPL","price":57,"previous_close":55.88,"change_pct":2}}"#,
     )?;
     assert!(fetch("GET", url.path(), &host)?.contains("AAPL"));
     assert!(live("stop")?.status.success());
@@ -235,7 +256,7 @@ fn startup_is_opt_in_and_reversible_for_this_user() -> anyhow::Result<()> {
     assert!(!startup("on")?.status.success());
     assert!(!item.exists());
     let saved = profile.join("live.json");
-    let report = r#"{"model":"loop/test","symbol":"NVDA","analysis":"example"}"#;
+    let report = r#"{"model":"loop/test","symbol":"NVDA","analysis":"example","quote":{"symbol":"NVDA","price":42,"previous_close":41.58,"change_pct":1}}"#;
     fs::write(&saved, report)?;
     for setting in ["status", "on", "on", "status", "off", "off", "status"] {
         let before = item.exists();

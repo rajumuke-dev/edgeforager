@@ -7,7 +7,7 @@ Start with a live public quote on your own computer. The full private analyst an
 | Your environment | Where to start | What to look for |
 |---|---|---|
 | Linux, Windows or macOS | [Install and choose an OpenClaw model](desktop.md) | A private localhost link to a running quote dashboard and an analysis from your model |
-| Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#install-and-get-started) with `./install.sh --developer` | A timestamped quote in **Findings** |
+| Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#full-linux-dashboard-and-private-analyst) with `./install.sh --developer` | A timestamped quote in **Findings** |
 | Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
 | Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |
 | Existing Ubuntu EC2 instance | [Use the prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) with KVM access and `./install.sh --developer`, or [build from source](#prepare-a-fresh-ubuntu-ec2-instance) | A quote on the [forwarded dashboard](ec2-developer.md#open-the-dashboard) |
@@ -18,7 +18,7 @@ For the Linux sandbox workflow, choose a [local model or endpoint](#local-infere
 
 ## From live quotes to a research card
 
-The [Ubuntu quick start](../README.md#install-and-get-started) needs a regular systemd user session with access to `/dev/kvm`. The installer reuses a connected OpenShell gateway or installs one in your home directory. Allow outbound access for downloads, sandbox images and feeds. If setup fails, [check KVM and gateway access](ec2-developer.md#if-the-host-isnt-ready).
+The [Ubuntu quick start](../README.md#full-linux-dashboard-and-private-analyst) needs a regular systemd user session with access to `/dev/kvm`. The installer reuses a connected OpenShell gateway or installs one in your home directory. Allow outbound access for downloads, sandbox images and feeds. If setup fails, [check KVM and gateway access](ec2-developer.md#if-the-host-isnt-ready).
 
 1. In **Findings**, look for **Latest public snapshot**. The first image download can take a few minutes. Use **Choose data feeds** to review the public request preview before saving. Providers can see symbols, search terms and timing.
 2. For a new profile, expand **Add research and phone alerts**. Choose an [installed local model](linux-gpu.md) or [configure Bedrock access](#amazon-bedrock). Click **Copy · Create profile** and run the command in a second terminal in the same checkout. Keep both terminals on the same host and profile.

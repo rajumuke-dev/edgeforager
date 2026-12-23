@@ -8,7 +8,7 @@ Use [native GPU setup](linux-gpu.md) to verify an installed local model and open
 
 ## Ubuntu build tools
 
-For the [Ubuntu quick start](../README.md#install-and-get-started), install the following packages if missing.
+For the [Ubuntu quick start](../README.md#full-linux-dashboard-and-private-analyst), install the following packages if missing.
 
 ```bash
 sudo apt-get update

@@ -89,22 +89,40 @@ fn running(profile: &Path) -> Option<String> {
         .then(|| format!("http://127.0.0.1:{port}/{key}/"))
 }
 
-pub(super) fn check_setup(profile: &Path) -> Result<()> {
+pub(super) fn read_report(profile: &Path) -> Result<Value> {
     let report = read_json(profile.join("live.json")).context("Run setup first.")?;
+    let quote = &report["quote"];
     ensure!(
-        report["analysis"].is_string(),
-        "Run setup to create a first analysis."
+        ["analysis", "symbol", "model"]
+            .iter()
+            .all(|key| report[key].as_str().is_some_and(|s| !s.trim().is_empty()))
+            && quote["symbol"] == report["symbol"]
+            && ["price", "previous_close", "change_pct"]
+                .iter()
+                .all(|key| quote[key].is_number()),
+        "Invalid live report. Run setup again."
     );
-    Ok(())
+    Ok(report)
 }
 
-pub(super) fn start() -> Result<String> {
-    let profile = home();
-    check_setup(&profile)?;
-    if let Some(url) = running(&profile) {
+pub(super) fn save_and_start(profile: &Path, report: &Value) -> Result<String> {
+    let path = profile.join("live.json");
+    // On reconfiguration, first verify that the existing bookmark can be
+    // served. The running dashboard reads the new report on the next request.
+    if read_report(profile).is_ok() {
+        let url = start(profile).context("Could not apply setup. Previous settings kept.")?;
+        save_json(path, report)?;
         return Ok(url);
     }
-    let saved = saved_session(&profile)?;
+    save_json(path, report)?;
+    start(profile)
+}
+
+fn start(profile: &Path) -> Result<String> {
+    if let Some(url) = running(profile) {
+        return Ok(url);
+    }
+    let saved = saved_session(profile)?;
     let mut command = Command::new(std::env::current_exe()?);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -129,14 +147,14 @@ pub(super) fn start() -> Result<String> {
     }
     let mut child = command
         .args(["live", "serve"])
-        .current_dir(&profile)
+        .current_dir(profile)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
     for _ in 0..100 {
         thread::sleep(Duration::from_millis(50));
-        if let Some(url) = running(&profile) {
+        if let Some(url) = running(profile) {
             return Ok(url);
         }
         if child.try_wait()?.is_some() {
@@ -162,7 +180,11 @@ pub(super) fn run(action: Action) -> Result<()> {
         Action::Autostart { setting } => {
             println!("Start at sign-in · {}", autostart::configure(setting)?)
         }
-        Action::Start => println!("{}", start()?),
+        Action::Start => {
+            let profile = home();
+            read_report(&profile)?;
+            println!("{}", start(&profile)?);
+        }
         Action::Status => println!(
             "{}",
             running(&home()).context("Dashboard is stopped. Use live start.")?
@@ -200,8 +222,7 @@ fn serve(profile: &Path) -> Result<()> {
         // SAFETY: the server runs without a console and uses no terminal I/O.
         windows_sys::Win32::System::Console::FreeConsole();
     }
-    check_setup(profile)?;
-    let report = profile.join("live.json");
+    read_report(profile)?;
     if running(profile).is_some() {
         return Ok(());
     }
@@ -226,11 +247,11 @@ fn serve(profile: &Path) -> Result<()> {
     let proof = digest(&own.key);
     let latest = Arc::new(Mutex::new(Value::Null));
     let updates = latest.clone();
-    let saved = report.clone();
+    let saved = profile.to_owned();
     thread::spawn(move || {
         loop {
             thread::sleep(Duration::from_secs(300));
-            if let Ok(data) = read_json(&saved)
+            if let Ok(data) = read_report(&saved)
                 && let Some(symbol) = data["symbol"].as_str()
                 && let Ok(quote) = super::quote(symbol)
             {
@@ -251,10 +272,14 @@ fn serve(profile: &Path) -> Result<()> {
         let response = if valid && request.url() == "/health" {
             Response::from_string(proof.clone())
         } else if valid && request.url() == path {
-            let report = read_json(&report)?;
-            Response::from_string(page(&report, &latest.lock().unwrap())).with_header(
-                Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap(),
-            )
+            match read_report(profile) {
+                Ok(report) => Response::from_string(page(&report, &latest.lock().unwrap()))
+                    .with_header(
+                        Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap(),
+                    ),
+                Err(_) => Response::from_string("Dashboard data unavailable. Run setup again.")
+                    .with_status_code(503),
+            }
         } else {
             Response::from_string("Not found").with_status_code(404)
         };
@@ -305,4 +330,28 @@ fn page(report: &Value, latest: &Value) -> String {
         original = initial["price"],
         analysis = escape(&report["analysis"])
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn failed_reconfiguration_preserves_the_previous_report() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let profile = dir.path();
+        let original = json!({
+            "model":"local/first", "symbol":"CRWV", "analysis":"first result",
+            "quote":{"symbol":"CRWV", "price":52.015, "previous_close":54.86, "change_pct":-5.19}
+        });
+        save_json(profile.join("live.json"), &original)?;
+        // Reject a damaged bookmark before launching any child process.
+        save_json(profile.join("live-session.json"), &json!({}))?;
+        let mut replacement = original.clone();
+        replacement["model"] = json!("local/second");
+        assert!(save_and_start(profile, &replacement).is_err());
+        assert_eq!(read_report(profile)?, original);
+        Ok(())
+    }
 }
