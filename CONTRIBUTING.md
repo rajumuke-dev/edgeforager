@@ -60,3 +60,21 @@ Submit only material you have the right to contribute. For third-party code or d
 ## Third-party terms
 
 EdgeForager’s original code and documentation use the [Apache License 2.0](LICENSE). The embedded [Inter](rust/web/inter-OFL.txt), [JetBrains Mono](rust/web/jetbrainsmono-OFL.txt) and [Source Serif 4](rust/web/sourceserif4-OFL.txt) fonts include their Open Font Licenses. Third-party software, model weights and market data remain subject to their own terms. Check the relevant provider’s permissions before collecting or redistributing data.
+
+## Release the desktop dashboard
+
+Use [GitHub Releases](https://github.com/weijianzhg/edgeforager/releases) in this repository. Keep CI artifacts for development and EC2 trials.
+
+1. Choose a tested commit on `main`. Check the version in `Cargo.toml` and `Cargo.lock`. Push the matching new `vMAJOR.MINOR.PATCH` tag on that commit.
+2. The [desktop release workflow](.github/workflows/release.yml) builds both x64 and ARM64 on Linux, macOS and Windows. It tests fresh installs, upgrades and corrupt downloads. A tag creates a **draft** after all checks pass. Pull requests touching release tooling exercise the same packaging without release permissions.
+3. Review the notes, six executables, both installers and `SHA256SUMS`. Check the tag and commit. Publish the draft as the latest release only when ready. Fix a published build with a new version.
+
+Private releases use the signed-in GitHub CLI. When opening the repository, review previous releases and artifacts for public distribution. After switching visibility, test the following anonymous downloads from a clean account and use them for the README install lines. The setup lines stay the same.
+
+```bash
+curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/install.sh | bash
+```
+
+```powershell
+Invoke-RestMethod https://github.com/weijianzhg/edgeforager/releases/latest/download/install.ps1 | Invoke-Expression
+```

@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Features and dashboard](features.md) · [FAQ](faq.md) · [Troubleshooting](#troubleshooting)
 
-Start with a live public quote on your own computer. The full private analyst and dashboard use a Linux host. Choose a setup below, then run commands from the repository root or the extracted package directory.
+Start with a live public quote on your own computer. The full private analyst and dashboard use a Linux host. The desktop installer works from any directory. Run analyst commands from the repository root or the extracted Linux package.
 
 | Your environment | Where to start | What to look for |
 |---|---|---|

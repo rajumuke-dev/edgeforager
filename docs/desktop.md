@@ -2,6 +2,14 @@
 
 ## Install the package
 
+Use the [two commands in the README](../README.md#install-and-get-started) from any directory. They install the live dashboard for x64 or ARM64 on Linux (built on Ubuntu 24.04), macOS or Windows. For Linux research cards and Telegram alerts, use the [analyst guide](getting-started.md#from-live-quotes-to-a-research-card).
+
+Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login` if needed. Private releases require repository read access. The first command runs the installer from the latest published release. To inspect it first, download `install.sh` or `install.ps1` from [Releases](https://github.com/weijianzhg/edgeforager/releases) and read it before running it. Use only a release you trust.
+
+The installer verifies the matching executable against the SHA-256 embedded in that release's installer, checks that it runs, then installs it in your account. It leaves your shell settings, models, dashboard configuration and startup preference alone. You can install before adding OpenClaw. To upgrade, stop the dashboard with `live stop`, repeat the install line and run `live start` to keep your settings.
+
+### Development builds
+
 Choose a trusted build for your operating system and processor. For [GitHub Actions downloads](https://github.com/weijianzhg/edgeforager/actions/workflows/ci.yml), open a successful build and choose the matching artifact. Unzip the download and extract the inner `.tar.gz`. Keep the files together. Run **Install** under your own account. It verifies that the executable runs and copies it to your account. You can install without OpenClaw, credentials or a model.
 
 | System | Install | Run setup separately |

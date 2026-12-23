@@ -36,12 +36,23 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
 
 ## Install and get started
 
-[Download and extract the package](docs/desktop.md#install-the-package) for your computer. In that folder, run **Install** once, then **Setup**.
+Use the latest [GitHub Release](https://github.com/weijianzhg/edgeforager/releases/latest). With [GitHub CLI](https://cli.github.com/) signed in to an account with repository access, run the two lines for your computer. If there is no release yet, use the [development build](docs/desktop.md#development-builds).
 
-| System | 1. Install | 2. Setup |
-| --- | --- | --- |
-| Linux and macOS | `./install.sh` | `./setup.sh` |
-| Windows | Open `Install.cmd` | Open `Setup.cmd` |
+**Linux and macOS**
+
+```bash
+gh release download -R weijianzhg/edgeforager -p install.sh -O - | bash
+~/.local/share/edgeforager-live/edgeforager live --setup
+```
+
+**Windows PowerShell**
+
+```powershell
+gh release download -R weijianzhg/edgeforager -p install.ps1 -O - | Out-String | Invoke-Expression
+& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live --setup
+```
+
+The first line installs the [desktop build](docs/desktop.md) for your processor under your account. The second starts setup.
 
 Setup guides you through reusing your OpenClaw model or connecting a local model or hosted provider. Approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
 
