@@ -853,9 +853,65 @@ function displayRunStatus([state, label, detail]) {
   if ($("run-label").textContent !== label) $("run-label").textContent = label;
   if ($("run-detail").textContent !== detail) $("run-detail").textContent = detail;
 }
+const hoursForm = $("hours-form"),
+  limitHours = $("hours-limit"),
+  startTime = $("hours-start"),
+  endTime = $("hours-end"),
+  saveHours = $("hours-save");
+let savedWindow, editingHours = false;
+function hoursInputs() {
+  startTime.disabled = endTime.disabled = !limitHours.checked;
+  const overnight = limitHours.checked && endTime.value && endTime.value < startTime.value;
+  $("hours-result").textContent = overnight ? "Ends the following day." : "";
+  endTime.setCustomValidity(limitHours.checked && startTime.value === endTime.value ?
+    "Choose different start and end times." : "");
+}
+hoursForm.oninput = () => {
+  editingHours = true;
+  hoursInputs();
+};
+function showHours({ hours, mode, scheduled, watching }) {
+  const w = hours.window;
+  $("hours-clock").textContent = "Research host time · " + hours.host_time;
+  $("hours-current").textContent = w ? w.start + " – " + w.end + " daily" : "No daily limit";
+  $("hours-state").textContent = mode !== "enabled" ? "Research is manually " + mode + "." :
+    !watching && (!scheduled || hosted) ? "Saving hours does not start a watcher." :
+    !hours.open ? "Outside working hours. Research can resume from " + w.start + "." :
+    w ? "Research is allowed until " + w.end + "." : "Research can run at any time.";
+  if (editingHours || (savedWindow !== undefined && savedWindow?.start === w?.start && savedWindow?.end === w?.end)) return;
+  savedWindow = w;
+  limitHours.disabled = saveHours.disabled = false;
+  limitHours.checked = Boolean(w);
+  startTime.value = w?.start || "08:00";
+  endTime.value = w?.end || "20:00";
+  hoursInputs();
+}
+hoursForm.onsubmit = async (event) => {
+  event.preventDefault();
+  if (pending || savedWindow === undefined) return;
+  pending = true;
+  controlVersion++;
+  saveHours.disabled = limitHours.disabled = startTime.disabled = endTime.disabled = true;
+  $("hours-result").textContent = "Saving…";
+  const nextWindow = limitHours.checked ? { start: startTime.value, end: endTime.value } : null;
+  try {
+    const a = await request("/api/research", { action: "hours", previous: savedWindow, window: nextWindow });
+    editingHours = false;
+    savedWindow = undefined;
+    showActivity(a);
+    $("hours-result").textContent = nextWindow ? "Working hours saved." : "Daily limit removed.";
+  } catch (error) {
+    $("hours-result").textContent = error.message;
+  } finally {
+    pending = false;
+    saveHours.disabled = limitHours.disabled = false;
+    startTime.disabled = endTime.disabled = !limitHours.checked;
+  }
+};
 function showActivity(a) {
+  showHours(a.research);
   displayRunStatus(researchStatus(a));
-  const { mode, scheduled, watching, workers, configured } = a.research;
+  const { mode, scheduled, watching, workers, configured, hours } = a.research;
   const busy = a.scans || a.study || (a.collecting && watching);
   const stopping = mode === "stopped" && (workers || watching || busy);
   const active = (scheduled && configured && !hosted) || watching || workers || busy;
@@ -866,6 +922,7 @@ function showActivity(a) {
   toggle.textContent =
     (hosted && !watching && mode !== "enabled" ? "Enable" : labels[action]) + " research";
   if (action === "pause") toggle.title = "Finish current work, then pause scans and studies.";
+  else if (!hours.open) toggle.title = "Allow research during working hours.";
   else if (watching) toggle.title = "Continue the current watcher.";
   else if (hosted) toggle.title = "Allow new runs from the terminal.";
   else
@@ -884,6 +941,9 @@ function showActivity(a) {
     status = busy
       ? "Pausing after the current work finishes…"
       : "Research paused. No new scans or studies will start.";
+  } else if (configured && !hours.open) {
+    status = busy ? "Working hours ended. Finishing cleanup…" :
+      "Outside working hours. Research is allowed from " + hours.window.start + " to " + hours.window.end + " daily.";
   } else if (a.scans) {
     status = "Mo is checking the latest snapshot…";
   } else if (a.study) {
