@@ -4,6 +4,10 @@
 
 ## Do I need a GPU or an AWS account?
 
+[Native live setup](desktop.md) recommends a local model when it detects a GPU and a hosted provider otherwise. Any available OpenClaw text route that supports one-shot inference can be tried. You can switch with `live --setup`.
+
+### What about the Linux dashboard?
+
 No. The [Ubuntu quick start](../README.md#install-and-get-started) fetches live quotes without either. If you don’t have access to a gateway or KVM, you can still [replay bundled quotes](getting-started.md#first-replay). For analysis, choose a [local model or endpoint](getting-started.md#local-inference) or [Amazon Bedrock](getting-started.md#amazon-bedrock).
 
 ## Can EdgeForager trade for me?
@@ -26,7 +30,7 @@ A recorded follow-up can answer what happened once. The verifier needs enough el
 
 ## Can I open the dashboard from another computer?
 
-On Windows or macOS, [use the desktop CLI](desktop.md#use-a-linux-host-for-live-research) to start or connect to the dashboard. You can also use a [private SSH tunnel](getting-started.md#ec2-over-ssh) and open [Findings](http://127.0.0.1:18895/) on your own computer. Keep the SSH session open and the dashboard port private. If the gateway fails to start, check [KVM and session access](ec2-developer.md#if-the-host-isnt-ready).
+For a live quote on Windows, macOS or Linux, [run the native CLI](desktop.md). For the full dashboard on a separate Linux host, use a [private SSH tunnel](getting-started.md#ec2-over-ssh) and open [Findings](http://127.0.0.1:18895/) on your own computer. Keep the SSH session open and the dashboard port private. If the gateway fails to start, check [KVM and session access](ec2-developer.md#if-the-host-isnt-ready).
 
 ## Can research continue after I close my laptop?
 

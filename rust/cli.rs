@@ -24,10 +24,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Cmd {
-    /// Open a private dashboard tunnel to a Linux host
-    Connect(crate::remote::Connect),
-    /// Run an EdgeForager command on a Linux host over SSH
-    Remote(crate::remote::Remote),
+    /// Guided live quote analysis through your OpenClaw models
+    Live(crate::live::Live),
     /// Set up a local profile, private mandate, model and optional notifications
     #[command(alias = "init")]
     Setup(Box<Setup>),
@@ -449,8 +447,8 @@ pub fn run() -> Result<()> {
         println!("{}", analyst::gpu_model(model.as_deref(), false)?);
         return Ok(());
     }
-    // Remote commands leave the client's local profile untouched.
-    if !matches!(args.command, Cmd::Connect(_) | Cmd::Remote(_)) {
+    // The portable live command never initializes a private analyst profile.
+    if !matches!(args.command, Cmd::Live(_)) {
         for dir in ["staged", "cards", "memory", "audit", "activity"] {
             fs::create_dir_all(state().join(dir))?
         }
@@ -473,8 +471,7 @@ pub fn run() -> Result<()> {
         None
     };
     match args.command {
-        Cmd::Connect(c) => c.run()?,
-        Cmd::Remote(c) => c.run()?,
+        Cmd::Live(args) => args.run()?,
         Cmd::Setup(a) => setup(*a)?,
         Cmd::Evidence { question, model } => {
             use std::io::Read;

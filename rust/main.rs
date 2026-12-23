@@ -1,6 +1,5 @@
 #[cfg(target_os = "linux")]
 mod analyst;
-#[cfg(target_os = "linux")]
 mod base;
 #[cfg(target_os = "linux")]
 mod cli;
@@ -14,16 +13,15 @@ mod dashboard;
 mod decisions;
 #[cfg(any(test, not(target_os = "linux")))]
 mod desktop;
-// The desktop CLI uses the offline subset of the shared host modules.
+// The portable CLI uses a subset of the shared host modules.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod evidence;
-#[cfg(target_os = "linux")]
 mod feed;
+mod live;
 #[cfg(target_os = "linux")]
 mod mandates;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod plan;
-mod remote;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod research;
 #[cfg(target_os = "linux")]
@@ -46,7 +44,6 @@ fn main() -> Result<()> {
 
 fn root() -> PathBuf {
     // Desktop packages keep the replay data next to the executable.
-    #[cfg(not(target_os = "linux"))]
     if env::var_os("EDGEFORAGER_ROOT").is_none()
         && let Ok(exe) = env::current_exe()
         && let Some(dir) = exe.parent()

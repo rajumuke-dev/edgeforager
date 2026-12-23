@@ -10,21 +10,20 @@ For a first pilot, invite **18 people**, six who normally use each of Linux, Win
 
 Give each participant the installation guide and the three tasks below. Observe the first attempt without coaching. Record where they get stuck, time to first verified card, time to switch and every step that needs help. Then offer the reproduction steps. Invite a second session the next day to check unattended work. The pilot measures usability. Report actual test counts separately.
 
-| Environment | What to try today | What counts as evidence |
-|---|---|---|
-| Linux, x86-64 and ARM64 | Clean install, offline replay, analyst, background schedule | Record each architecture and GPU or CPU setup separately |
-| Windows and macOS | [Native offline CLI](desktop.md) and a private connection to a Linux host | Record the desktop OS and architecture, browser and Linux host separately. Test a fresh package, model selection via SSH, disconnect and reconnect |
-| Linux VM or WSL | Check replay and sandbox prerequisites in the guest | Identify the guest and hypervisor. A Linux guest does not establish native desktop support |
-| Native Windows and macOS live hosting | Future porting targets | Mark native live hosting unavailable today. A remote dashboard proves client access only |
+## Task 1. Install and run a live check
 
-For native live hosting, start with the desktop replay checks. Then verify private file permissions, resource checks, process cancellation, guest execution and background scheduling on the actual OS. The current host uses [Unix permissions](../rust/analyst/model.rs), [Linux process paths](../rust/main.rs) and [Linux resource counters](../rust/analyst/resources.rs). A native host also needs a Linux-compatible worker for the sandbox. Track replay, analysis and unattended operation separately.
+Use the [native installer](desktop.md) on Linux, Windows and macOS. Include both GPU and CPU-only systems, fresh accounts and existing OpenClaw users. Record OS version, architecture, detected hardware, model server and OpenClaw version. Keep VM and native results separate.
 
-## Task 1. Get a result you can check
+1. Ask the participant to install the app, choose a model and explain where a public ticker will go. Cancel before the first call and verify no selection was saved.
+2. Repeat with consent. Confirm a timestamped quote and an answer from the selected model. Check the observation time separately from retrieval time. Disconnect the model and confirm a visible failure without a substitute.
+3. Try another available provider with `live --model provider/model`. Verify the saved choice on the next run. Use `live --setup` to change it permanently. Check that the original OpenClaw default and any private analyst configuration survive.
+4. Try missing OpenClaw, missing authentication, an unavailable local server and a machine with a GPU but no local models. Verify that setup explains how to proceed. Check that hosted runs require explicit consent.
 
-Ask the participant to replay the bundled quote, then find out whether an analyst would flag it. Can they explain which parts needed a model and where the question went?
+## Task 2. Compare model routes
 
-1. Follow [First replay on Linux](getting-started.md#first-replay) or the [desktop check](desktop.md#first-offline-check). Expect one signal, one observation and zero positive outcomes. This checks the host calculation only.
-2. Prepare [OpenClaw and OpenShell](getting-started.md#prepare-for-analyst-scans). Use synthetic data, local notifications and a fresh directory. Run the following in Bash on the Linux host. Use the same directory in every terminal. Replace the example with an available local chat model.
+For the native path compare two OpenClaw routes on the same ticker. Record changes in price and observation time between requests. For a controlled comparison of the **Linux OpenShell analyst**, use the same historical snapshot in a disposable profile with local notifications. The following steps apply only to that workflow.
+
+Prepare [OpenClaw and OpenShell](getting-started.md#prepare-for-analyst-scans). Use synthetic data, local notifications and a fresh directory. Run the following in Bash on the Linux host. Use the same directory in every terminal. Replace the example with an available local chat model.
 
 ```bash
 EDGEFORAGER_HOME="$(mktemp -d)" || exit 1
@@ -36,9 +35,9 @@ export EDGEFORAGER_HOME
 ./edgeforager run --asset-class crypto --block 66205625
 ```
 
-3. Check the saved card locally. Match `runtime.model_id`, `backend` and `model_alias` to the selection and confirm `fallback_used` is false. Check the actual tool result, snapshot citation, `sandbox_checks_matched` and validator outcome. A valid `REJECT` can pass. Record a failed tool call or invalid citation separately from the analyst's opinion.
+Check the saved card locally. Match `runtime.model_id`, `backend` and `model_alias` to the selection and confirm `fallback_used` is false. Check the actual tool result, snapshot citation, `sandbox_checks_matched` and validator outcome. A valid `REJECT` can pass. Record a failed tool call or invalid citation separately from the analyst's opinion.
 
-## Task 2. Try another model and switch back
+### Try another model and switch back
 
 Ask the participant to try B once, keep A as the default, then save B and switch back to A. Before each run, ask which provider will see the data and whether it could cost money. Compare the answer with the actual route.
 
@@ -50,7 +49,7 @@ Ask the participant to try B once, keep A as the default, then save B and switch
 | Managed model and [operator endpoint](private-model.md#set-up-an-operator-endpoint) | Alias discovery, streaming tool calls and leaving the operator's server running |
 | Local model and [Amazon Bedrock](getting-started.md#amazon-bedrock) | Explicit hosted consent, region selection and return to local inference |
 | Two Bedrock model IDs | Changing models within one provider |
-| Other requested providers, for example direct OpenAI, Anthropic or Google APIs | Record unmet demand by provider and model. Repeat this protocol when an adapter exists |
+| Other providers configured in OpenClaw | Exercise the native live route and record any unsupported capabilities separately from the sandbox workflow |
 
 An OpenAI-compatible loopback interface describes a protocol. It does not establish support for OpenAI or other hosted services. Check whether the operator forwards requests. **Bedrock sends prompts and tool results to AWS and may incur charges.** Only use a hosted model with permission and a spending limit. Use the linked synthetic probe first, then pass `--bedrock-region REGION` on each authorized hosted run or watch. Never put credentials in the test report.
 
@@ -75,7 +74,7 @@ For each new provider, test an unknown ID, unavailable model, missing credential
 
 Ask the participant to arrange a check while away, explain what happens if they close the laptop, find the last successful check and turn research off. Record the steps, any administrator help and whether they can tell when research is scheduled, running, waiting, failed or stopped.
 
-Use an awake test host, one enabled synthetic mandate, a working local model and approved public feeds. Check that the next two scans are due during the test. Keep external notifications off. Record a baseline timestamp in **Activity** before each trial.
+For native live use, schedule one public check under the user account and compare its output with a manual run. Verify that disabling the OS job stops future calls. For the Linux dashboard use an awake test host, one enabled synthetic mandate, a working local model and approved public feeds. Check that the next two scans are due during the test. Keep external notifications off. Record a baseline timestamp in **Activity** before each trial.
 
 | Trial | Evidence to look for |
 |---|---|

@@ -17,6 +17,18 @@ use std::{
 };
 const MAX: usize = 4_194_304;
 pub const BASE: &str = "mainnet.base.org";
+#[cfg(not(target_os = "linux"))]
+fn tls() -> Result<Arc<ClientConfig>> {
+    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    Ok(Arc::new(
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    ))
+}
+
+#[cfg(target_os = "linux")]
 fn tls() -> Result<Arc<ClientConfig>> {
     let mut roots = RootCertStore::empty();
     let file = std::fs::File::open(
@@ -329,7 +341,9 @@ fn price(ac: &str, sym: &str, v: &V) -> Result<V> {
             let times = row["timestamp"].as_array()?;
             let last = bars.len().checked_sub(1)?;
             if times.len() != bars.len()
-                || bars[last].as_f64().is_none()
+                // The current daily bar can be unfinished. The price comes
+                // from regularMarketPrice, only the preceding close is needed.
+                || !(bars[last].is_null() || bars[last].is_number())
                 || !(0..86400).contains(
                     &m["regularMarketTime"]
                         .as_i64()?
@@ -656,6 +670,8 @@ mod tests {
         let row = price("stocks", "XYZ", &v).unwrap();
         assert_eq!(row["prev_close"], 100.);
         assert_eq!(row["change_pct"], 1.);
+        v["chart"]["result"][0]["indicators"]["quote"][0]["close"][2] = V::Null;
+        assert_eq!(price("stocks", "XYZ", &v).unwrap()["prev_close"], 100.);
         v["chart"]["result"][0]["indicators"]["quote"][0]["close"][1] = V::Null;
         assert!(price("stocks", "XYZ", &v).is_err());
     }

@@ -2,11 +2,11 @@
 
 [README](../README.md) · [Features and dashboard](features.md) · [FAQ](faq.md) · [Troubleshooting](#troubleshooting)
 
-Use the desktop CLI for offline research or a Linux host for the full analyst and dashboard. Choose a setup below, then run commands from the repository root or the extracted package directory.
+Start with a live public quote on your own computer. The full private analyst and dashboard use a Linux host. Choose a setup below, then run commands from the repository root or the extracted package directory.
 
 | Your environment | Where to start | What to look for |
 |---|---|---|
-| Windows or macOS | [Build or unpack the native CLI](desktop.md) for offline research and SSH access | Replay a recorded quote locally, then connect to a Linux host for live analysis |
+| Linux, Windows or macOS | [Install and choose an OpenClaw model](desktop.md) | A timestamped public quote and interpretation from your selected model |
 | Ubuntu 24.04 with [Rust build tools](rust-install.md) and KVM | [Install from source](../README.md#install-and-get-started) with `./install.sh --developer` | A timestamped quote in **Findings** |
 | Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
 | Linux with a connected OpenShell gateway | [Preview public quotes](rust-install.md#public-quotes-without-setup) with `./install.sh --preview` | **Latest public snapshot** without a model call |
@@ -14,7 +14,7 @@ Use the desktop CLI for offline research or a Linux host for the full analyst an
 | New Amazon EC2 workspace | [Launch a temporary trial](ec2-launch.md) with your team’s launcher | A private dashboard and a live NVDA quote |
 | Linux with Rust and [build tools](rust-install.md) | [Replay the bundled quotes](#first-replay) without a GPU, model or gateway | One signal with a one-minute follow-up |
 
-For analysis, choose a [local model or endpoint](#local-inference) or [Amazon Bedrock](#amazon-bedrock). EC2 resources and Bedrock calls can incur charges. Hosted inference sends prompts and tool results to AWS, including any private data they contain.
+For the Linux sandbox workflow, choose a [local model or endpoint](#local-inference) or [Amazon Bedrock](#amazon-bedrock). EC2 resources and Bedrock calls can incur charges. Hosted inference sends prompts and tool results to AWS, including any private data they contain.
 
 ## From live quotes to a research card
 

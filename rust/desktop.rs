@@ -1,5 +1,5 @@
-//! Offline research runs here. Live commands explicitly address a Linux host.
-use crate::{evidence, plan::Settings, remote, research};
+//! The native CLI shares the same OpenClaw live workflow on all platforms.
+use crate::{evidence, plan::Settings, research};
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
 use std::io::{self, Read};
@@ -8,7 +8,7 @@ use std::io::{self, Read};
 #[command(
     name = "edgeforager",
     version,
-    about = "Offline market research and remote access to EdgeForager on Linux"
+    about = "Live market research through OpenClaw. Start with edgeforager live"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -26,10 +26,8 @@ enum Cmd {
         #[arg(long)]
         question: Option<String>,
     },
-    /// Open a private dashboard tunnel to a Linux host
-    Connect(remote::Connect),
-    /// Run an EdgeForager command on a Linux host over SSH
-    Remote(remote::Remote),
+    /// Guided live quote analysis through your OpenClaw models
+    Live(crate::live::Live),
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -56,8 +54,7 @@ fn execute(command: Cmd) -> Result<()> {
             );
             Ok(())
         }
-        Cmd::Connect(c) => c.run(),
-        Cmd::Remote(c) => c.run(),
+        Cmd::Live(args) => args.run(),
     }
 }
 

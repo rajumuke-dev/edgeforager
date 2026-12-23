@@ -24,6 +24,15 @@ num-bigint = "0.4"
 num-traits = "0.2"
 rayon = "1"
 unicode-casefold = "0.2"
+wait-timeout = "0.2"
+url = "2"
+httparse = "1"
+chunked_transfer = "1"
+roxmltree = "0.21"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rustls = {version="0.23",default-features=false,features=["ring","std","tls12"]}
+webpki-roots = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rand = "0.9"
@@ -31,9 +40,7 @@ base64 = "0.22"
 csv = "1"
 tiny_http = "0.12"
 uuid = {version="1",features=["v4"]}
-wait-timeout = "0.2"
 reqwest = {version="0.12",default-features=false,features=["json","blocking","rustls-tls-webpki-roots-no-provider","gzip"]}
-url = "2"
 libc = "0.2"
 unicode-normalization = "0.1"
 html-escape = "0.2"
@@ -43,9 +50,6 @@ aws-credential-types = "1"
 http = "1"
 rustls = {version="0.23",default-features=false,features=["aws_lc_rs","std","tls12"]}
 rustls-pemfile = "2"
-httparse = "1"
-chunked_transfer = "1"
-roxmltree = "0.21"
 qrcode = { version = "0.14", default-features = false }
 
 [profile.release]

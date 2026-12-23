@@ -10,7 +10,11 @@
 
 ## Install and get started
 
-**Windows or macOS?** [Install the desktop CLI](docs/desktop.md) to replay quotes, score panels and plan research locally. Connect to a Linux host for live analysis and unattended scans.
+**Linux, Windows and macOS** can [run live quote analysis with OpenClaw](docs/desktop.md) on the same machine. Setup suggests a local model when it detects a GPU, or a hosted provider otherwise. You choose the route and approve the first call.
+
+After [installing OpenClaw](https://docs.openclaw.ai/install), run `openclaw onboard` if needed. Open `Install.cmd` on Windows, `Install.command` on macOS or run `./install.sh --live` on Linux. Pick a model and a ticker to get your first result.
+
+### Full Linux dashboard and private analyst
 
 On Ubuntu 24.04 (x86_64 or ARM64), use a regular account with KVM access and the [build tools](docs/rust-install.md#ubuntu-build-tools). You can get live quotes without a GPU, model or AWS account.
 

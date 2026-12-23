@@ -28,10 +28,11 @@ jobs:
         run: |
           set -euo pipefail
           exe=edgeforager
+          setup=Install.command
           python=python3
-          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; python=python; fi
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=edgeforager.exe; python=python; setup=Install.cmd; fi
           mkdir -p target/desktop
-          cp "target/release/$exe" LICENSE docs/desktop.md target/desktop/
+          cp "target/release/$exe" "$setup" LICENSE docs/desktop.md target/desktop/
           cp -R config target/desktop/
           cd target/desktop
           export EDGEFORAGER_HOME="$PWD/test-profile"
@@ -40,7 +41,7 @@ jobs:
             | "$python" -c 'import json,sys; r=json.load(sys.stdin)["strategy"]; assert (r["signals"],r["observed"],r["positive"]) == (1,1,0)'
           "./$exe" evidence --question "Compare NVDA with QQQ"
           test ! -e test-profile
-          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" config LICENSE desktop.md
+          tar -czf "../EdgeForager-$RUNNER_OS-$RUNNER_ARCH.tar.gz" "$exe" "$setup" config LICENSE desktop.md
       - uses: actions/upload-artifact@v7
         with:
           name: EdgeForager-${{ runner.os }}-${{ runner.arch }}
@@ -59,6 +60,7 @@ jobs:
         run: |
           bash -n edgeforager
           bash -n install.sh
+          sh -n Install.command
           bash -n deploy/ec2/prepare-ubuntu.sh
           bash -n deploy/ec2/developer.sh
           bash -n deploy/ec2/trial.sh
