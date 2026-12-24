@@ -153,8 +153,30 @@ fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
         for key in ["stocks", "commodities", "event_ids", "rss", "topics"] {
             assert_eq!(m["settings"][key], json!([]));
         }
+        // The temporary profile has neither weights nor an OpenShell CLI.
+        // A continuous movement watch should start without loading a model.
+        let research = |action: &str| -> anyhow::Result<Value> {
+            Ok(client
+                .post(format!("{url}/api/research"))
+                .header("Origin", &url)
+                .header("X-EdgeForager", token)
+                .json(&json!({"action":action, "previous":"enabled"}))
+                .send()?
+                .error_for_status()?
+                .json::<Value>()?["research"]
+                .clone())
+        };
+        let started = research("start")?;
+        let stopped = research("stop")?;
+        assert_eq!(started["watching"], true);
+        assert_eq!(stopped["mode"], "stopped");
         let id = &m["id"];
-        let edited=change(json!({"action":"edit","id":id,"revision":m["revision"],"name":"My watch","question":"Custom question"}))?.error_for_status()?.json::<Value>()?;
+        let edited = change(json!({
+            "action":"edit","id":id,"revision":m["revision"],
+            "name":"My watch","question":"Custom question"
+        }))?
+        .error_for_status()?
+        .json::<Value>()?;
         let paused = change(
             json!({"action":"enable","id":id,"revision":edited["revision"],"enabled":false}),
         )?

@@ -804,7 +804,10 @@ async function update() {
     $("private-hint").textContent = currentModel ? "Model · " + currentModel : "Create a profile with ./edgeforager setup first.";
   }
   revision = data.activity.revision;
-  hosted = !movesOnly(data) && data.models.some((m) => m.id === data.model && m.backend === "bedrock");
+  const pricesOnly = movesOnly(data);
+  $("desk-title").textContent = pricesOnly ? "Prediction" : "Market";
+  $("desk-focus").textContent = pricesOnly ? "markets." : "research.";
+  hosted = !pricesOnly && data.models.some((m) => m.id === data.model && m.backend === "bedrock");
   if (lead !== undefined && data.lead && data.lead !== lead) {
     motion("found");
     clearTimeout(celebration);
