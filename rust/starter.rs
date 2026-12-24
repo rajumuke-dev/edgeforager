@@ -47,3 +47,53 @@ pub fn settings(retention_days: u64) -> Settings {
         retention_days,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn fresh_detects_any_existing_profile_or_live_file() -> Result<()> {
+        for sentinel in [
+            "profile.json",
+            "collection.json",
+            "mandates.json",
+            "live.json",
+            "live-starter.json",
+        ] {
+            let dir = tempfile::tempdir()?;
+            assert!(fresh(dir.path())?);
+            fs::write(dir.path().join(sentinel), "{}")?;
+            assert!(!fresh(dir.path())?, "expected {sentinel} to mark non-fresh");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn consent_accepts_default_yes_and_no_and_rejects_other_input() {
+        for accepted in ["", " ", "y", "Y", "yes", " YES \n"] {
+            assert!(consent(accepted).unwrap(), "{accepted:?}");
+        }
+        for declined in ["n", "N", "no", " NO "] {
+            assert!(!consent(declined).unwrap(), "{declined:?}");
+        }
+        for invalid in ["maybe", "1", "true", "yep"] {
+            assert!(consent(invalid).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn starter_settings_build_a_valid_public_plan() -> Result<()> {
+        let s = settings(14);
+        assert_eq!(s.retention_days, 14);
+        assert_eq!(s.interval, INTERVAL);
+        let plan = serde_json::to_value(s.plan("", true)?)?;
+        assert_eq!(
+            plan["extras"],
+            serde_json::json!(["event-moves", "event-news"])
+        );
+        assert_eq!(plan["base"], false);
+        Ok(())
+    }
+}

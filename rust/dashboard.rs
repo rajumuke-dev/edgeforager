@@ -146,34 +146,57 @@ fn refresh_quotes() -> Result<()> {
     Ok(())
 }
 
-fn cached_resources() -> Result<V> {
-    static CACHE: Mutex<Option<(Instant, V)>> = Mutex::new(None);
+fn cached_ttl(
+    cache: &Mutex<Option<(Instant, V)>>,
+    ttl: Duration,
+    load: impl FnOnce() -> Result<V>,
+) -> Result<V> {
     {
-        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((at, val)) = guard.as_ref()
-            && at.elapsed() < Duration::from_secs(3)
+            && at.elapsed() < ttl
         {
             return Ok(val.clone());
         }
     }
-    let fresh = analyst::resources()?;
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), fresh.clone()));
+    let fresh = load()?;
+    *cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), fresh.clone()));
     Ok(fresh)
+}
+
+#[test]
+fn cached_ttl_reuses_value_within_ttl_and_refreshes_after_expiry() -> Result<()> {
+    let cache = Mutex::new(None);
+    let mut calls = 0;
+    let first = cached_ttl(&cache, Duration::from_secs(60), || {
+        calls += 1;
+        Ok(json!({"call": calls}))
+    })?;
+    let second = cached_ttl(&cache, Duration::from_secs(60), || {
+        calls += 1;
+        Ok(json!({"call": calls}))
+    })?;
+    assert_eq!(first, json!({"call": 1}));
+    assert_eq!(second, json!({"call": 1}));
+    assert_eq!(calls, 1);
+
+    let refreshed = cached_ttl(&cache, Duration::ZERO, || {
+        calls += 1;
+        Ok(json!({"call": calls}))
+    })?;
+    assert_eq!(refreshed, json!({"call": 2}));
+    assert_eq!(calls, 2);
+    Ok(())
+}
+
+fn cached_resources() -> Result<V> {
+    static CACHE: Mutex<Option<(Instant, V)>> = Mutex::new(None);
+    cached_ttl(&CACHE, Duration::from_secs(3), analyst::resources)
 }
 
 fn cached_models() -> Result<V> {
     static CACHE: Mutex<Option<(Instant, V)>> = Mutex::new(None);
-    {
-        let guard = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, val)) = guard.as_ref()
-            && at.elapsed() < Duration::from_secs(3)
-        {
-            return Ok(val.clone());
-        }
-    }
-    let fresh = analyst::models()?;
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), fresh.clone()));
-    Ok(fresh)
+    cached_ttl(&CACHE, Duration::from_secs(3), analyst::models)
 }
 
 fn summary_bytes(limit: usize) -> Result<Vec<u8>> {

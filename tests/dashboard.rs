@@ -1,103 +1,55 @@
 #![cfg(target_os = "linux")]
 
-//! Exercise the actual local server with a fresh, offline profile.
-use reqwest::blocking::Client;
-use serde_json::{Value, json};
-use std::{
-    fs,
-    net::TcpListener,
-    process::{Child, Command, Stdio},
-    time::{Duration, Instant},
-};
+//! Exercise the local dashboard server with isolated, offline profiles.
+//! Each test covers one dashboard subsystem so failures pinpoint the regression.
 
-struct Dashboard(Child);
-impl Drop for Dashboard {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
+mod common;
+
+use anyhow::Result;
+use common::{DashboardHarness, cli_command, wait_until};
+use serde_json::{Value, json};
+use std::{fs, path::Path, time::Duration};
+
+fn setup_custom_profile(home: &Path) -> Result<()> {
+    let out = cli_command(home)
+        .args([
+            "setup",
+            "--non-interactive",
+            "--markets",
+            "stocks",
+            "--stocks",
+            "AMD",
+            "--mandate",
+            "PRIVATE TEST",
+        ])
+        .output()?;
+    assert!(out.status.success(), "{out:?}");
+    Ok(())
+}
+
+fn roster(dash: &DashboardHarness) -> Result<Value> {
+    Ok(dash.get_json("/api/summary")?["mandates"].clone())
 }
 
 #[test]
-fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
-    rustls::crypto::aws_lc_rs::default_provider()
-        .install_default()
-        .unwrap();
-    exercise_dashboard(true)?;
-    exercise_dashboard(false)
-}
-
-fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
+fn starter_dashboard_serves_assets_and_manages_movement_watch() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let home = dir.path();
-    let cli = || {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_edgeforager"));
-        cmd.env("HOME", home)
-            .env("EDGEFORAGER_HOME", home)
-            .env("PATH", "");
-        cmd
+    let run_setup = || {
+        cli_command(home)
+            .args(["setup", "--non-interactive"])
+            .output()
     };
-    let setup = || cli().args(["setup", "--non-interactive"]).output();
-    if starter {
-        assert!(setup()?.status.success());
-    } else {
-        assert!(
-            cli()
-                .args([
-                    "setup",
-                    "--non-interactive",
-                    "--markets",
-                    "stocks",
-                    "--stocks",
-                    "AMD",
-                    "--mandate",
-                    "PRIVATE TEST"
-                ])
-                .output()?
-                .status
-                .success()
-        );
-    }
-    let profile = fs::read(home.join("profile.json"))?;
-    let path = home.join("collection.json");
-    let previous: Value = serde_json::from_slice(&fs::read(&path)?)?;
-    let mut settings = previous.clone();
-    settings["stocks"] = json!(["NVDA"]);
-    let data = json!({"settings":settings,"previous":previous});
+    assert!(run_setup()?.status.success());
 
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    let url = format!("http://127.0.0.1:{port}");
-    let _server = Dashboard(
-        cli()
-            .args(["dashboard", "--port", &port.to_string()])
-            .stdout(Stdio::null())
-            .spawn()?,
-    );
-    let client = Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(5))
-        .build()?;
-    let start = Instant::now();
-    let html = loop {
-        match client.get(&url).send() {
-            Ok(r) => break r.error_for_status()?.text()?,
-            Err(_) if start.elapsed() < Duration::from_secs(5) => {
-                std::thread::sleep(Duration::from_millis(30))
-            }
-            Err(e) => return Err(e.into()),
-        }
-    };
-    let token = html
-        .split_once("name=\"session\" content=\"")
-        .unwrap()
-        .1
-        .split('"')
-        .next()
-        .unwrap();
-    assert!(!token.is_empty() && !token.contains("{{"));
-    assert!(html.contains("src=\"/logo.svg\""));
-    assert!(!html.contains(r#"data-view="validation""#));
-    assert!(html.contains(r#"<dialog id="validation""#));
+    let dash = DashboardHarness::spawn(home, Path::new(""))?;
+    assert!(!dash.token.is_empty() && !dash.token.contains("{{"));
+    assert!(dash.html.contains("src=\"/logo.svg\""));
+    assert!(!dash.html.contains(r#"data-view="validation""#));
+    assert!(dash.html.contains(r#"<dialog id="validation""#));
+    assert!(dash.html.contains("Include related news"));
+    assert!(dash.html.contains("<h1>Market <em>research.</em></h1>"));
+
     for asset in [
         "logo.svg",
         "favicon.svg",
@@ -112,181 +64,295 @@ fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
         "reports.js",
         "validation.js",
     ] {
-        assert!(
-            !client
-                .get(format!("{url}/{asset}"))
-                .send()?
-                .error_for_status()?
-                .bytes()?
-                .is_empty()
-        );
-    }
-    let roster = || -> anyhow::Result<Value> {
-        Ok(client
-            .get(format!("{url}/api/summary"))
-            .send()?
+        let bytes = dash
+            .get_raw(&format!("/{asset}"))?
             .error_for_status()?
-            .json::<Value>()?["mandates"]
+            .bytes()?;
+        assert!(!bytes.is_empty(), "empty asset: {asset}");
+    }
+
+    let list = roster(&dash)?;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["enabled"], false);
+    let starter = &list[1];
+    assert_eq!(starter["enabled"], true);
+    assert_eq!(
+        starter["settings"]["markets"],
+        json!(["prediction-markets"])
+    );
+    assert_eq!(
+        starter["settings"]["extras"],
+        json!(["event-moves", "event-news"])
+    );
+    assert_eq!(starter["settings"]["interval"], 600);
+    for key in ["stocks", "commodities", "event_ids", "rss", "topics"] {
+        assert_eq!(starter["settings"][key], json!([]));
+    }
+
+    // Without weights or OpenShell, a movement-only watch starts and stops cleanly.
+    let research = |action: &str| -> Result<Value> {
+        Ok(dash
+            .post_json(
+                "/api/research",
+                &json!({"action": action, "previous": "enabled"}),
+            )?
+            .error_for_status()?
+            .json::<Value>()?["research"]
             .clone())
     };
-    let change = |data: Value| {
-        client
-            .post(format!("{url}/api/mandates"))
-            .header("Origin", &url)
-            .header("X-EdgeForager", token)
-            .json(&data)
-            .send()
-    };
-    assert!(html.contains("Include related news"));
-    assert!(html.contains("<h1>Market <em>research.</em></h1>"));
-    if starter {
-        let list = roster()?;
-        assert_eq!(list.as_array().unwrap().len(), 2);
-        assert_eq!(list[0]["enabled"], false);
-        let m = &list[1];
-        assert_eq!(m["enabled"], true);
-        assert_eq!(m["settings"]["markets"], json!(["prediction-markets"]));
-        assert_eq!(
-            m["settings"]["extras"],
-            json!(["event-moves", "event-news"])
-        );
-        assert_eq!(m["settings"]["interval"], 600);
-        for key in ["stocks", "commodities", "event_ids", "rss", "topics"] {
-            assert_eq!(m["settings"][key], json!([]));
-        }
-        // The temporary profile has neither weights nor an OpenShell CLI.
-        // A continuous movement watch should start without loading a model.
-        let research = |action: &str| -> anyhow::Result<Value> {
-            Ok(client
-                .post(format!("{url}/api/research"))
-                .header("Origin", &url)
-                .header("X-EdgeForager", token)
-                .json(&json!({"action":action, "previous":"enabled"}))
-                .send()?
-                .error_for_status()?
-                .json::<Value>()?["research"]
-                .clone())
-        };
-        let started = research("start")?;
-        let stopped = research("stop")?;
-        assert_eq!(started["watching"], true);
-        assert_eq!(stopped["mode"], "stopped");
-        let id = &m["id"];
-        let edited = change(json!({
-            "action":"edit","id":id,"revision":m["revision"],
-            "name":"My watch","question":"Custom question"
-        }))?
-        .error_for_status()?
-        .json::<Value>()?;
-        let paused = change(
-            json!({"action":"enable","id":id,"revision":edited["revision"],"enabled":false}),
+    let started = research("start")?;
+    let stopped = research("stop")?;
+    assert_eq!(started["watching"], true);
+    assert_eq!(stopped["mode"], "stopped");
+
+    // User edits, pauses, and deletions survive subsequent non-interactive setup runs.
+    let id = &starter["id"];
+    let edited: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "edit",
+                "id": id,
+                "revision": starter["revision"],
+                "name": "My watch",
+                "question": "Custom question"
+            }),
         )?
         .error_for_status()?
-        .json::<Value>()?;
-        assert!(setup()?.status.success());
-        assert_eq!(roster()?[1], paused);
-        assert_eq!(paused["enabled"], false);
-        assert_eq!(paused["name"], "My watch");
-        change(json!({"action":"delete","id":id,"revision":paused["revision"]}))?
-            .error_for_status()?;
-        assert!(setup()?.status.success());
-        assert_eq!(roster()?.as_array().unwrap().len(), 1);
-        return Ok(());
-    }
+        .json()?;
+    let paused: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "enable",
+                "id": id,
+                "revision": edited["revision"],
+                "enabled": false
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
+    assert!(run_setup()?.status.success());
+    assert_eq!(roster(&dash)?[1], paused);
+    assert_eq!(paused["enabled"], false);
+    assert_eq!(paused["name"], "My watch");
+
+    dash.post_json(
+        "/api/mandates",
+        &json!({"action": "delete", "id": id, "revision": paused["revision"]}),
+    )?
+    .error_for_status()?;
+    assert!(run_setup()?.status.success());
+    assert_eq!(roster(&dash)?.as_array().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn mandates_support_crud_optimistic_locking_and_feed_suggestions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path();
+    setup_custom_profile(home)?;
+
+    let profile = fs::read(home.join("profile.json"))?;
+    let collection_path = home.join("collection.json");
+    let previous: Value = serde_json::from_slice(&fs::read(&collection_path)?)?;
+    let dash = DashboardHarness::spawn(home, Path::new(""))?;
+
+    // Saved movement-only settings are not silently altered by evidence analysis.
     let mut events = previous.clone();
     events["markets"] = json!(["prediction-markets"]);
     events["extras"] = json!(["event-moves"]);
     events["hacker_news"] = json!(false);
-    let result = client
-        .post(format!("{url}/api/evidence"))
-        .header("Origin", &url)
-        .header("X-EdgeForager", token)
-        .json(&json!({"question":"Polymarket, gold and AI news", "settings":events, "saved":true}))
-        .send()?
+    let evidence: Value = dash
+        .post_json(
+            "/api/evidence",
+            &json!({"question": "Polymarket, gold and AI news", "settings": events, "saved": true}),
+        )?
         .error_for_status()?
-        .json::<Value>()?;
-    assert_eq!(result["settings"], events);
-    assert_eq!(result["changed"], false);
-    assert_eq!(result["needs"]["extras"], json!(["event-moves"]));
-    let initial = roster()?;
+        .json()?;
+    assert_eq!(evidence["settings"], events);
+    assert_eq!(evidence["changed"], false);
+    assert_eq!(evidence["needs"]["extras"], json!(["event-moves"]));
+
+    // Create, edit, update feeds, reject stale revisions and retention changes, enable, delete.
+    let initial = roster(&dash)?;
     assert_eq!(initial.as_array().unwrap().len(), 1);
     assert_eq!(initial[0]["question"], "PRIVATE TEST");
     assert_eq!(initial[0]["enabled"], true);
-    let new = change(
-        json!({"action":"create","from":"default","revision":initial[0]["revision"],
-        "name":"Second","question":"Private metals question","enabled":true}),
-    )?
-    .error_for_status()?
-    .json::<Value>()?;
-    assert_eq!(new["enabled"], false);
-    let id = &new["id"];
-    let renamed = change(json!({"action":"edit","id":id,"revision":new["revision"],
-        "name":"Commodities","question":"Track silver"}))?
-    .error_for_status()?
-    .json::<Value>()?;
+
+    let created: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "create",
+                "from": "default",
+                "revision": initial[0]["revision"],
+                "name": "Second",
+                "question": "Private metals question",
+                "enabled": true
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
+    assert_eq!(created["enabled"], false);
+    let id = &created["id"];
+
+    let renamed: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "edit",
+                "id": id,
+                "revision": created["revision"],
+                "name": "Commodities",
+                "question": "Track silver"
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
+
     let mut metals = previous.clone();
     metals["markets"] = json!(["commodities"]);
     metals["commodities"] = json!(["SI=F"]);
     metals["interval"] = json!(1800);
     metals["news_interval"] = json!(3600);
-    let saved =
-        change(json!({"action":"feeds","id":id,"revision":renamed["revision"],"settings":metals}))?
-            .error_for_status()?
-            .json::<Value>()?;
+    let saved: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "feeds",
+                "id": id,
+                "revision": renamed["revision"],
+                "settings": metals
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
     assert_eq!(saved["settings"]["interval"], 1800);
     assert_eq!(saved["settings"]["news_interval"], 3600);
+
     let mut bad_retention = metals.clone();
     bad_retention["retention_days"] = json!(7);
     assert!(
-        !change(
-            json!({"action":"feeds","id":id,"revision":saved["revision"],"settings":bad_retention})
-        )?
-        .status()
-        .is_success()
-    );
-    assert!(
-        !change(json!({"action":"enable","id":id,"revision":renamed["revision"],"enabled":true}))?
+        !dash
+            .post_json(
+                "/api/mandates",
+                &json!({
+                    "action": "feeds",
+                    "id": id,
+                    "revision": saved["revision"],
+                    "settings": bad_retention
+                }),
+            )?
             .status()
             .is_success()
     );
-    let active =
-        change(json!({"action":"enable","id":id,"revision":saved["revision"],"enabled":true}))?
-            .error_for_status()?
-            .json::<Value>()?;
+    // Stale revision must be rejected.
+    assert!(
+        !dash
+            .post_json(
+                "/api/mandates",
+                &json!({
+                    "action": "enable",
+                    "id": id,
+                    "revision": renamed["revision"],
+                    "enabled": true
+                }),
+            )?
+            .status()
+            .is_success()
+    );
+
+    let active: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "enable",
+                "id": id,
+                "revision": saved["revision"],
+                "enabled": true
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
     assert_eq!(active["enabled"], true);
     assert_eq!(active["settings"], metals);
-    assert_eq!(roster()?, json!([initial[0], active]));
+    assert_eq!(roster(&dash)?, json!([initial[0], active]));
+
+    // Default mandate cannot be deleted; secondary mandate can.
     assert!(
-        !change(json!({"action":"delete","id":"default","revision":initial[0]["revision"]}))?
+        !dash
+            .post_json(
+                "/api/mandates",
+                &json!({"action": "delete", "id": "default", "revision": initial[0]["revision"]}),
+            )?
             .status()
             .is_success()
     );
-    change(json!({"action":"delete","id":id,"revision":active["revision"]}))?.error_for_status()?;
-    assert_eq!(roster()?, initial);
+    dash.post_json(
+        "/api/mandates",
+        &json!({"action": "delete", "id": id, "revision": active["revision"]}),
+    )?
+    .error_for_status()?;
+    assert_eq!(roster(&dash)?, initial);
     assert_eq!(fs::read(home.join("profile.json"))?, profile);
-    let inferred=change(json!({"action":"create","from":"default","revision":initial[0]["revision"],
-        "name":"Infrastructure","suggest_feeds":true,"question":"OpenAI users, CoreWeave loans and Oracle financing news"}))?.error_for_status()?.json::<Value>()?;
+
+    // Deterministic feed inference during creation starts paused and inherits schedule.
+    let inferred: Value = dash
+        .post_json(
+            "/api/mandates",
+            &json!({
+                "action": "create",
+                "from": "default",
+                "revision": initial[0]["revision"],
+                "name": "Infrastructure",
+                "suggest_feeds": true,
+                "question": "OpenAI users, CoreWeave loans and Oracle financing news"
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
     assert_eq!(inferred["settings"]["stocks"], json!(["CRWV", "ORCL"]));
     assert_eq!(inferred["settings"]["markets"], json!(["stocks"]));
     assert_eq!(inferred["settings"]["topics"], json!([]));
     assert_eq!(inferred["settings"]["interval"], previous["interval"]);
     assert_eq!(inferred["enabled"], false);
-    change(json!({"action":"delete","id":inferred["id"],"revision":inferred["revision"]}))?
-        .error_for_status()?;
-    let suggestion=client.post(format!("{url}/api/evidence"))
-        .header("Origin",&url)
-        .header("X-EdgeForager",token)
-        .json(&json!({"question":"Does CPI lead ticker XYZ and gold? private canary","settings":previous}))
-        .send()?.error_for_status()?.json::<Value>()?;
+    dash.post_json(
+        "/api/mandates",
+        &json!({"action": "delete", "id": inferred["id"], "revision": inferred["revision"]}),
+    )?
+    .error_for_status()?;
+
+    // Evidence suggestions never leak private question text or overwrite collection.json.
+    let suggestion: Value = dash
+        .post_json(
+            "/api/evidence",
+            &json!({
+                "question": "Does CPI lead ticker XYZ and gold? private canary",
+                "settings": previous
+            }),
+        )?
+        .error_for_status()?
+        .json()?;
     assert_eq!(suggestion["needs"]["stocks"], json!(["XYZ"]));
     assert_eq!(suggestion["needs"]["commodities"], json!(["GC=F"]));
     assert!(!suggestion["settings"].to_string().contains("canary"));
     assert_eq!(
-        serde_json::from_slice::<Value>(&fs::read(&path)?)?,
+        serde_json::from_slice::<Value>(&fs::read(&collection_path)?)?,
         previous
     );
-    let base = format!("{url}/api/reports");
-    assert_eq!(client.get(&base).send()?.json::<Value>()?, json!([]));
+    Ok(())
+}
+
+#[test]
+fn reports_and_cards_isolate_private_traces_and_reject_bad_ids() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path();
+    setup_custom_profile(home)?;
+    let dash = DashboardHarness::spawn(home, Path::new(""))?;
+
+    assert_eq!(dash.get_json("/api/reports")?, json!([]));
+
     let study = home.join("state/research/study-demo");
     fs::create_dir_all(&study)?;
     fs::write(
@@ -297,35 +363,43 @@ fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
         study.join("report.json"),
         r#"{"automated":true,"discovery":{"scheduled_quotes":25},"contributions":[{"text":"<script>test</script>"}]}"#,
     )?;
-    let index = client.get(&base).send()?.json::<Value>()?;
+
+    let index = dash.get_json("/api/reports")?;
     assert_eq!(index[0]["id"], "study-demo");
     assert!(!index.to_string().contains("private question"));
-    let detail = client
-        .get(format!("{base}/study-demo"))
-        .send()?
-        .json::<Value>()?;
+    let detail = dash.get_json("/api/reports/study-demo")?;
     assert_eq!(detail["question"], "private question");
     assert_eq!(
         detail["report"]["contributions"][0]["text"],
         "<script>test</script>"
     );
     assert_eq!(
-        client
-            .get(format!("{base}/study-demo/study.json"))
-            .send()?
-            .status(),
+        dash.get_raw("/api/reports/study-demo/study.json")?.status(),
         400
     );
-    // Two verdicts on the same block must never share a trace or later quote.
+
+    // Two verdicts on the same block must never share a trace, delivery, or settlement.
     let state = home.join("state");
     for sub in ["cards", "traces", "memory", "audit"] {
         fs::create_dir_all(state.join(sub))?;
     }
     for id in ["card-first", "card-second"] {
-        let card = json!({"card_id":id,"snapshot_id":"same","block":42,"analyst_summary":"<img> private reason","verdict":"REJECT","runtime":{"session_id":id}});
+        let card = json!({
+            "card_id": id,
+            "snapshot_id": "same",
+            "block": 42,
+            "analyst_summary": "<img> private reason",
+            "verdict": "REJECT",
+            "runtime": {"session_id": id}
+        });
         fs::write(state.join(format!("cards/{id}.json")), card.to_string())?;
     }
-    let trace = json!({"card_id":"card-first","session":"card-first","snapshot":{"snapshot_id":"same","block":42},"trace":{"task":"private prompt"}});
+    let trace = json!({
+        "card_id": "card-first",
+        "session": "card-first",
+        "snapshot": {"snapshot_id": "same", "block": 42},
+        "trace": {"task": "private prompt"}
+    });
     for id in ["card-first", "card-second"] {
         fs::write(state.join(format!("traces/{id}.json")), trace.to_string())?;
     }
@@ -337,178 +411,232 @@ fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
         state.join("memory/settlements.jsonl"),
         r#"{"card_id":"card-second","snapshot_id":"same","block":42,"outcome_class":"INELIGIBLE"}"#,
     )?;
-    let index = client.get(&base).send()?.json::<Value>()?;
+
+    let index = dash.get_json("/api/reports")?;
     assert_eq!(index.as_array().unwrap().len(), 3);
     assert!(!index.to_string().contains("private"));
-    let html = client
-        .get(format!("{url}/api/summary"))
-        .send()?
-        .json::<Value>()?;
+
+    let summary = dash.get_json("/api/summary")?;
     for id in ["card-first", "card-second"] {
         assert!(
-            html["html"]
+            summary["html"]
                 .as_str()
                 .unwrap()
                 .contains(&format!("#/reports/{id}"))
         );
     }
-    let first = client
-        .get(format!("{base}/card-first"))
-        .send()?
-        .json::<Value>()?;
-    let second = client
-        .get(format!("{base}/card-second"))
-        .send()?
-        .json::<Value>()?;
+
+    let first = dash.get_json("/api/reports/card-first")?;
+    let second = dash.get_json("/api/reports/card-second")?;
     assert_eq!(first["evidence"], trace);
     assert_eq!(first["delivery"]["sent"], false);
     assert!(first["settlement"].is_null());
     assert!(second["evidence"].is_null() && second["delivery"].is_null());
     assert_eq!(second["settlement"]["outcome_class"], "INELIGIBLE");
+
     std::os::unix::fs::symlink(
         state.join("cards/card-first.json"),
         state.join("cards/card-link.json"),
     )?;
-    for id in [
+    for bad_id in [
         "card-link",
         "card-first%2F",
         "card-first.json",
         "card-second/extra",
     ] {
-        assert_eq!(client.get(format!("{base}/{id}")).send()?.status(), 400);
+        assert_eq!(
+            dash.get_raw(&format!("/api/reports/{bad_id}"))?.status(),
+            400,
+            "expected 400 for {bad_id}"
+        );
     }
-    let post = |action: &str, origin: &str, secret: &str| {
-        client
-            .post(format!("{url}/api/{action}"))
-            .header("Origin", origin)
-            .header("X-EdgeForager", secret)
-            .json(&data)
-            .send()
-    };
-    // Private validation endpoints must use the existing token and origin
-    // checks. Editing constraints must leave research and public plans alone.
-    assert!(html["settings"].get("min_samples").is_none());
-    assert_eq!(post("validation", &url, "")?.status(), 400);
-    let validation = format!("{url}/api/validation");
-    let history = || {
-        client
-            .get(&validation)
-            .send()?
-            .error_for_status()?
-            .json::<Value>()
-    };
-    let before = history()?["mandate"].clone();
-    let mut m = before.clone();
-    m["min_seconds"] = json!(86400);
-    let save = || {
-        client
-            .post(format!("{validation}/mandate"))
-            .header("Origin", &url)
-            .header("X-EdgeForager", token)
-            .json(&json!({"previous":before,"mandate":m}))
-            .send()
-    };
-    assert_eq!(save()?.status(), 200);
-    assert_eq!(save()?.status(), 400);
-    let run = |idea: Value| {
-        client.post(&validation).header("Origin",&url).header("X-EdgeForager",token)
-        .json(&json!({"idea":idea,"holdout_from":"2026-12-05T00:45:00Z","as_of":"2026-12-05T00:47:00Z","offline":true})).send()
-    };
-    assert_eq!(run(json!({"name":"bad","score":99}))?.status(), 400);
-    let accepted = run(json!({"name":"small","horizon_seconds":60}))?
-        .error_for_status()?
-        .json::<Value>()?;
-    let start = Instant::now();
-    loop {
-        let response = history()?;
-        let item = &response["runs"][0];
-        assert_eq!(item["id"], accepted["id"]);
-        if item["status"] != "RUNNING" {
-            assert_eq!(item["status"], "OUTSIDE_MANDATE");
-            assert_eq!(item["mode"], "host-only");
-            assert_eq!(item["frozen"]["case"]["mandate"], m);
-            assert!(!item.to_string().contains("PRIVATE TEST"));
-            break;
-        }
-        assert!(start.elapsed() < Duration::from_secs(5));
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    assert_eq!(post("collection", &url, "")?.status(), 400);
+    Ok(())
+}
+
+#[test]
+fn validation_mandate_and_offline_runs_enforce_csrf_and_privacy() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path();
+    setup_custom_profile(home)?;
+    let dash = DashboardHarness::spawn(home, Path::new(""))?;
+
+    let summary = dash.get_json("/api/summary")?;
+    assert!(summary["settings"].get("min_samples").is_none());
     assert_eq!(
-        post("collection", "http://example.invalid", token)?.status(),
+        dash.post_with_headers("/api/validation", &dash.url, "", &json!({}))?
+            .status(),
         400
     );
-    let preview = post("preview", &url, token)?
+
+    let before = dash.get_json("/api/validation")?["mandate"].clone();
+    let mut updated = before.clone();
+    updated["min_seconds"] = json!(86400);
+    let payload = json!({"previous": before, "mandate": updated});
+    assert_eq!(
+        dash.post_json("/api/validation/mandate", &payload)?
+            .status(),
+        200
+    );
+    assert_eq!(
+        dash.post_json("/api/validation/mandate", &payload)?
+            .status(),
+        400
+    );
+
+    let run = |idea: Value| {
+        dash.post_json(
+            "/api/validation",
+            &json!({
+                "idea": idea,
+                "holdout_from": "2026-12-05T00:45:00Z",
+                "as_of": "2026-12-05T00:47:00Z",
+                "offline": true
+            }),
+        )
+    };
+    assert_eq!(run(json!({"name": "bad", "score": 99}))?.status(), 400);
+    let accepted: Value = run(json!({"name": "small", "horizon_seconds": 60}))?
         .error_for_status()?
-        .json::<Value>()?;
+        .json()?;
+
+    let mut finished = Value::Null;
+    wait_until(Duration::from_secs(5), || {
+        let item = dash.get_json("/api/validation").unwrap()["runs"][0].clone();
+        assert_eq!(item["id"], accepted["id"]);
+        if item["status"] != "RUNNING" {
+            finished = item;
+            true
+        } else {
+            false
+        }
+    });
+    assert_eq!(finished["status"], "OUTSIDE_MANDATE");
+    assert_eq!(finished["mode"], "host-only");
+    assert_eq!(finished["frozen"]["case"]["mandate"], updated);
+    assert!(!finished.to_string().contains("PRIVATE TEST"));
+    Ok(())
+}
+
+#[test]
+fn collection_preview_and_save_require_origin_token_and_revision() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path();
+    setup_custom_profile(home)?;
+
+    let profile = fs::read(home.join("profile.json"))?;
+    let path = home.join("collection.json");
+    let previous: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let mut settings = previous.clone();
+    settings["stocks"] = json!(["NVDA"]);
+    let payload = json!({"settings": settings, "previous": previous});
+    let dash = DashboardHarness::spawn(home, Path::new(""))?;
+
+    assert_eq!(
+        dash.post_with_headers("/api/collection", &dash.url, "", &payload)?
+            .status(),
+        400
+    );
+    assert_eq!(
+        dash.post_with_headers(
+            "/api/collection",
+            "http://example.invalid",
+            &dash.token,
+            &payload
+        )?
+        .status(),
+        400
+    );
+
+    let preview: Value = dash
+        .post_json("/api/preview", &payload)?
+        .error_for_status()?
+        .json()?;
     assert_eq!(preview["plan"]["stocks"], settings["stocks"]);
     assert!(!preview.to_string().contains("PRIVATE"));
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(&path)?)?,
         previous
     );
-    post("collection", &url, token)?.error_for_status()?;
-    assert_eq!(post("collection", &url, token)?.status(), 400);
+
+    dash.post_json("/api/collection", &payload)?
+        .error_for_status()?;
+    assert_eq!(dash.post_json("/api/collection", &payload)?.status(), 400);
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(&path)?)?,
         settings
     );
     assert_eq!(fs::read(home.join("profile.json"))?, profile);
-    // Use synthetic OpenClaw preferences. PATH is empty and this test never
-    // contacts a bot. The dashboard token alone cannot change alert settings.
+    Ok(())
+}
+
+#[test]
+fn alert_settings_require_authorized_owner_and_single_use_code() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let home = dir.path();
+    setup_custom_profile(home)?;
+
     fs::create_dir_all(home.join(".openclaw"))?;
-    let config = home.join(".openclaw/openclaw.json");
+    let openclaw_config = home.join(".openclaw/openclaw.json");
     fs::write(
-        &config,
+        &openclaw_config,
         r#"{"commands":{"ownerAllowFrom":["telegram:12345678"]},"channels":{"telegram":{"dmPolicy":"allowlist","allowFrom":["12345678"]}}}"#,
     )?;
-    let mut p: Value = serde_json::from_slice(&profile)?;
-    p["notifications"] =
-        json!({"mode":"openclaw-channel","channel":"telegram","target":"12345678"});
-    fs::write(home.join("profile.json"), p.to_string())?;
-    let alerts = format!("{url}/api/alerts");
-    let status = || {
-        client
-            .get(&alerts)
-            .send()?
-            .error_for_status()?
-            .json::<Value>()
-    };
-    let current = status()?;
+    let mut profile: Value = serde_json::from_slice(&fs::read(home.join("profile.json"))?)?;
+    profile["notifications"] =
+        json!({"mode": "openclaw-channel", "channel": "telegram", "target": "12345678"});
+    fs::write(home.join("profile.json"), profile.to_string())?;
+
+    let dash = DashboardHarness::spawn(home, Path::new(""))?;
+    let current = dash.get_json("/api/alerts")?;
     assert_eq!(current["authorized"], true);
     assert!(!current.to_string().contains("12345678"));
-    let save_alerts = |payload: &Value| {
-        client
-            .post(&alerts)
-            .header("Origin", &url)
-            .header("X-EdgeForager", token)
-            .json(payload)
-            .send()
+
+    let issue_code = || -> Result<Value> {
+        let out = cli_command(home).args(["alerts", "code"]).output()?;
+        assert!(out.status.success(), "{out:?}");
+        Ok(json!(String::from_utf8(out.stdout)?.trim()))
     };
-    let mut change = json!({"delivery":"daily","private":true,"min_score":81,"cooldown_seconds":1200,
-        "revision":current["revision"],"code":"wrong"});
-    assert_eq!(save_alerts(&change)?.status(), 400);
-    let issue = || -> anyhow::Result<Value> {
-        let key = cli().args(["alerts", "code"]).output()?;
-        assert!(key.status.success());
-        Ok(json!(String::from_utf8(key.stdout)?.trim()))
-    };
-    change["code"] = issue()?;
+
+    let mut change = json!({
+        "delivery": "daily",
+        "private": true,
+        "min_score": 81,
+        "cooldown_seconds": 1200,
+        "revision": current["revision"],
+        "code": "wrong"
+    });
+    assert_eq!(dash.post_json("/api/alerts", &change)?.status(), 400);
+
+    change["code"] = issue_code()?;
     let mut unsafe_change = change.clone();
     unsafe_change["target"] = json!("98765432");
-    assert_eq!(save_alerts(&unsafe_change)?.status(), 400);
-    let saved = save_alerts(&change)?.error_for_status()?.json::<Value>()?;
+    assert_eq!(dash.post_json("/api/alerts", &unsafe_change)?.status(), 400);
+
+    let saved: Value = dash
+        .post_json("/api/alerts", &change)?
+        .error_for_status()?
+        .json()?;
     assert_eq!(saved["delivery"], "daily");
+
+    // Reusing a spent code or using an expired code must fail.
     change["revision"] = saved["revision"].clone();
-    assert_eq!(save_alerts(&change)?.status(), 400);
-    change["code"] = issue()?;
-    let file = home.join("alert-code.json");
-    let mut key: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    assert_eq!(dash.post_json("/api/alerts", &change)?.status(), 400);
+
+    change["code"] = issue_code()?;
+    let code_file = home.join("alert-code.json");
+    let mut key: Value = serde_json::from_slice(&fs::read(&code_file)?)?;
     key["expires"] = json!(1);
-    fs::write(file, key.to_string())?;
-    assert_eq!(save_alerts(&change)?.status(), 400);
-    fs::remove_file(config)?;
-    assert_eq!(status()?["authorized"], false);
-    assert!(!cli().args(["alerts", "test"]).output()?.status.success());
+    fs::write(&code_file, key.to_string())?;
+    assert_eq!(dash.post_json("/api/alerts", &change)?.status(), 400);
+
+    fs::remove_file(openclaw_config)?;
+    assert_eq!(dash.get_json("/api/alerts")?["authorized"], false);
+    assert!(
+        !cli_command(home)
+            .args(["alerts", "test"])
+            .output()?
+            .status
+            .success()
+    );
     Ok(())
 }

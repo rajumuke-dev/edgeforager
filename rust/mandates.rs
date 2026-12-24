@@ -102,11 +102,13 @@ pub fn load() -> Result<Vec<Mandate>> {
     };
     entries(&p, Settings::load()?)
 }
-pub fn prices_only() -> Result<bool> {
-    let roster = load()?;
+fn is_prices_only(roster: &[Mandate]) -> bool {
     let mut active = roster.iter().filter(|m| m.enabled).peekable();
-    Ok(active.peek().is_some()
-        && active.all(|m| m.settings.extras.iter().any(|e| e == "event-moves")))
+    active.peek().is_some() && active.all(|m| m.settings.extras.iter().any(|e| e == "event-moves"))
+}
+
+pub fn prices_only() -> Result<bool> {
+    Ok(is_prices_only(&load()?))
 }
 
 /// Recheck before starting an enqueued analysis and again before delivery.
@@ -228,4 +230,71 @@ pub fn save(data: &V) -> Result<V> {
     }
     let selected = if action == "delete" { 0 } else { index };
     Ok(list[selected].view())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(id: &str, enabled: bool, extras: &[&str]) -> Mandate {
+        let mut settings = crate::starter::settings(0);
+        settings.extras = extras.iter().map(|s| (*s).to_owned()).collect();
+        Mandate {
+            id: id.into(),
+            name: format!("Mandate {id}"),
+            enabled,
+            question: "Track contract moves".into(),
+            settings,
+        }
+    }
+
+    #[test]
+    fn revision_is_deterministic_and_sensitive_to_changes() {
+        let a = sample("one", true, &["event-moves"]);
+        let mut b = a.clone();
+        assert_eq!(a.revision(), b.revision());
+        b.question.push('!');
+        assert_ne!(a.revision(), b.revision());
+        let view = a.view();
+        assert_eq!(view["revision"], a.revision());
+        assert_eq!(view["id"], "one");
+    }
+
+    #[test]
+    fn for_analysis_projects_mandate_fields_without_mutating_base() {
+        let m = sample("m1", true, &["event-moves"]);
+        let base = json!({"active_chat_model": "inkling-2-mini", "research_mandate": "old"});
+        let projected = m.for_analysis(&base);
+        assert_eq!(projected["active_chat_model"], "inkling-2-mini");
+        assert_eq!(projected["research_mandate"], m.question);
+        assert_eq!(projected["mandate_id"], "m1");
+        assert_eq!(projected["mandate_enabled"], true);
+        assert_eq!(projected["mandate_revision"], m.revision());
+        assert_eq!(base["research_mandate"], "old");
+    }
+
+    #[test]
+    fn prices_only_requires_at_least_one_enabled_movement_mandate_and_no_other_active_mandates() {
+        let moves = sample("moves", true, &["event-moves", "event-news"]);
+        let paused_other = sample("other", false, &[]);
+        let active_other = sample("other", true, &[]);
+        let paused_moves = sample("moves", false, &["event-moves"]);
+
+        assert!(!is_prices_only(&[]));
+        assert!(!is_prices_only(std::slice::from_ref(&paused_moves)));
+        assert!(is_prices_only(&[paused_other, moves.clone()]));
+        assert!(!is_prices_only(&[active_other, moves]));
+    }
+
+    #[test]
+    fn inherit_schedule_copies_intervals_and_retention() {
+        let mut main = crate::starter::settings(30);
+        main.interval = 1800;
+        main.news_interval = 7200;
+        let mut draft = sample("draft", false, &[]);
+        draft.inherit_schedule(&main);
+        assert_eq!(draft.settings.interval, 1800);
+        assert_eq!(draft.settings.news_interval, 7200);
+        assert_eq!(draft.settings.retention_days, 30);
+    }
 }
