@@ -3,7 +3,14 @@
 mod autostart;
 mod dashboard;
 mod watch;
-use crate::{feed, home, plan::Plan, read_json, save_json};
+#[cfg(windows)]
+use crate::system::powershell;
+use crate::{
+    feed, home,
+    plan::Plan,
+    read_json, save_json,
+    system::{self, HardwareProfile},
+};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -39,6 +46,33 @@ pub struct Live {
     allow_hosted: bool,
 }
 
+impl Live {
+    pub fn for_setup(no_starter: bool, symbol: Option<String>) -> Self {
+        Self {
+            action: None,
+            setup: true,
+            no_starter,
+            check: false,
+            model: None,
+            symbol,
+            allow_hosted: false,
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn for_check() -> Self {
+        Self {
+            action: None,
+            setup: false,
+            no_starter: false,
+            check: true,
+            model: None,
+            symbol: None,
+            allow_hosted: false,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Route {
     key: String,
@@ -56,38 +90,6 @@ struct Choice {
     symbol: String,
 }
 
-#[cfg(windows)]
-fn powershell() -> Result<Command> {
-    let windows = std::env::var_os("SystemRoot").context("Cannot find Windows")?;
-    let mut command = Command::new(
-        std::path::PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-    );
-    command.args(["-NoProfile", "-NonInteractive", "-Command"]);
-    Ok(command)
-}
-
-#[cfg(windows)]
-const GPU_QUERY: &str =
-    "@((Get-CimInstance Win32_VideoController).Name) -match 'NVIDIA|Radeon|Intel.*Arc'";
-
-fn gpu_detected() -> bool {
-    #[cfg(target_os = "macos")]
-    if cfg!(target_arch = "aarch64") {
-        return true;
-    }
-    #[cfg(target_os = "windows")]
-    // Match an array even with a single adapter. Scalar -match prints
-    // "False" on a miss, which would look like a detected device.
-    let result = powershell().and_then(|mut cmd| Ok(cmd.arg(GPU_QUERY).output()?));
-    #[cfg(not(target_os = "windows"))]
-    let result = Command::new("nvidia-smi").arg("-L").output();
-    #[cfg(target_os = "linux")]
-    if std::path::Path::new("/dev/kfd").exists() {
-        return true;
-    }
-    result.is_ok_and(|out| out.status.success() && !out.stdout.trim_ascii().is_empty())
-}
-
 fn openclaw_command() -> Result<Command> {
     #[cfg(windows)]
     let names = ["openclaw.exe", "openclaw.cmd"];
@@ -98,7 +100,12 @@ fn openclaw_command() -> Result<Command> {
         .filter(|dir| dir.is_absolute())
         .flat_map(|dir| names.map(|name| dir.join(name)))
         .find(|file| file.is_file())
-        .context("OpenClaw was not found. Install it from https://docs.openclaw.ai/install and reopen Setup. If installed, check that openclaw is on PATH.")?;
+        .with_context(|| {
+            format!(
+                "OpenClaw was not found on PATH. {}",
+                system::Os::current().openclaw_install_hint()
+            )
+        })?;
     Ok(Command::new(exe))
 }
 
@@ -222,57 +229,179 @@ fn show(models: &[Route]) -> Result<()> {
     Ok(())
 }
 
-fn setup_model(models: &mut Vec<Route>, gpu: bool) -> Result<String> {
+fn recommended_connection(models: &[Route], recommends_local: bool) -> &'static str {
     let default = models
         .iter()
         .find(|m| m.tags.iter().any(|t| t == "default"));
-    eprintln!("\n  1 / 3   Connect a model\n\n  OpenClaw detected. Credentials stay in OpenClaw.");
     let suggested = default.or_else(|| models.first());
-    if let Some(m) = suggested {
-        let label = if default.is_some() {
-            "my OpenClaw default"
-        } else {
-            "an existing OpenClaw model"
-        };
-        eprintln!("  1. Reuse {label} ({})", m.key);
-        eprintln!("  2. Browse my OpenClaw models");
+    if models.is_empty() {
+        if recommends_local { "1" } else { "2" }
+    } else if suggested.is_some_and(|m| m.local == recommends_local) {
+        "1"
+    } else if recommends_local {
+        "3"
+    } else {
+        "4"
     }
-    eprintln!("  3. Connect a local model server\n  4. Connect a hosted provider");
-    let selection = ask("Choose a connection (blank cancels)")?;
-    match selection.as_str() {
-        "1" => return Ok(suggested.context("Connect a model first.")?.key.clone()),
-        "2" if !models.is_empty() => {}
-        "3" | "4" => {
-            let local = selection == "3";
-            if local {
-                eprintln!(
-                    "Start your local server and select its provider or custom endpoint in OpenClaw."
-                );
-            } else {
-                eprintln!("Choose your provider and sign in through OpenClaw.");
-            }
-            eprintln!("OpenClaw's configuration wizard may change your default model.");
-            let status = openclaw_command()?
-                .args(["configure", "--section", "model"])
-                .status()?;
-            ensure!(status.success(), "OpenClaw configuration did not finish.");
-            *models = catalog(gpu)?;
-            models.retain(|m| m.local == local);
+}
+
+fn configure_new_model(
+    models: &mut Vec<Route>,
+    hardware: &HardwareProfile,
+    local: bool,
+) -> Result<()> {
+    if local {
+        eprintln!("\n  Setting up a local model for full control and privacy.");
+        eprintln!("  {}", hardware.os.local_model_hint());
+        eprintln!("  Select your local provider or custom endpoint in OpenClaw.");
+    } else {
+        eprintln!("\n  Setting up a hosted model provider.");
+        eprintln!(
+            "  Choose your provider (e.g. Anthropic, OpenAI, Gemini, Bedrock) and sign in through OpenClaw."
+        );
+    }
+    eprintln!("  OpenClaw's configuration wizard may update your default model.\n");
+    let status = openclaw_command()?
+        .args(["configure", "--section", "model"])
+        .status()?;
+    ensure!(status.success(), "OpenClaw configuration did not finish.");
+    *models = catalog(hardware.recommends_local())?;
+    models.retain(|m| m.local == local);
+    if models.is_empty() {
+        if local {
+            anyhow::bail!(
+                "No local text models are visible in OpenClaw yet. Make sure your local model server (such as Ollama or llama-server) is running, then run setup again."
+            );
         }
-        "" => anyhow::bail!("Setup cancelled."),
-        _ => anyhow::bail!("Choose one of the displayed connections."),
+        anyhow::bail!(
+            "No hosted text models are visible in OpenClaw yet. Verify your provider sign-in or API key in OpenClaw, then run setup again."
+        );
+    }
+    Ok(())
+}
+
+fn setup_model(models: &mut Vec<Route>, hardware: &HardwareProfile) -> Result<String> {
+    let recommends_local = hardware.recommends_local();
+    let default = models
+        .iter()
+        .find(|m| m.tags.iter().any(|t| t == "default"));
+    let suggested = default.or_else(|| models.first());
+    let recommended = recommended_connection(models, recommends_local);
+
+    eprintln!("  1 / 3   Connect a model\n\n  OpenClaw detected. Credentials stay in OpenClaw.");
+    if models.is_empty() {
+        let local_tag = if recommends_local {
+            "  [Recommended — full local control]"
+        } else {
+            ""
+        };
+        let hosted_tag = if !recommends_local {
+            "  [Recommended for this machine]"
+        } else {
+            ""
+        };
+        eprintln!("  1. Install or connect a local model server{local_tag}");
+        eprintln!("  2. Choose a hosted model provider{hosted_tag}");
+        loop {
+            let reply = ask(&format!("Choose an option [{recommended}] (q cancels)"))?;
+            let choice = if reply.is_empty() {
+                recommended
+            } else {
+                reply.as_str()
+            };
+            match choice {
+                "1" => {
+                    configure_new_model(models, hardware, true)?;
+                    break;
+                }
+                "2" => {
+                    configure_new_model(models, hardware, false)?;
+                    break;
+                }
+                "q" | "Q" | "quit" | "QUIT" => anyhow::bail!("Setup cancelled."),
+                _ => eprintln!(
+                    "  Enter 1 or 2, press Enter for [{recommended}], or enter q to cancel."
+                ),
+            }
+        }
+    } else {
+        if let Some(m) = suggested {
+            let label = if default.is_some() {
+                "my OpenClaw default"
+            } else {
+                "an existing OpenClaw model"
+            };
+            let kind = if m.local { "local" } else { "hosted" };
+            let tag = if recommended == "1" {
+                "  [Recommended]"
+            } else {
+                ""
+            };
+            eprintln!("  1. Reuse {label} ({} · {kind}){tag}", m.key);
+            eprintln!("  2. Browse my OpenClaw models");
+        }
+        let local_tag = if recommended == "3" {
+            "  [Recommended — full local control]"
+        } else {
+            ""
+        };
+        let hosted_tag = if recommended == "4" {
+            "  [Recommended for this machine]"
+        } else {
+            ""
+        };
+        eprintln!("  3. Connect a local model server{local_tag}");
+        eprintln!("  4. Connect a hosted provider{hosted_tag}");
+        loop {
+            let reply = ask(&format!("Choose a connection [{recommended}] (q cancels)"))?;
+            let choice = if reply.is_empty() {
+                recommended
+            } else {
+                reply.as_str()
+            };
+            match choice {
+                "1" => return Ok(suggested.context("Connect a model first.")?.key.clone()),
+                "2" => break,
+                "3" => {
+                    configure_new_model(models, hardware, true)?;
+                    break;
+                }
+                "4" => {
+                    configure_new_model(models, hardware, false)?;
+                    break;
+                }
+                "q" | "Q" | "quit" | "QUIT" => anyhow::bail!("Setup cancelled."),
+                _ => {
+                    eprintln!("  Enter 1–4, press Enter for [{recommended}], or enter q to cancel.")
+                }
+            }
+        }
     }
     show(models)?;
-    let answer = ask("Choose a number or enter provider/model (blank cancels)")?;
-    ensure!(!answer.is_empty(), "Setup cancelled.");
-    if let Ok(n) = answer.parse::<usize>() {
-        ensure!(
-            (1..=models.len().min(8)).contains(&n),
-            "Choose a displayed number."
+    loop {
+        let answer = ask("Choose a number or enter provider/model [1] (q cancels)")?;
+        let answer = if answer.is_empty() {
+            "1".to_owned()
+        } else {
+            answer
+        };
+        if matches!(answer.to_ascii_lowercase().as_str(), "q" | "quit") {
+            anyhow::bail!("Setup cancelled.");
+        }
+        if let Ok(n) = answer.parse::<usize>() {
+            if (1..=models.len().min(8)).contains(&n) {
+                return Ok(models[n - 1].key.clone());
+            }
+            eprintln!("  Choose a number from 1 to {}.", models.len().min(8));
+            continue;
+        }
+        if let Ok(route) = select(models, &answer) {
+            return Ok(route.key.clone());
+        }
+        eprintln!(
+            "  Model not found in the available list. Enter a displayed number, an exact provider/model, or q to cancel."
         );
-        return Ok(models[n - 1].key.clone());
     }
-    Ok(select(models, &answer)?.key.clone())
 }
 
 fn analyze(route: &Route, data: &Value) -> Result<String> {
@@ -295,29 +424,36 @@ fn analyze(route: &Route, data: &Value) -> Result<String> {
 impl Live {
     pub fn run(self) -> Result<()> {
         if let Some(action) = self.action {
-            return dashboard::run(action);
+            return match action {
+                dashboard::Action::Setup { no_starter, symbol } => {
+                    Self::for_setup(no_starter, symbol).run()
+                }
+                other => dashboard::run(other),
+            };
         }
         let one_off = self.model.is_some() || self.symbol.is_some();
         let profile = home();
         let path = profile.join("live.json");
         if !self.setup && !self.check && self.model.is_none() && !path.try_exists()? {
-            anyhow::bail!("Run Setup first, or use edgeforager live --setup.");
+            anyhow::bail!(
+                "Run Setup first, or use {}.",
+                system::Os::current().setup_command()
+            );
         }
-        let gpu = (self.setup || self.check) && gpu_detected();
+        let hardware = system::detect();
+        let gpu = (self.setup || self.check) && hardware.recommends_local();
         if self.setup || self.check {
-            eprintln!("\n  EdgeForager   /   OpenClaw\n");
-            if gpu {
-                eprintln!("  GPU detected. We recommend a local model that fits your memory.");
-            } else {
-                eprintln!("  No supported GPU detected. We recommend a hosted provider.");
-            }
+            eprintln!("\n  EdgeForager   /   Setup Wizard\n");
+            eprintln!("  System       {}", hardware.platform_label());
+            eprintln!("  Hardware     {}", hardware.hardware_summary());
+            eprintln!("  Recommended  {}\n", hardware.recommendation_summary());
         }
         let mut models = catalog(gpu)?;
         if self.check {
             return show(&models);
         }
         let mut choice = if self.setup {
-            let model = setup_model(&mut models, gpu)?;
+            let model = setup_model(&mut models, &hardware)?;
             eprintln!("\n  2 / 3   Check your connection\n");
             let symbol = match self.symbol {
                 Some(s) => s,
@@ -396,10 +532,7 @@ impl Live {
                 eprintln!("Could not confirm automatic startup. {error:#}");
                 "check with live autostart status"
             });
-            #[cfg(windows)]
-            let cli = r#"& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe""#;
-            #[cfg(unix)]
-            let cli = "~/.local/share/edgeforager-live/edgeforager";
+            let cli = hardware.os.cli_command();
             println!(
                 "
   ────────────────────────────────────────────────
@@ -433,22 +566,45 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(windows)]
+
     #[test]
-    fn windows_gpu_guidance_checks_single_and_multiple_adapters() -> Result<()> {
-        for (names, expected) in [
-            ("'Intel UHD Graphics'", false),
-            ("'NVIDIA GeForce'", true),
-            ("'Intel UHD Graphics','AMD Radeon'", true),
-        ] {
-            let script = format!(
-                "function Get-CimInstance {{ foreach ($name in @({names})) {{ [pscustomobject]@{{Name=$name}} }} }}; {GPU_QUERY}"
-            );
-            let out = powershell()?.arg(script).output()?;
-            assert!(out.status.success(), "{out:?}");
-            assert_eq!(!out.stdout.trim_ascii().is_empty(), expected);
-        }
-        Ok(())
+    fn recommended_connection_matches_hardware_and_available_models() {
+        let hosted_default = vec![
+            Route {
+                key: "local/model:8b".into(),
+                local: true,
+                available: true,
+                input: "text".into(),
+                tags: vec![],
+            },
+            Route {
+                key: "cloud/model".into(),
+                local: false,
+                available: true,
+                input: "text".into(),
+                tags: vec!["default".into()],
+            },
+        ];
+        // On a GPU machine when default is hosted, recommend connecting a local model server (3).
+        assert_eq!(recommended_connection(&hosted_default, true), "3");
+        // On a normal machine when default is hosted, recommend reusing it (1).
+        assert_eq!(recommended_connection(&hosted_default, false), "1");
+
+        let local_default = vec![Route {
+            key: "local/model:8b".into(),
+            local: true,
+            available: true,
+            input: "text".into(),
+            tags: vec!["default".into()],
+        }];
+        // On a GPU machine when default is local, recommend reusing it (1).
+        assert_eq!(recommended_connection(&local_default, true), "1");
+        // On a normal machine when default is local, recommend connecting a hosted provider (4).
+        assert_eq!(recommended_connection(&local_default, false), "4");
+
+        // Empty catalog uses a clean 1 (local) / 2 (hosted) menu.
+        assert_eq!(recommended_connection(&[], true), "1");
+        assert_eq!(recommended_connection(&[], false), "2");
     }
 
     #[test]

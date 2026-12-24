@@ -382,6 +382,13 @@ fn setup(mut a: Setup) -> Result<()> {
         s.interval = ask("Seconds between scans", &s.interval.to_string())?.parse()?;
     }
     if !a.non_interactive {
+        let hardware = crate::system::detect();
+        println!(
+            "\nSystem: {} · Hardware: {}\nRecommended: {}\n",
+            hardware.platform_label(),
+            hardware.hardware_summary(),
+            hardware.recommendation_summary()
+        );
         model_list()?;
         a.model = Some(ask(
             "Chat model",

@@ -21,15 +21,22 @@ If a build is unavailable for your processor, these installers also build from a
 
 ## Run setup
 
-1. Setup checks for OpenClaw. If missing, [install OpenClaw](https://docs.openclaw.ai/install), reopen the terminal and run **Setup** again. Use a version with `openclaw infer model run --prompt-stdin`.
-2. Reuse the suggested [OpenClaw model](https://docs.openclaw.ai/cli/models) or browse your existing text models. You can also enter an exact `provider/model`. Reusing a model leaves your OpenClaw default unchanged.
-3. To connect a **new** model, select local or hosted. Both open [OpenClaw’s model wizard](https://docs.openclaw.ai/cli/configure). It can update your OpenClaw default. For a local model, first start a server such as llama.cpp or Ollama. For hosted inference, sign in to your preferred provider. EdgeForager reloads the available models when the wizard closes.
+Run `setup` on macOS/Windows (or `live --setup` / `live setup` on any platform). The wizard automatically detects your operating system, processor architecture and GPU hardware:
+
+| Hardware detected | Recommendation |
+|---|---|
+| Apple Silicon with 16+ GiB unified memory (macOS), or discrete NVIDIA/AMD/Intel Arc GPU with 8+ GiB VRAM (Linux/Windows) | **Local model** — full control and privacy on your machine with no API fees (e.g. Ollama or llama.cpp) |
+| Standard machine without a capable GPU (or limited VRAM / unified memory) | **Hosted model provider** — choose Anthropic, OpenAI, Google Gemini, Amazon Bedrock, etc. through OpenClaw |
+
+1. Setup checks for OpenClaw and prints OS-specific install guidance if it is missing. If missing, [install OpenClaw](https://docs.openclaw.ai/install), reopen the terminal and run **Setup** again. Use a version with `openclaw infer model run --prompt-stdin`.
+2. Press **Enter** to accept the hardware-recommended connection, reuse an existing [OpenClaw model](https://docs.openclaw.ai/cli/models), or browse your available text models. You can also enter an exact `provider/model`. Reusing a model leaves your OpenClaw default unchanged.
+3. To connect a **new** model, select local or hosted. Both open [OpenClaw’s model wizard](https://docs.openclaw.ai/cli/configure). It can update your OpenClaw default. For a local model, start a local server such as Ollama or llama.cpp first. For hosted inference, sign in to your preferred provider. EdgeForager reloads the available models when the wizard closes.
 4. Choose a public ticker and approve one analysis and the background dashboard. Hosted calls may incur charges. EdgeForager checks for a successful answer from the selected model before saving. Cancelling preserves the previous EdgeForager settings.
 5. On a new profile, press Enter to keep the Polymarket and Kalshi watch. Answer **no** or use `live --setup --no-starter` to skip it.
 6. Choose whether to start the dashboard automatically at desktop sign-in. Press Return to keep the current setting. It starts off for new installations.
 7. When **Setup complete** appears, open and bookmark the full private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
 
-A detected GPU makes a local model the recommendation. Otherwise setup suggests a hosted provider. You can use either. Check model memory requirements and verify where your server forwards prompts.
+You can always override the hardware recommendation and choose either a local model or a hosted provider. Check model memory requirements and verify where your server forwards prompts.
 
 ## Prediction markets
 

@@ -97,12 +97,18 @@ esac
     }
     let check = live().arg("--check").output()?;
     assert!(check.status.success(), "{check:?}");
-    assert!(String::from_utf8_lossy(&check.stderr).contains("demo/example (hosted)"));
+    let check_err = String::from_utf8_lossy(&check.stderr);
+    assert!(check_err.contains("System"), "{check_err}");
+    assert!(check_err.contains("Hardware"), "{check_err}");
+    assert!(check_err.contains("Recommended"), "{check_err}");
+    assert!(check_err.contains("demo/example (hosted)"), "{check_err}");
     for (input, expected, configured) in [
         ("1\nNVDA\nn\n", "question to demo/example", false),
         ("2\nloop/test\nNVDA\nn\n", "question to loop/test", false),
         ("3\n1\nNVDA\nn\n", "question to loop/test", true),
         ("4\n1\nNVDA\nn\n", "question to demo/example", true),
+        // Invalid input re-prompts gracefully instead of aborting the wizard.
+        ("9\n1\nNVDA\nn\n", "question to demo/example", false),
     ] {
         let mut child = launch(setup)
             .stdin(Stdio::piped())
@@ -121,6 +127,44 @@ esac
             fs::remove_file(path.join("configured"))?;
         }
     }
+    // `live setup` subcommand works identically to `live --setup` and accepts `q` to cancel.
+    let mut subcmd = live()
+        .arg("setup")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    subcmd.stdin.take().unwrap().write_all(b"q\n")?;
+    let cancelled = subcmd.wait_with_output()?;
+    assert!(!cancelled.status.success());
+    assert!(
+        String::from_utf8_lossy(&cancelled.stderr).contains("Setup cancelled"),
+        "{cancelled:?}"
+    );
+    // Empty OpenClaw catalog shows a clean 1/2 wizard menu instead of starting at 3.
+    fs::write(path.join("routes.json"), r#"{"models":[]}"#)?;
+    let mut empty = live()
+        .arg("--setup")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    empty.stdin.take().unwrap().write_all(b"q\n")?;
+    let empty_out = empty.wait_with_output()?;
+    let empty_err = String::from_utf8_lossy(&empty_out.stderr);
+    assert!(
+        empty_err.contains("1. Install or connect a local model server")
+            && empty_err.contains("2. Choose a hosted model provider"),
+        "{empty_err}"
+    );
+    // Restore routes.json for the fallback test below.
+    fs::write(
+        path.join("routes.json"),
+        r#"{"models":[
+        {"key":"loop/test","input":"text","local":true,"available":true},
+        {"key":"demo/example","input":"text","local":false,"available":true,"tags":["default"]}
+    ]}"#,
+    )?;
     let blocked = live()
         .args(["--model", "demo/example", "--allow-hosted"])
         .output()?;

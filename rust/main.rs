@@ -26,6 +26,7 @@ mod research;
 #[cfg(target_os = "linux")]
 mod scan;
 mod starter;
+mod system;
 #[cfg(target_os = "linux")]
 mod verify;
 use anyhow::{Context, Result, ensure};
@@ -41,13 +42,42 @@ use std::{
 fn main() -> Result<()> {
     use clap::Parser;
     #[derive(Parser)]
-    #[command(name = "edgeforager", version)]
+    #[command(
+        name = "edgeforager",
+        version,
+        about = "EdgeForager — guided market research with automatic hardware detection"
+    )]
     enum Command {
+        /// Run the guided setup wizard (detects your GPU and connects a model)
+        #[command(alias = "init")]
+        Setup {
+            /// Skip the prediction-market watch on first setup
+            #[arg(long)]
+            no_starter: bool,
+            /// Show hardware guidance and OpenClaw routes without starting setup
+            #[arg(long)]
+            check: bool,
+            /// Public ticker to verify with, e.g. NVDA, GC=F or BTC-USD
+            #[arg(long)]
+            symbol: Option<String>,
+        },
         /// Guided live quote analysis through your OpenClaw models
         Live(live::Live),
     }
-    let Command::Live(args) = Command::parse();
-    args.run()
+    match Command::parse() {
+        Command::Setup {
+            no_starter,
+            check,
+            symbol,
+        } => {
+            if check {
+                live::Live::for_check().run()
+            } else {
+                live::Live::for_setup(no_starter, symbol).run()
+            }
+        }
+        Command::Live(args) => args.run(),
+    }
 }
 
 fn root() -> PathBuf {
