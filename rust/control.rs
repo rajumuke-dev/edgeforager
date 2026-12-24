@@ -273,3 +273,31 @@ pub fn change(data: &Value) -> Result<()> {
         _ => bail!("Invalid research action for the current state."),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_serializes_as_expected_lowercase_strings() -> Result<()> {
+        for (mode, expected) in [
+            (Enabled, r#""enabled""#),
+            (Paused, r#""paused""#),
+            (Stopped, r#""stopped""#),
+        ] {
+            let encoded = serde_json::to_string(&mode)?;
+            assert_eq!(encoded, expected);
+            let decoded: Mode = serde_json::from_str(&encoded)?;
+            assert!(decoded == mode);
+        }
+        assert!(serde_json::from_str::<Mode>(r#""running""#).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn closed_for_hours_resets_window_flag_after_reading() {
+        WINDOW_CLOSED.store(true, Ordering::Relaxed);
+        assert!(closed_for_hours());
+        assert!(!closed_for_hours());
+    }
+}

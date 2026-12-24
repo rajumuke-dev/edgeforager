@@ -1,38 +1,28 @@
 #![cfg(target_os = "linux")]
 // A prebuilt host needs only the gateway for public quotes. Deliberately fail
 // collection offline so we can verify recovery without contacting a market.
+mod common;
+
 use anyhow::{Result, ensure};
+use common::{ChildGuard, extract_session_token, free_port, init_crypto, write_executable};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::{
     fs,
-    net::TcpListener,
-    os::unix::fs::PermissionsExt,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
-struct Server(Child);
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 #[test]
 fn public_preview_does_not_require_a_wizard_or_cloud_credentials() -> Result<()> {
-    rustls::crypto::aws_lc_rs::default_provider()
-        .install_default()
-        .unwrap();
+    init_crypto();
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let bin = root.join(".local/bin");
     fs::create_dir_all(&bin)?;
     for tool in ["openclaw", "aws", "cargo", "rustc", "sudo", "openshell"] {
-        let file = bin.join(tool);
-        fs::write(
-            &file,
+        write_executable(
+            &bin.join(tool),
             r#"#!/bin/sh
 case "$(basename "$0") $1" in
   'openshell --version') echo test ;;
@@ -42,7 +32,6 @@ case "$(basename "$0") $1" in
 esac
 "#,
         )?;
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
     }
     for file in ["install.sh", "edgeforager", "Cargo.toml", "Cargo.lock"] {
         fs::copy(file, root.join(file))?;
@@ -58,7 +47,7 @@ esac
         env!("CARGO_BIN_EXE_edgeforager"),
         root.join("target/release/edgeforager"),
     )?;
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let port = free_port()?;
     let url = format!("http://127.0.0.1:{port}");
     let start = |args: &[&str]| {
         Command::new(root.join("install.sh"))
@@ -81,7 +70,7 @@ esac
     assert!(!root.join(".edgeforager").exists());
     assert!(!root.join("attempts").exists());
     assert!(!start(&["--preview=0"])?.wait()?.success());
-    let _server = Server(start(&[&format!("--preview={port}")])?);
+    let _server = ChildGuard(start(&[&format!("--preview={port}")])?);
     let client = Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
@@ -104,13 +93,7 @@ esac
     };
     assert_eq!(wait_failed()?["research"]["configured"], false);
     let html = client.get(&url).send()?.text()?;
-    let token = html
-        .split_once("name=\"session\" content=\"")
-        .unwrap()
-        .1
-        .split('"')
-        .next()
-        .unwrap();
+    let token = extract_session_token(&html);
     let refresh = |key: &str, body: Value| {
         client
             .post(format!("{url}/api/refresh-quotes"))
@@ -121,10 +104,10 @@ esac
     };
     assert_eq!(refresh("wrong", json!({}))?.status(), 400);
     assert_eq!(
-        refresh(token, json!({"model":"bedrock-ergo"}))?.status(),
+        refresh(&token, json!({"model":"bedrock-ergo"}))?.status(),
         400
     );
-    assert_eq!(refresh(token, json!({}))?.status(), 200);
+    assert_eq!(refresh(&token, json!({}))?.status(), 200);
     wait_failed()?;
     assert_eq!(
         fs::read_to_string(root.join("attempts"))?,
@@ -153,7 +136,7 @@ fn gpu_check_is_local_and_read_only() -> Result<()> {
     let weights = root.join("my model.gguf");
     let data = root.join("trial");
     fs::write(&weights, b"GGUF")?;
-    fs::write(
+    write_executable(
         &server,
         r#"#!/bin/sh
 test "$*" = "--list-devices" || exit 2
@@ -161,7 +144,6 @@ echo "Available devices:"
 echo "  $DEVICE: test"
 "#,
     )?;
-    fs::set_permissions(&server, fs::Permissions::from_mode(0o700))?;
     let check = |device: &str, model: &str| {
         Command::new(env!("CARGO_BIN_EXE_edgeforager"))
             .env_clear()

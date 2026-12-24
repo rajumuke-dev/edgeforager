@@ -76,12 +76,54 @@ fn terms(text: &str) -> BTreeSet<String> {
     words
 }
 
-fn relevance(subject: &BTreeSet<String>, headline: &str) -> Option<usize> {
-    let words = terms(headline);
+struct PreparedArticle {
+    published: i64,
+    source: &'static str,
+    id: String,
+    title: String,
+    words: BTreeSet<String>,
+}
+
+fn prepare_article(item: &Value) -> Option<PreparedArticle> {
+    let published = item["published"].as_i64()?;
+    let source = publisher(strval(&item["source"]))?;
+    let link = strval(&item["link"]);
+    let id = link.strip_prefix("https://news.google.com/rss/articles/")?;
+    let id = id.split_once('?').map_or(id, |(id, _)| id);
+    if id.is_empty()
+        || id.len() > 600
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return None;
+    }
+    let title = crate::public_text::event_text(&item["title"])?;
+    if title.chars().count() > 160 {
+        return None;
+    }
+    let words = terms(&title);
     if words.contains("kalshi") || words.contains("polymarket") {
         return None;
     }
-    let common = subject.intersection(&words);
+    Some(PreparedArticle {
+        published,
+        source,
+        id: id.to_owned(),
+        title,
+        words,
+    })
+}
+
+fn prepare_news(news: &[Value]) -> Vec<PreparedArticle> {
+    news.iter().filter_map(prepare_article).collect()
+}
+
+fn relevance_terms(subject: &BTreeSet<String>, words: &BTreeSet<String>) -> Option<usize> {
+    if words.contains("kalshi") || words.contains("polymarket") {
+        return None;
+    }
+    let common = subject.intersection(words);
     let count = common.clone().count();
     let specific = common.clone().any(|w| {
         !matches!(
@@ -141,55 +183,43 @@ fn relevance(subject: &BTreeSet<String>, headline: &str) -> Option<usize> {
     (specific && count >= 2 && count * 2 >= subject.len()).then_some(count)
 }
 
-fn news_line(quote: &Value, news: &[Value]) -> Option<String> {
+#[cfg(test)]
+fn relevance(subject: &BTreeSet<String>, headline: &str) -> Option<usize> {
+    relevance_terms(subject, &terms(headline))
+}
+
+fn match_news(quote: &Value, news: &[PreparedArticle]) -> Option<String> {
     let observed = quote[1].as_i64()?;
     let subject = terms(strval(&quote[2]));
-    let mut best = None;
+    let mut best: Option<((usize, i64), &PreparedArticle)> = None;
     for item in news {
-        let Some(published) = item["published"]
-            .as_i64()
-            .filter(|t| (observed - 86400..=observed).contains(t))
-        else {
-            continue;
-        };
-        let Some(source) = publisher(strval(&item["source"])) else {
-            continue;
-        };
-        let link = strval(&item["link"]);
-        let Some(id) = link.strip_prefix("https://news.google.com/rss/articles/") else {
-            continue;
-        };
-        let id = id.split_once('?').map_or(id, |(id, _)| id);
-        if id.is_empty()
-            || id.len() > 600
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
+        if !(observed - 86400..=observed).contains(&item.published) {
             continue;
         }
-        let Some(title) = crate::public_text::event_text(&item["title"]) else {
-            continue;
-        };
-        if title.chars().count() > 160 {
-            continue;
-        }
-        let Some(score) = relevance(&subject, &title) else {
+        let Some(score) = relevance_terms(&subject, &item.words) else {
             continue;
         };
         if best
             .as_ref()
-            .is_none_or(|(rank, _)| (score, published) > *rank)
+            .is_none_or(|(rank, _)| (score, item.published) > *rank)
         {
-            let line = format!(
-                "Related news · {source} · {} UTC\n{}\nhttps://news.google.com/rss/articles/{id}?oc=5",
-                time(published),
-                label(&title)
-            );
-            best = Some(((score, published), line));
+            best = Some(((score, item.published), item));
         }
     }
-    best.map(|(_, line)| line)
+    best.map(|(_, item)| {
+        format!(
+            "Related news · {} · {} UTC\n{}\nhttps://news.google.com/rss/articles/{}?oc=5",
+            item.source,
+            time(item.published),
+            label(&item.title),
+            item.id
+        )
+    })
+}
+
+#[cfg(test)]
+fn news_line(quote: &Value, news: &[Value]) -> Option<String> {
+    match_news(quote, &prepare_news(news))
 }
 
 fn background(quote: &Value) -> Option<String> {
@@ -223,10 +253,13 @@ fn background(quote: &Value) -> Option<String> {
 }
 
 pub(crate) fn append(moves: &mut Value, bundle: &Value) {
-    for item in moves.as_array_mut().into_iter().flatten() {
+    let Some(items) = moves.as_array_mut().filter(|items| !items.is_empty()) else {
+        return;
+    };
+    let prepared = prepare_news(rows(&bundle["news"]));
+    for item in items {
         let quote = &bundle["prices"][strval(&item["contract"])];
-        if let Some(context) = news_line(quote, rows(&bundle["news"])).or_else(|| background(quote))
-        {
+        if let Some(context) = match_news(quote, &prepared).or_else(|| background(quote)) {
             item["line"] = json!(format!("{}\n{context}", strval(&item["line"])));
         }
     }
@@ -304,4 +337,57 @@ fn missing_news_uses_safe_venue_background_or_original_message() {
         json!("The market settles on the national average at $3.25.\nhttps://invalid.example/@bot");
     let text = background(&b["prices"]["K:X"]).unwrap();
     assert!(text.contains("$3.25") && !text.contains("invalid") && !text.contains('@'));
+}
+
+#[test]
+fn batch_append_matches_relevant_news_across_large_bundle_within_budget() {
+    let now = 1_800_000_000_i64;
+    let mut prices = serde_json::Map::new();
+    let mut moves = Vec::new();
+    for i in 0..200 {
+        let key = format!("K:M{i}");
+        prices.insert(
+            key.clone(),
+            json!([
+                450_000,
+                now,
+                format!("Will Topic{i} senate election decide outcome?"),
+                format!("topic-{i}")
+            ]),
+        );
+        moves.push(json!({"contract": key, "line": format!("move-{i}")}));
+    }
+    let mut news = Vec::with_capacity(500);
+    for i in 0..500 {
+        let title = if i < 200 {
+            format!("Topic{i} senate election results update")
+        } else {
+            format!("Unrelated story number {i} about weather and sports")
+        };
+        news.push(json!({
+            "published": now - 60 - (i as i64),
+            "source": "https://www.reuters.com",
+            "title": title,
+            "link": format!("https://news.google.com/rss/articles/Article_{i}?oc=5")
+        }));
+    }
+    let bundle = json!({"prices": prices, "news": news});
+    let mut list = Value::Array(moves);
+    let started = std::time::Instant::now();
+    append(&mut list, &bundle);
+    let elapsed = started.elapsed();
+    let arr = list.as_array().unwrap();
+    assert_eq!(arr.len(), 200);
+    for (i, item) in arr.iter().enumerate() {
+        let line = strval(&item["line"]);
+        assert!(
+            line.contains(&format!("Topic{i} senate election results update")),
+            "move {i} did not match its headline: {line}"
+        );
+    }
+    // Preprocessing news once keeps 200 moves x 500 articles well under 1s even in debug builds.
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "batch context matching took {elapsed:?}"
+    );
 }

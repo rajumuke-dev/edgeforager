@@ -318,3 +318,83 @@ fn both_prices_must_be_in_band_on_each_venue() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn compare_scales_to_thousands_of_contracts_and_sorts_by_magnitude() -> Result<()> {
+    let mut base = Baseline::default();
+    let mut first_batch = serde_json::Map::new();
+    let mut second_batch = serde_json::Map::new();
+    let t0 = 1_800_000_000_i64;
+    let t1 = t0 + 600;
+    for i in 0..1000_i64 {
+        let p_key = format!("P:{}", 10_000 + i);
+        let k_key = format!("K:CONT-{i}");
+        first_batch.insert(
+            p_key.clone(),
+            json!([
+                400_000,
+                t0,
+                format!("Poly contract {i}"),
+                format!("poly-{i}")
+            ]),
+        );
+        first_batch.insert(
+            k_key.clone(),
+            json!([
+                500_000,
+                t0,
+                format!("Kalshi contract {i}"),
+                format!("kalshi-{i}")
+            ]),
+        );
+        // Trigger a move on every 10th contract with varying magnitudes.
+        let p_next = if i % 10 == 0 {
+            470_000 + (i % 200) * 1000
+        } else {
+            405_000
+        };
+        let k_next = if i % 20 == 0 { 400_000 } else { 505_000 };
+        second_batch.insert(
+            p_key,
+            json!([
+                p_next,
+                t1,
+                format!("Poly contract {i}"),
+                format!("poly-{i}")
+            ]),
+        );
+        second_batch.insert(
+            k_key,
+            json!([
+                k_next,
+                t1,
+                format!("Kalshi contract {i}"),
+                format!("kalshi-{i}")
+            ]),
+        );
+    }
+    let seed = compare(&mut base, &Value::Object(first_batch), t0, 600)?;
+    assert_eq!(seed["polymarket"], 1000);
+    assert_eq!(seed["kalshi"], 1000);
+    assert_eq!(seed["triggered"], 0);
+
+    let started = std::time::Instant::now();
+    let result = compare(&mut base, &Value::Object(second_batch), t1, 600)?;
+    let elapsed = started.elapsed();
+
+    assert_eq!(result["compared"], 2000);
+    assert_eq!(result["triggered"], 150);
+    let moves = result["moves"].as_array().unwrap();
+    assert_eq!(moves.len(), 150);
+    // Verify descending absolute percentage move ordering.
+    for pair in moves.windows(2) {
+        let a = number(&pair[0]["pct"]).unwrap().abs();
+        let b = number(&pair[1]["pct"]).unwrap().abs();
+        assert!(a >= b, "moves not sorted by |pct|: {a} < {b}");
+    }
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "comparing 2000 contracts took {elapsed:?}"
+    );
+    Ok(())
+}
