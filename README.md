@@ -2,15 +2,19 @@
 
 <a href="docs/mascot.md"><img align="right" src="src/assets/mo-solo.png" width="104" alt="Mo, the EdgeForager scout"></a>
 
-**EdgeForager is a free, open-source agent for market research.** Follow stocks, ETFs, commodities, crypto and prediction markets on your own machine.
+**EdgeForager is a free, open-source AI agent for market research.** Monitor Polymarket, Kalshi, stocks, ETFs, commodities and crypto on your own machine. Use OpenClaw with a local or hosted model to investigate a move.
 
-The starter mandate watches Polymarket and Kalshi for you. It checks politics, elections, AI and economic contracts every ten minutes. When a YES price jumps or drops, you can see the move, the liquidity on both sides and a related headline or venue rule when available.
-
-The watch runs on your machine without model calls. Use the [desktop dashboard](docs/desktop.md) for the latest scan or the [Linux analyst](docs/getting-started.md#prediction-market-watch) for optional Telegram delivery. You can change the watch or replace it with your own research question.
+[Install the dashboard](#install-and-get-started) · [Try the prediction market watch](#try-the-watch-from-source) · [See example reports](docs/reports/README.md) · [FAQ](docs/faq.md) · [Discussions](https://github.com/weijianzhg/edgeforager/discussions)
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders.
 
-[Install the dashboard](#install-and-get-started) · [Run autonomous scans](#how-a-market-scan-works) · [Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
+## Watch Polymarket and Kalshi
+
+The starter watch checks politics, elections, AI and economic contracts every ten minutes without calling a model. The [desktop dashboard](docs/desktop.md) shows price moves, liquidity on both sides and a related headline or venue rule when available. The [Linux analyst](docs/getting-started.md#prediction-market-watch) can also send Telegram alerts.
+
+**36-second demo with simulated prices and an example alert.** To follow along, [install from `main`](#try-the-watch-from-source). The v0.2.0 desktop release predates this feature.
+
+https://github.com/user-attachments/assets/6c54886a-1bb8-4ebe-921a-019a301535dc
 
 ## What would trigger an alert?
 
@@ -53,6 +57,8 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
 
 ## Install and get started
 
+[Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [Run autonomous scans](#how-a-market-scan-works)
+
 For **desktop monitoring and analysis on demand**, run the two commands for your system in order. The first downloads the desktop installer from the [latest public GitHub release](https://github.com/weijianzhg/edgeforager/releases/latest). No GitHub account, CLI or source checkout is required. The second starts setup and needs [OpenClaw](https://docs.openclaw.ai/install).
 
 For **scheduled scans and Telegram alerts**, go directly to the [Linux analyst guide](docs/getting-started.md#prediction-market-watch). This workflow uses OpenClaw and a connected NVIDIA OpenShell gateway.
@@ -61,7 +67,7 @@ For **scheduled scans and Telegram alerts**, go directly to the [Linux analyst g
 
 ```bash
 curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/install.sh | bash
-~/.local/share/edgeforager-live/edgeforager setup
+~/.local/share/edgeforager-live/edgeforager live --setup
 ```
 
 **Linux** (x64 & ARM64)
@@ -75,19 +81,14 @@ curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/in
 
 ```powershell
 Invoke-RestMethod https://github.com/weijianzhg/edgeforager/releases/latest/download/install.ps1 | Invoke-Expression
-& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" setup
+& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live --setup
 ```
 
 The [installer](docs/desktop.md) automatically detects your operating system and processor architecture, verifies the SHA-256 checksum and installs EdgeForager under your account.
 
-The guided setup wizard automatically detects your GPU and memory:
-- **Capable GPU detected** (8+ GiB discrete VRAM on Linux/Windows, or 16+ GiB unified memory on Apple Silicon) — recommends installing or connecting a **local model** so you have full control and privacy on your own machine with no API fees.
-- **Standard machine (no capable GPU)** — recommends choosing a **hosted model provider** (such as Anthropic, OpenAI, Google Gemini or Amazon Bedrock) through OpenClaw. Hosted models and cloud infrastructure can incur charges.
+**Bookmark the private dashboard link** on the completion screen. It stays the same after a restart. You can close the terminal. The [live dashboard](docs/desktop.md#manage-the-dashboard) refreshes the quote every five minutes and only calls a model when you ask.
 
-Press Enter at each step to follow the recommended path, approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
-
-<details>
-<summary>Install and set up the unreleased <code>main</code> branch version</summary>
+### Try the watch from source
 
 To try changes on `main` before the next tagged release, clone the repository and run the platform installer and setup script. Building from source requires stable Rust, Cargo and a C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, or CMake and binutils on Linux). Setup requires [OpenClaw](https://docs.openclaw.ai/install).
 
@@ -111,9 +112,11 @@ cd edgeforager
 
 You can also download a prebuilt artifact from the latest [CI workflow run](docs/desktop.md#development-builds) instead of compiling locally.
 
-</details>
+The setup wizard on `main` detects your GPU and memory:
+- **Capable GPU detected** (8+ GiB discrete VRAM on Linux/Windows, or 16+ GiB unified memory on Apple Silicon) — recommends installing or connecting a **local model** so you have full control and privacy on your own machine with no API fees.
+- **Standard machine (no capable GPU)** — recommends choosing a **hosted model provider** (such as Anthropic, OpenAI, Google Gemini or Amazon Bedrock) through OpenClaw. Hosted models and cloud infrastructure can incur charges.
 
-**Bookmark the private dashboard link** on the completion screen. It stays the same after a restart. You can close the terminal. The [live dashboard](docs/desktop.md#manage-the-dashboard) refreshes the quote every five minutes and only calls a model when you ask.
+Press Enter at each step to follow the recommended path, approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
 
 ## How a market scan works
 
@@ -122,3 +125,10 @@ For research cards, scheduled scans and Telegram alerts, see the [Linux analyst 
 [![The Rust host saves public data from the collector, gives OpenClaw a copy with private instructions, repeats the verifier’s checks and sends results to the local dashboard and optional Telegram alerts.](docs/market-scan.jpg)](docs/market-scan.jpg)
 
 [Architecture](ARCHITECTURE.md) · [Example reports](docs/reports/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Third-party terms](CONTRIBUTING.md#third-party-terms)
+
+## Get involved
+
+If EdgeForager helps your research, star the repository so you can find it again.
+
+- [Share your setup](https://github.com/weijianzhg/edgeforager/discussions/categories/show-and-tell) or [ask a question](https://github.com/weijianzhg/edgeforager/discussions/categories/q-a). Keep private dashboard links, credentials and positions out of public posts.
+- [Choose a good first issue](https://github.com/weijianzhg/edgeforager/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [test a model or operating system](docs/compatibility-testing.md).
