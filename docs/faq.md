@@ -45,3 +45,7 @@ The default data directory is `~/.edgeforager/` on the host running EdgeForager.
 ## Why didn’t a finding trigger a Telegram alert?
 
 Check [pairing and delivery](telegram.md) first. Immediate alerts also depend on freshness, validation, portfolio limits, score and cooldown. A Base alert needs a second qualifying quote. Inspect **Evidence and checks** on the card and the [alert rules](operations.md#why-was-an-alert-withheld).
+
+## Why was there no prediction market alert after I enabled the watch?
+
+The first scan only saves a baseline price for each contract on its own venue, so nothing can alert yet. Later scans compare each price with the previous one on the same venue. Starting from 40¢, a move to 46¢ stays quiet, while 47¢ passes the price test at +17.5%. Both best asks also need enough liquidity before an alert is sent. See the [full rules](operations.md#prediction-market-price-alerts).
