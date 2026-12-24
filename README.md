@@ -86,6 +86,33 @@ The guided setup wizard automatically detects your GPU and memory:
 
 Press Enter at each step to follow the recommended path, approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
 
+<details>
+<summary>Install and set up the unreleased <code>main</code> branch version</summary>
+
+To try changes on `main` before the next tagged release, clone the repository and run the platform installer and setup script. Building from source requires stable Rust, Cargo and a C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, or CMake and binutils on Linux). Setup requires [OpenClaw](https://docs.openclaw.ai/install).
+
+**macOS and Linux**
+
+```bash
+git clone https://github.com/weijianzhg/edgeforager.git
+cd edgeforager
+./install.sh
+./setup.sh
+```
+
+**Windows (PowerShell or Command Prompt)**
+
+```powershell
+git clone https://github.com/weijianzhg/edgeforager.git
+cd edgeforager
+.\Install.cmd
+.\Setup.cmd
+```
+
+You can also download a prebuilt artifact from the latest [CI workflow run](docs/desktop.md#development-builds) instead of compiling locally.
+
+</details>
+
 **Bookmark the private dashboard link** on the completion screen. It stays the same after a restart. You can close the terminal. The [live dashboard](docs/desktop.md#manage-the-dashboard) refreshes the quote every five minutes and only calls a model when you ask.
 
 ## How a market scan works
