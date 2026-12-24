@@ -3,9 +3,21 @@
 set -euo pipefail
 umask 077
 # The desktop installer is shared by macOS and Linux. No model or service setup.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*)
+    echo "Windows detected. Run Install.cmd in this folder (or install.ps1 from PowerShell)." >&2
+    exit 1 ;;
+esac
 if (( $# == 0 )); then
   cd "$(dirname "${BASH_SOURCE[0]}")"
   export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+  os_label="$(uname -s)"
+  if [[ "$os_label" == Darwin ]]; then os_label="macOS"; fi
+  arch_label="$(uname -m)"
+  case "$arch_label" in
+    x86_64) arch_label="x64" ;;
+    aarch64|arm64) arch_label="arm64" ;;
+  esac
   binary=./edgeforager
   if [[ -f Cargo.toml ]]; then
     binary=target/release/edgeforager
@@ -14,13 +26,13 @@ if (( $# == 0 )); then
     fi
   fi
   if ! "$binary" live --help >/dev/null; then
-    echo "Cannot run this build. Choose the EdgeForager package for $(uname -s) $(uname -m)." >&2
+    echo "Cannot run this build. Choose the EdgeForager package for $os_label ($arch_label)." >&2
     exit 1
   fi
   dest="$HOME/.local/share/edgeforager-live"
   mkdir -p "$dest"
   install -m 700 "$binary" "$dest/edgeforager"
-  echo "EdgeForager installed. When ready, run ./setup.sh in this folder."
+  echo "EdgeForager installed for $os_label ($arch_label). Run ./setup.sh to start the guided setup wizard."
   exit 0
 fi
 

@@ -13,7 +13,7 @@ if exist Cargo.toml (
 set "dest=%LOCALAPPDATA%\Programs\EdgeForager"
 if not exist "%dest%" mkdir "%dest%" || goto fail
 copy /Y "%binary%" "%dest%\edgeforager.exe" >nul || goto fail
-echo EdgeForager installed. When ready, open Setup.cmd in this folder.
+echo EdgeForager installed for Windows (%PROCESSOR_ARCHITECTURE%). Open Setup.cmd to start the guided setup wizard.
 if not defined CI pause
 exit /b 0
 :fail

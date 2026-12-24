@@ -57,23 +57,61 @@ For **desktop monitoring and analysis on demand**, run the two commands for your
 
 For **scheduled scans and Telegram alerts**, go directly to the [Linux analyst guide](docs/getting-started.md#prediction-market-watch). This workflow uses OpenClaw and a connected NVIDIA OpenShell gateway.
 
-**Linux and macOS**
+**macOS** (Apple Silicon & Intel universal binary)
+
+```bash
+curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/install.sh | bash
+~/.local/share/edgeforager-live/edgeforager setup
+```
+
+**Linux** (x64 & ARM64)
 
 ```bash
 curl -fsSL https://github.com/weijianzhg/edgeforager/releases/latest/download/install.sh | bash
 ~/.local/share/edgeforager-live/edgeforager live --setup
 ```
 
-**Windows PowerShell**
+**Windows** (PowerShell, x64 & ARM64)
 
 ```powershell
 Invoke-RestMethod https://github.com/weijianzhg/edgeforager/releases/latest/download/install.ps1 | Invoke-Expression
-& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live --setup
+& "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" setup
 ```
 
-The [installer](docs/desktop.md) selects the x64 or ARM64 binary, verifies its SHA-256 checksum and installs it under your account.
+The [installer](docs/desktop.md) automatically detects your operating system and processor architecture, verifies the SHA-256 checksum and installs EdgeForager under your account.
 
-Setup guides you through reusing your OpenClaw model or connecting a local model or hosted provider. Hosted models and cloud infrastructure can incur charges. Approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
+The guided setup wizard automatically detects your GPU and memory:
+- **Capable GPU detected** (8+ GiB discrete VRAM on Linux/Windows, or 16+ GiB unified memory on Apple Silicon) — recommends installing or connecting a **local model** so you have full control and privacy on your own machine with no API fees.
+- **Standard machine (no capable GPU)** — recommends choosing a **hosted model provider** (such as Anthropic, OpenAI, Google Gemini or Amazon Bedrock) through OpenClaw. Hosted models and cloud infrastructure can incur charges.
+
+Press Enter at each step to follow the recommended path, approve the first analysis and choose whether to start EdgeForager automatically at sign-in.
+
+<details>
+<summary>Install and set up the unreleased <code>main</code> branch version</summary>
+
+To try changes on `main` before the next tagged release, clone the repository and run the platform installer and setup script. Building from source requires stable Rust, Cargo and a C compiler (Xcode Command Line Tools on macOS, Visual Studio C++ Build Tools on Windows, or CMake and binutils on Linux). Setup requires [OpenClaw](https://docs.openclaw.ai/install).
+
+**macOS and Linux**
+
+```bash
+git clone https://github.com/weijianzhg/edgeforager.git
+cd edgeforager
+./install.sh
+./setup.sh
+```
+
+**Windows (PowerShell or Command Prompt)**
+
+```powershell
+git clone https://github.com/weijianzhg/edgeforager.git
+cd edgeforager
+.\Install.cmd
+.\Setup.cmd
+```
+
+You can also download a prebuilt artifact from the latest [CI workflow run](docs/desktop.md#development-builds) instead of compiling locally.
+
+</details>
 
 **Bookmark the private dashboard link** on the completion screen. It stays the same after a restart. You can close the terminal. The [live dashboard](docs/desktop.md#manage-the-dashboard) refreshes the quote every five minutes and only calls a model when you ask.
 

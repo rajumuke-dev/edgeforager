@@ -3,12 +3,17 @@
     $ErrorActionPreference = 'Stop'
     $repo = '@REPO@'
     $tag = '@TAG@'
+    if ($IsLinux -or $IsMacOS) {
+        $detected = if ($IsMacOS) { 'macOS' } else { 'Linux' }
+        throw "$detected detected. Run the $detected installer instead: curl -fsSL https://github.com/$repo/releases/latest/download/install.sh | bash"
+    }
     $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
     $asset = switch ($arch) {
         'X64'   { 'edgeforager-windows-x64.exe' }
         'Arm64' { 'edgeforager-windows-arm64.exe' }
-        default { throw "No EdgeForager build for Windows $arch." }
+        default { throw "No prebuilt EdgeForager package for Windows $arch. See docs/desktop.md to build from source." }
     }
+    Write-Host "Detected Windows ($arch) - installing $asset ($tag)..."
     $hashes = @{
         'edgeforager-windows-x64.exe' = '@edgeforager-windows-x64.exe@'
         'edgeforager-windows-arm64.exe' = '@edgeforager-windows-arm64.exe@'
@@ -43,6 +48,7 @@
     } finally {
         if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
     }
-    Write-Host "EdgeForager $tag installed. Run setup separately with"
+    Write-Host "EdgeForager $tag installed for Windows ($arch)."
+    Write-Host "Run the guided setup wizard (auto-detects your GPU and recommends a local or hosted model):"
     Write-Host '  & "$env:LOCALAPPDATA\Programs\EdgeForager\edgeforager.exe" live --setup'
 }

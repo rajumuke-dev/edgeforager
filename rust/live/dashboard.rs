@@ -19,6 +19,15 @@ use tiny_http::{Header, Method, Response, Server};
 
 #[derive(clap::Subcommand)]
 pub(super) enum Action {
+    /// Run the guided setup wizard (same as live --setup)
+    Setup {
+        /// Skip the prediction-market watch on first setup
+        #[arg(long)]
+        no_starter: bool,
+        /// Public ticker to verify with, e.g. NVDA, GC=F or BTC-USD
+        #[arg(long)]
+        symbol: Option<String>,
+    },
     /// Start the dashboard using the saved setup
     Start,
     /// Print the running dashboard's private link
@@ -179,6 +188,7 @@ fn start(profile: &Path) -> Result<String> {
 
 pub(super) fn run(action: Action) -> Result<()> {
     match action {
+        Action::Setup { .. } => unreachable!("handled by Live::run"),
         Action::Starter(change) => return watch::change(&home(), change),
         Action::Serve => return serve(&std::env::current_dir()?),
         Action::Autostart { setting } => {
