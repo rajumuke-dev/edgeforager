@@ -357,7 +357,9 @@ pub(crate) fn check(m: &Mandate, b: &Value) -> Result<Value> {
             } else if !telegram::authorized(&n) {
                 "unauthorized"
             } else if n["delivery"] == "daily" {
-                alerts::enqueue(&db, &n, "event-moves", clock)?
+                // A digest counts distinct venue contracts across all batches and scans.
+                let contracts = rows(&moves).iter().map(|item| strval(&item["contract"]));
+                alerts::enqueue(&db, &n, contracts, clock)?
             } else {
                 let text = if private {
                     "EdgeForager · Private reminder\nCheck prediction market movements on your dashboard."

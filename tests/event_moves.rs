@@ -5,8 +5,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
-#[test]
-fn movement_watch_uses_private_route_and_distinct_transitions() -> Result<()> {
+fn watcher(delivery: &str) -> Result<(tempfile::TempDir, impl Fn(i64, i64, i64) -> Result<Value>)> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     let home = dir.join(".edgeforager");
@@ -19,7 +18,7 @@ fn movement_watch_uses_private_route_and_distinct_transitions() -> Result<()> {
         .to_string(),
     )?;
     fs::write(home.join("profile.json"),json!({"research_mandate":"PRIVATE","notifications":{"mode":"openclaw-channel","channel":"telegram","target":"1234567",
-        "account":"default","scheduled_only":false,"min_score":100}}).to_string())?;
+        "account":"default","delivery":delivery,"scheduled_only":false,"min_score":100}}).to_string())?;
     fs::write(home.join("collection.json"),json!({"markets":["prediction-markets"],"stocks":[],"commodities":[],"event_ids":[],"event_limit":30,"hacker_news":false,
         "topics":[],"rss":[],"extras":["event-moves"],"base_status":false,"interval":1200,"news_interval":3600,"retention_days":0}).to_string())?;
     let executable = |name: &str, script: &str| -> Result<()> {
@@ -48,21 +47,22 @@ elif [ "$7" = event-worker ]; then
 fi
 "#,
     )?;
-    let run = |age: i64, p: i64, k: i64| -> Result<Value> {
+    let dir = dir.to_owned();
+    let run = move |age: i64, p: i64, k: i64| -> Result<Value> {
         let ts = chrono::Utc::now().timestamp() - age;
         let prices = json!({"P:12":[p,ts,"Test election","elections","123:456"],"K:ABC":[k,ts,"Test AI","ABC"]});
         let received = chrono::Utc::now().timestamp();
         let mut books = json!({});
         let size = if age == 70 { 249999999 } else { 250000000 };
-        if [90, 70, 40].contains(&age) {
+        if [100, 90, 70, 40].contains(&age) {
             books["P:123:456"] = json!({"yes":{"ask":[400000,size],"ts":received,"min_size":5000000},"no":{"ask":[610000,200000000],"ts":received,"min_size":5000000}});
         }
-        if age == 20 || age == 70 {
+        if [100, 70, 20].contains(&age) {
             books["K:ABC"] = json!({"no":{"ask":[400000,size],"ts":received,"min_size":0},"yes":{"ask":[610000,200000000],"ts":received,"min_size":0}});
         }
         let o = Command::new(env!("CARGO_BIN_EXE_edgeforager"))
             .env_clear()
-            .env("HOME", dir)
+            .env("HOME", &dir)
             .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
             .env("NOW", ts.to_string())
             .env("PRICES", prices.to_string())
@@ -75,7 +75,13 @@ fi
         let log = fs::read_to_string(home.join("state/audit/mandate_runs.jsonl"))?;
         Ok(serde_json::from_str(log.lines().last().unwrap())?)
     };
-    let outbox = dir.join("outbox");
+    Ok((tmp, run))
+}
+
+#[test]
+fn movement_watch_uses_private_route_and_distinct_transitions() -> Result<()> {
+    let (tmp, run) = watcher("instant")?;
+    let outbox = tmp.path().join("outbox");
     assert_eq!(run(190, 30000, 970000)?["event_moves"]["triggered"], 0);
     assert_eq!(run(150, 99999, 900000)?["event_moves"]["triggered"], 0);
     assert_eq!(run(110, 400000, 400000)?["event_moves"]["compared"], 0);
@@ -94,5 +100,26 @@ fi
             && !text.contains("47¢ → 60¢")
             && text.contains("YES 40¢ ($100.00) · NO 61¢ ($122.00)")
     );
+    Ok(())
+}
+
+#[test]
+fn daily_digest_counts_each_qualifying_contract_once() -> Result<()> {
+    let (tmp, run) = watcher("daily")?;
+    let outbox = tmp.path().join("outbox");
+    run(110, 400000, 400000)?;
+    let first = run(100, 470000, 470000)?;
+    assert_eq!(first["event_moves"]["triggered"], 2);
+    assert_eq!(first["event_moves"]["delivery"], json!(["digest-queued"]));
+    assert_eq!(run(40, 390000, 470000)?["event_moves"]["triggered"], 1);
+    assert!(!outbox.exists());
+
+    // Move the isolated queue into the previous window to exercise actual delivery.
+    let db = rusqlite::Connection::open(tmp.path().join(".edgeforager/state/alerts.sqlite3"))?;
+    db.execute("UPDATE digest SET period = period - 1", [])?;
+    run(20, 390000, 470000)?;
+    let text = fs::read_to_string(outbox)?;
+    assert!(text.contains("2 markets qualified"), "{text}");
+    assert!(!text.contains("Test election") && !text.contains("Test AI"));
     Ok(())
 }

@@ -233,17 +233,24 @@ pub(super) fn dispatch(
 fn window(t: i64) -> i64 {
     (t - 8 * 3600).div_euclid(86400)
 }
-pub(super) fn enqueue(path: &Path, n: &Value, topic: &str, t: i64) -> Result<&'static str> {
-    let db = crate::db_open(path)?;
-    db.execute("CREATE TABLE IF NOT EXISTS digest (route TEXT, period INTEGER, topic TEXT, PRIMARY KEY(route,period,topic))",[])?;
-    db.execute(
-        "INSERT OR IGNORE INTO digest VALUES(?,?,?)",
-        params![
-            crate::digest(n.to_string()),
-            window(t),
-            crate::digest(topic)
-        ],
-    )?;
+pub(super) fn enqueue<'a>(
+    path: &Path,
+    n: &Value,
+    topics: impl IntoIterator<Item = &'a str>,
+    t: i64,
+) -> Result<&'static str> {
+    let mut db = crate::db_open(path)?;
+    let tx = db.transaction()?;
+    tx.execute("CREATE TABLE IF NOT EXISTS digest (route TEXT, period INTEGER, topic TEXT, PRIMARY KEY(route,period,topic))",[])?;
+    let route = crate::digest(n.to_string());
+    let period = window(t);
+    {
+        let mut insert = tx.prepare("INSERT OR IGNORE INTO digest VALUES(?,?,?)")?;
+        for topic in topics {
+            insert.execute(params![route, period, crate::digest(topic)])?;
+        }
+    }
+    tx.commit()?;
     Ok("digest-queued")
 }
 pub(super) const REMINDER: &str =
@@ -588,7 +595,7 @@ fn reason(card: &Value, n: &Value, check: Option<&Recheck>, demo: bool) -> &'sta
         return "unauthorized";
     }
     if !demo && n["delivery"] == "daily" {
-        return enqueue(&state().join("alerts.sqlite3"), n, &topic, now())
+        return enqueue(&state().join("alerts.sqlite3"), n, [topic.as_str()], now())
             .unwrap_or("state-unavailable");
     }
     let message = if n["scheduled_only"] == true {
@@ -823,7 +830,7 @@ mod tests {
             "target":"123456","delivery":"daily","scheduled_only":false}))?;
         let t = 86400 + 8 * 3600;
         for topic in ["NVDA", "NVDA", "AMD"] {
-            enqueue(&path, &n, topic, t - 1)?;
+            enqueue(&path, &n, [topic], t - 1)?;
         }
         assert_eq!(flush(&path, &n, t - 1, |_| panic!())?, "empty");
         let mut other = n.clone();
@@ -839,7 +846,7 @@ mod tests {
         assert_eq!(flush(&path, &n, t + 1, |_| panic!())?, "duplicate");
         let path = dir.path().join("private.sqlite3");
         n["scheduled_only"] = json!(true);
-        enqueue(&path, &n, "NVDA", t)?;
+        enqueue(&path, &n, ["NVDA"], t)?;
         assert_eq!(
             flush(&path, &n, t + 86400, |s| {
                 assert_eq!(
