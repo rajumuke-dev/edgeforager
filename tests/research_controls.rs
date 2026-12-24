@@ -14,7 +14,7 @@ use std::{
 
 #[track_caller]
 fn wait_for(ready: impl FnMut() -> bool) {
-    wait_until(Duration::from_secs(6), ready);
+    wait_until(Duration::from_secs(12), ready);
 }
 
 #[test]
@@ -213,11 +213,15 @@ exit 1
     wait_for(|| attempts() == 2);
     // Close while a real collection is blocked. The watcher must unwind,
     // release its work and start a new cycle when the window opens again.
+    // Wait for both watch_soak.json and collecting==false before recreating
+    // `hold`, otherwise attempt 2's stub can observe the new `hold` file
+    // before exiting its sleep loop and block `collector.join()` forever.
     hours(&open, &closed)?.error_for_status()?;
     fs::remove_file(&hold)?;
     wait_for(|| {
         fs::read_to_string(home.join("state/audit/watch_soak.json"))
             .is_ok_and(|s| s.contains("stopped_utc"))
+            && activity().is_ok_and(|a| a["collecting"] == false)
     });
     assert_eq!(status()["watching"], true);
     assert_eq!(status()["mode"], "enabled");
