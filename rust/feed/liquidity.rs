@@ -83,7 +83,7 @@ fn quote(side: &str, book: &V, received: i64) -> Result<V> {
     Ok(json!({"ask":best,"ts":observed,"min_size":min_size}))
 }
 
-fn get_pair(config: &Arc<ClientConfig>, key: &str, writes: &mut Vec<Vec<u8>>) -> Result<V> {
+fn get_pair(config: &EventClient<'_>, key: &str, writes: &mut Vec<Vec<u8>>) -> Result<V> {
     let (yes, no) = if let Some(pair) = key.strip_prefix("P:") {
         let (y, n) = pair.split_once(':').context("Missing outcome token")?;
         let mut load = |id: &str| {
@@ -117,12 +117,11 @@ fn get_pair(config: &Arc<ClientConfig>, key: &str, writes: &mut Vec<Vec<u8>>) ->
     Ok(json!({"yes":yes,"no":no}))
 }
 
-pub(crate) fn worker(keys: Vec<String>, id: &str) -> Result<V> {
+pub(super) fn worker(config: &EventClient<'_>, keys: &[String], id: &str) -> Result<V> {
     ensure!(
         !keys.is_empty() && keys.len() <= 512 && keys.iter().all(|k| valid(k)),
         "Invalid book list"
     );
-    let config = tls()?;
     let start = now();
     let results = rayon::ThreadPoolBuilder::new()
         .num_threads(4)
@@ -132,7 +131,7 @@ pub(crate) fn worker(keys: Vec<String>, id: &str) -> Result<V> {
                 .map(|key| {
                     let mut writes = vec![];
                     let result = if now() - start < 85 {
-                        get_pair(&config, key, &mut writes)
+                        get_pair(config, key, &mut writes)
                     } else {
                         Err(anyhow::anyhow!("Book collection deadline"))
                     };

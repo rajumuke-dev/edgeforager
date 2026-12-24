@@ -796,7 +796,7 @@ fn serve(port: u16, limit: usize, preview: bool) -> Result<()> {
     })?;
     let token = Arc::new(uuid::Uuid::new_v4().simple().to_string());
     println!("EdgeForager dashboard · http://127.0.0.1:{port}/");
-    if preview {
+    if preview && crate::mandates::load()?[0].enabled {
         println!("Collecting public quotes. Providers can see requested symbols and topics.");
         *PREVIEW.lock().unwrap() = Some("ready");
         refresh_quotes()?;

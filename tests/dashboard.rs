@@ -23,6 +23,11 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .unwrap();
+    exercise_dashboard(true)?;
+    exercise_dashboard(false)
+}
+
+fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let home = dir.path();
     let cli = || {
@@ -32,22 +37,27 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
             .env("PATH", "");
         cmd
     };
-    assert!(
-        cli()
-            .args([
-                "setup",
-                "--non-interactive",
-                "--markets",
-                "stocks",
-                "--stocks",
-                "AMD",
-                "--mandate",
-                "PRIVATE TEST"
-            ])
-            .output()?
-            .status
-            .success()
-    );
+    let setup = || cli().args(["setup", "--non-interactive"]).output();
+    if starter {
+        assert!(setup()?.status.success());
+    } else {
+        assert!(
+            cli()
+                .args([
+                    "setup",
+                    "--non-interactive",
+                    "--markets",
+                    "stocks",
+                    "--stocks",
+                    "AMD",
+                    "--mandate",
+                    "PRIVATE TEST"
+                ])
+                .output()?
+                .status
+                .success()
+        );
+    }
     let profile = fs::read(home.join("profile.json"))?;
     let path = home.join("collection.json");
     let previous: Value = serde_json::from_slice(&fs::read(&path)?)?;
@@ -128,6 +138,61 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
             .send()
     };
     assert!(html.contains("Include related news"));
+    assert!(html.contains("<h1>Market <em>research.</em></h1>"));
+    if starter {
+        let list = roster()?;
+        assert_eq!(list.as_array().unwrap().len(), 2);
+        assert_eq!(list[0]["enabled"], false);
+        let m = &list[1];
+        assert_eq!(m["enabled"], true);
+        assert_eq!(m["settings"]["markets"], json!(["prediction-markets"]));
+        assert_eq!(
+            m["settings"]["extras"],
+            json!(["event-moves", "event-news"])
+        );
+        assert_eq!(m["settings"]["interval"], 600);
+        for key in ["stocks", "commodities", "event_ids", "rss", "topics"] {
+            assert_eq!(m["settings"][key], json!([]));
+        }
+        // The temporary profile has neither weights nor an OpenShell CLI.
+        // A continuous movement watch should start without loading a model.
+        let research = |action: &str| -> anyhow::Result<Value> {
+            Ok(client
+                .post(format!("{url}/api/research"))
+                .header("Origin", &url)
+                .header("X-EdgeForager", token)
+                .json(&json!({"action":action, "previous":"enabled"}))
+                .send()?
+                .error_for_status()?
+                .json::<Value>()?["research"]
+                .clone())
+        };
+        let started = research("start")?;
+        let stopped = research("stop")?;
+        assert_eq!(started["watching"], true);
+        assert_eq!(stopped["mode"], "stopped");
+        let id = &m["id"];
+        let edited = change(json!({
+            "action":"edit","id":id,"revision":m["revision"],
+            "name":"My watch","question":"Custom question"
+        }))?
+        .error_for_status()?
+        .json::<Value>()?;
+        let paused = change(
+            json!({"action":"enable","id":id,"revision":edited["revision"],"enabled":false}),
+        )?
+        .error_for_status()?
+        .json::<Value>()?;
+        assert!(setup()?.status.success());
+        assert_eq!(roster()?[1], paused);
+        assert_eq!(paused["enabled"], false);
+        assert_eq!(paused["name"], "My watch");
+        change(json!({"action":"delete","id":id,"revision":paused["revision"]}))?
+            .error_for_status()?;
+        assert!(setup()?.status.success());
+        assert_eq!(roster()?.as_array().unwrap().len(), 1);
+        return Ok(());
+    }
     let mut events = previous.clone();
     events["markets"] = json!(["prediction-markets"]);
     events["extras"] = json!(["event-moves"]);

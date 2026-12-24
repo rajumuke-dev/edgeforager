@@ -21,6 +21,7 @@ impl Drop for Process {
     }
 }
 
+#[track_caller]
 fn wait_for(mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(6);
     while !ready() {

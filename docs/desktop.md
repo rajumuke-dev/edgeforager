@@ -25,10 +25,17 @@ If a build is unavailable for your processor, these installers also build from a
 2. Reuse the suggested [OpenClaw model](https://docs.openclaw.ai/cli/models) or browse your existing text models. You can also enter an exact `provider/model`. Reusing a model leaves your OpenClaw default unchanged.
 3. To connect a **new** model, select local or hosted. Both open [OpenClaw’s model wizard](https://docs.openclaw.ai/cli/configure). It can update your OpenClaw default. For a local model, first start a server such as llama.cpp or Ollama. For hosted inference, sign in to your preferred provider. EdgeForager reloads the available models when the wizard closes.
 4. Choose a public ticker and approve one analysis and the background dashboard. Hosted calls may incur charges. EdgeForager checks for a successful answer from the selected model before saving. Cancelling preserves the previous EdgeForager settings.
-5. Choose whether to start the dashboard automatically at desktop sign-in. Press Return to keep the current setting. It starts off for new installations.
-6. When **Setup complete** appears, open and bookmark the full private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
+5. On a new profile, press Enter to keep the Polymarket and Kalshi watch. Answer **no** or use `live --setup --no-starter` to skip it.
+6. Choose whether to start the dashboard automatically at desktop sign-in. Press Return to keep the current setting. It starts off for new installations.
+7. When **Setup complete** appears, open and bookmark the full private link starting with `http://127.0.0.1:`. Keep it private. Anyone on the machine with the link can read this dashboard.
 
 A detected GPU makes a local model the recommendation. Otherwise setup suggests a hosted provider. You can use either. Check model memory requirements and verify where your server forwards prompts.
+
+## Prediction markets
+
+The first scan records prices. Every ten minutes the dashboard compares YES prices on each venue separately. A move over 15% qualifies when both prices are at least 10¢ and under 90¢ and each fresh best ask has $100 or more available before fees. The latest scan appears above your ticker. A restart, edit or resume begins a new baseline. Desktop results stay in memory. The Linux analyst supports Telegram and stored receipts.
+
+While running, the watch directly requests public data from Polymarket and Kalshi and makes up to five fixed Google News searches per scan. Each scan can make hundreds of requests. The watch matches headlines locally from the past 24 hours and uses venue details when available. No watch data goes to the ticker model. Pausing or deleting hides the results immediately on refresh. Requests already in flight may finish. The watch checks for changes before requesting each additional page, headline feed or order book.
 
 ## Manage the dashboard
 
@@ -43,6 +50,10 @@ Use the following command for your platform, replacing `status` with another act
 
 | Action after `live` | Effect |
 |---|---|
+| `starter edit --minutes 20 --name "Macro watch"` | Rename the watch and change the interval (10 to 1440 minutes) |
+| `starter edit --news false` | Use venue background alone. Set to `true` to include related headlines |
+| `starter pause` or `starter resume` | Stop or restart prediction scans while keeping ticker updates |
+| `starter delete` | Remove the watch. Running setup again leaves it deleted |
 | `autostart status` | Check whether EdgeForager has a sign-in entry |
 | `autostart on` | Enable startup at the next desktop sign-in |
 | `autostart off` | Remove the sign-in entry and keep the current dashboard running |
@@ -68,4 +79,4 @@ To stop now and stay stopped, run `live autostart off` and then `live stop`. Do 
 
 Yahoo Finance receives the ticker. [OpenClaw inference](https://docs.openclaw.ai/cli/infer) receives a fixed question and public quote fields. Credentials stay in OpenClaw. Use an OpenClaw profile without fallback models. EdgeForager checks before inference and discards reported mismatches. It cannot control forwarding inside a provider.
 
-The saved choice and latest analysis are in `~/.edgeforager/live.json`. EdgeForager keeps the port and random key in `live-session.json` for this profile, including while stopped. Keep that file and the bookmark private. To replace a shared link, stop the dashboard, remove only `live-session.json`, then run `live start` and update your bookmark. The read-only dashboard listens on loopback. The separate Linux OpenShell workflow handles private cards, multi-feed analysis, alerts and integrated timers.
+The optional watch settings live in `live-starter.json`. The saved choice and latest analysis are in `~/.edgeforager/live.json`. EdgeForager keeps the port and random key in `live-session.json` for this profile, including while stopped. Keep that file and the bookmark private. To replace a shared link, stop the dashboard, remove only `live-session.json`, then run `live start` and update your bookmark. The read-only dashboard listens on loopback. The separate Linux OpenShell workflow handles private cards, multi-feed analysis, alerts and integrated timers.

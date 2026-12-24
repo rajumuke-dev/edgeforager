@@ -165,3 +165,61 @@ fn reminders_omit_news_and_market_details() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn fresh_setup_runs_only_the_starter_with_news() -> Result<()> {
+    let (tmp, run) = watcher("instant")?;
+    let home = tmp.path().join(".edgeforager");
+    for file in ["profile.json", "collection.json"] {
+        fs::remove_file(home.join(file))?;
+    }
+    let setup = Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+        .env_clear()
+        .env("HOME", tmp.path())
+        .args(["setup", "--non-interactive"])
+        .output()?;
+    assert!(setup.status.success(), "{setup:?}");
+    assert_eq!(run(200, 400000, 400000)?["event_moves"]["triggered"], 0);
+    let second = run(100, 470000, 470000)?;
+    assert_eq!(second["event_moves"]["triggered"], 2);
+    assert_eq!(second["event_moves"]["delivery"], json!(["local"]));
+    assert!(!tmp.path().join("outbox").exists());
+    let log = fs::read_to_string(home.join("state/audit/mandate_runs.jsonl"))?;
+    assert_eq!(log.lines().count(), 2);
+    // Repeated watches must also work on hosts without local model weights.
+    let t = chrono::Utc::now().timestamp();
+    let result = Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+        .env_clear()
+        .env("HOME", tmp.path())
+        .env("PATH", format!("{}:/usr/bin:/bin", tmp.path().display()))
+        .env("NOW", t.to_string())
+        .env(
+            "PRICES",
+            json!({"P:12":[470000,t,"Example","test"],"K:ABC":[470000,t,"Example","abc"]})
+                .to_string(),
+        )
+        .env("NEWS", "[]")
+        .env("ERRORS", "[]")
+        .args(["watch", "--cycles", "2", "--interval", "1"])
+        .output()?;
+    assert!(result.status.success(), "{result:?}");
+    Ok(())
+}
+
+#[test]
+fn opt_out_and_existing_profiles_are_preserved() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let setup = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_edgeforager"))
+            .env_clear()
+            .env("EDGEFORAGER_HOME", tmp.path())
+            .env("HOME", tmp.path())
+            .args(["setup", "--non-interactive"])
+            .args(extra)
+            .output()
+    };
+    assert!(setup(&["--no-starter"])?.status.success());
+    assert!(setup(&[])?.status.success());
+    assert!(!tmp.path().join("mandates.json").exists());
+    Ok(())
+}

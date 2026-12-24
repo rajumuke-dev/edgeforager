@@ -341,7 +341,9 @@ pub fn watch(a: Watch) -> Result<()> {
             &a.strategy,
         )?;
     }
-    analyst::validate_route(model(&p)?, a.bedrock_region.as_deref())?;
+    if !a.asset_class.is_empty() || a.bedrock_region.is_some() || !crate::mandates::prices_only()? {
+        analyst::validate_route(model(&p)?, a.bedrock_region.as_deref())?;
+    }
     // Keep the watcher lock and CLI options overnight. Start with a fresh
     // feed in the morning so no queued quote or Base check crosses the gap.
     loop {
@@ -371,22 +373,28 @@ impl Drop for SignalOnExit<'_> {
 fn live(p: &V, a: &Watch, watch: bool) -> Result<()> {
     let specialist = !a.no_live_decision
         && (!watch || (p["use_decision_model"] == true && a.bedrock_region.is_none()));
-    // A timer invocation with only price alerts needs no local model files.
-    let prices_only = watch
-        && (a.until_idle || a.cycles == 1)
-        && a.asset_class.is_empty()
-        && crate::mandates::load()?
-            .iter()
-            .filter(|m| m.enabled)
-            .all(|m| m.settings.plan("", false).is_ok_and(|p| p.event_moves()));
-    let reserve = if watch && !prices_only && a.bedrock_region.is_none() {
-        let specs = analyst::models()?;
-        let spec = &specs[model(p)?];
-        (spec["backend"] == "llama-server")
-            .then(|| analyst::model_reserve_bytes(spec))
-            .transpose()?
-    } else {
-        None
+    // A running watch can gain a model-backed mandate after startup.
+    // Check the route and memory before its first collection, even if the
+    // watcher started with just a price mandate and no model installed.
+    let mut reserve = None;
+    let admission = |persist| -> Result<V> {
+        if !watch {
+            return Ok(V::Null);
+        }
+        if reserve.is_none() {
+            analyst::validate_route(model(p)?, a.bedrock_region.as_deref())?;
+            let specs = analyst::models()?;
+            let spec = &specs[model(p)?];
+            reserve = Some(
+                (spec["backend"] == "llama-server")
+                    .then(|| analyst::model_reserve_bytes(spec))
+                    .transpose()?,
+            );
+        }
+        match reserve.flatten() {
+            Some(bytes) => admission::check(bytes, specialist, persist),
+            None => Ok(V::Null),
+        }
     };
     let feed = Feed::new(a.until_idle);
     thread::scope(|scope| {
@@ -399,7 +407,7 @@ fn live(p: &V, a: &Watch, watch: bool) -> Result<()> {
                 a.interval,
                 specialist,
                 watch,
-                reserve,
+                admission,
             )
         });
         let result = {

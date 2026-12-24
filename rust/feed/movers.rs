@@ -129,7 +129,7 @@ fn poly(markets: &[V], out: &mut Quotes, ts: i64) {
     }
 }
 pub(super) fn fetch(
-    config: &Arc<ClientConfig>,
+    config: &EventClient<'_>,
     host: &'static str,
     path: &str,
     writes: &mut Vec<Vec<u8>>,
@@ -140,13 +140,15 @@ pub(super) fn fetch(
     use std::{sync::Mutex, time::Instant};
     static NEXT: LazyLock<Mutex<Instant>> = LazyLock::new(|| Mutex::new(Instant::now()));
     for attempt in 0..4 {
+        ensure!((config.current)(), "Watch changed");
         if host == "external-api.kalshi.com" {
             let mut next = NEXT.lock().unwrap();
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            ensure!((config.current)(), "Watch changed");
             *next = Instant::now() + Duration::from_millis(550);
         }
         let mut sent = vec![];
-        let result = exchange_bounded(config, host, &req, &mut sent, 16 * 1024 * 1024);
+        let result = exchange_bounded(&config.tls, host, &req, &mut sent, 16 * 1024 * 1024);
         if !sent.is_empty() {
             writes.push(sent)
         }
@@ -167,7 +169,7 @@ pub(super) fn fetch(
     anyhow::bail!("Catalogue retry limit")
 }
 fn kalshi_batch(
-    config: &Arc<ClientConfig>,
+    config: &EventClient<'_>,
     ids: &[String],
     start: i64,
     writes: &mut Vec<Vec<u8>>,
@@ -181,7 +183,10 @@ fn kalshi_batch(
     let page = match fetch(config, "external-api.kalshi.com", &path, writes) {
         Ok(page) => page,
         Err(err)
-            if ids.len() > 8 && now() - start < 230 && !err.to_string().contains("Some(429)") =>
+            if (config.current)()
+                && ids.len() > 8
+                && now() - start < 230
+                && !err.to_string().contains("Some(429)") =>
         {
             // Large fields and long tickers can exceed a provider response or URL limit.
             eprintln!("Splitting Kalshi batch: {err}");
@@ -205,7 +210,7 @@ fn kalshi_batch(
 }
 
 fn pages(
-    config: &Arc<ClientConfig>,
+    config: &EventClient<'_>,
     tag: u32,
     start: i64,
     writes: &mut Vec<Vec<u8>>,
@@ -294,7 +299,7 @@ fn pages(
 }
 // Fixed topic searches only. The venue, specific contracts, prices and which
 // alerts qualified are never used to construct news requests.
-fn headlines(config: &Arc<ClientConfig>) -> (Vec<Vec<u8>>, Vec<V>) {
+fn headlines(config: &EventClient<'_>) -> (Vec<Vec<u8>>, Vec<V>) {
     let mut writes = vec![];
     let mut news = vec![];
     for topic in [
@@ -310,7 +315,10 @@ fn headlines(config: &Arc<ClientConfig>) -> (Vec<Vec<u8>>, Vec<V>) {
         );
         let host = "news.google.com";
         let mut sent = vec![];
-        let result = exchange(config, host, &request(host, &path, None), &mut sent)
+        if !(config.current)() {
+            break;
+        }
+        let result = exchange(&config.tls, host, &request(host, &path, None), &mut sent)
             .and_then(|bytes| rss("event-news", &bytes));
         if !sent.is_empty() {
             writes.push(sent);
@@ -326,7 +334,7 @@ fn headlines(config: &Arc<ClientConfig>) -> (Vec<Vec<u8>>, Vec<V>) {
     (writes, news)
 }
 
-pub(super) fn collect(config: &Arc<ClientConfig>, id: &str, include_news: bool) -> Result<V> {
+pub(super) fn collect(config: &EventClient<'_>, id: &str, include_news: bool) -> Result<V> {
     let start = now();
     // Kalshi, then Polymarket politics, AI, economy, geopolitics, elections,
     // global elections, AI (alternate tag), macro and Fed. Merge overlaps by ID.

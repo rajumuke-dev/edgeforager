@@ -12,7 +12,7 @@ Have your own tool-capable GGUF chat model? Point directly at it. Replace the ex
 ./install.sh --gpu="$HOME/Models/chat.gguf"
 ```
 
-Open [Findings](http://127.0.0.1:18895/). Wait for **Latest public snapshot** and a quote time. A fresh profile starts with NVDA, paper settings and local alerts. Choose **Start research** for continuous scans, or run `./edgeforager run --live` once in another terminal with the same profile. The analyst runs inside OpenShell and uses the local GPU through the host. Market feeds see requested symbols and topics. No AWS account or model API key is needed.
+Open [Findings](http://127.0.0.1:18895/). A fresh profile has the [Polymarket and Kalshi watch](operations.md#prediction-market-price-alerts) with local alerts. Choose **Start research** for continuous scans, or use `./edgeforager watch --cycles 1` to record a baseline. For a single NVDA preview and model-backed research instead, pass `--no-starter` with `--gpu` on first setup. The analyst runs inside OpenShell and uses the local GPU through the host. Market feeds see requested symbols and topics. No AWS account or model API key is needed.
 
 **Already using EdgeForager?** The installer preserves your profile, feeds and alert choices. To try a different model or keep an existing Telegram connection separate, first run `export EDGEFORAGER_HOME="$HOME/.edgeforager-gpu-trial"` in every terminal for this trial. Choose an unused directory. Research can send alerts if you reuse a paired profile.
 

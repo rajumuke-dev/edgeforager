@@ -17,12 +17,15 @@ mod feed;
 mod live;
 #[cfg(target_os = "linux")]
 mod mandates;
+mod movements;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod plan;
+mod public_text;
 #[cfg(target_os = "linux")]
 mod research;
 #[cfg(target_os = "linux")]
 mod scan;
+mod starter;
 #[cfg(target_os = "linux")]
 mod verify;
 use anyhow::{Context, Result, ensure};
@@ -81,6 +84,17 @@ fn guest_binary() -> Result<tempfile::TempPath> {
     std::io::copy(&mut fs::File::open("/proc/self/exe")?, &mut file)?;
     Ok(file.into_temp_path())
 }
+pub(crate) fn strval(v: &V) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+pub(crate) fn number(v: &V) -> Option<f64> {
+    v.as_f64().filter(|x| x.is_finite())
+}
+pub(crate) fn rows(v: &V) -> &[V] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -172,7 +186,8 @@ fn main() -> Result<()> {
         if args[0] == "depth-worker" {
             println!(
                 "{}",
-                feed::liquidity::worker(serde_json::from_value(input)?, id)?
+                feed::EventClient::new(&|| true)?
+                    .depth(&serde_json::from_value::<Vec<String>>(input)?, id)?
             );
             return Ok(());
         }

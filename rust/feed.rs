@@ -595,12 +595,39 @@ fn parse(
     }
     Ok(())
 }
+// Desktop scans can span hundreds of paginated requests. Recheck the saved
+// revision before each request, including retries, headlines and order books.
+// The isolated worker has no access to the desktop profile.
+pub(crate) struct EventClient<'a> {
+    tls: Arc<ClientConfig>,
+    current: &'a (dyn Fn() -> bool + Sync),
+}
+
+impl<'a> EventClient<'a> {
+    pub(crate) fn new(current: &'a (dyn Fn() -> bool + Sync)) -> Result<Self> {
+        Ok(Self {
+            tls: tls()?,
+            current,
+        })
+    }
+
+    pub(crate) fn catalogue(&self, p: &Plan, id: &str) -> Result<V> {
+        p.validate()?;
+        ensure!(p.event_moves(), "Expected a movement watch");
+        movers::collect(self, id, p.event_news())
+    }
+
+    pub(crate) fn depth(&self, keys: &[String], id: &str) -> Result<V> {
+        liquidity::worker(self, keys, id)
+    }
+}
+
 pub fn worker(p: &Plan, id: &str, spot_only: bool) -> Result<V> {
+    if p.event_moves() && !spot_only {
+        return EventClient::new(&|| true)?.catalogue(p, id);
+    }
     p.validate()?;
     let config = tls()?;
-    if p.event_moves() && !spot_only {
-        return movers::collect(&config, id, p.event_news());
-    }
     let mut jobs = vec![];
     for (ac, symbols) in [("stocks", &p.stocks), ("commodities", &p.commodities)] {
         for sym in symbols {

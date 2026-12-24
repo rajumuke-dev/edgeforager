@@ -247,20 +247,22 @@ pub fn change(data: &Value) -> Result<()> {
             if watching || (old == Paused && busy) || (timer && !hours::open()?) {
                 return save(Enabled);
             }
-            let p = profile()?;
-            let model = p["active_chat_model"]
-                .as_str()
-                .context("Missing chat model")?;
-            let spec = &analyst::models()?[model];
-            // Re-enable explicit CLI runs without opting into hosted inference.
-            if spec["backend"] == "bedrock" && old != Enabled {
-                return save(Enabled);
+            if !crate::mandates::prices_only()? {
+                let p = profile()?;
+                let model = p["active_chat_model"]
+                    .as_str()
+                    .context("Missing chat model")?;
+                let spec = &analyst::models()?[model];
+                // Re-enable explicit CLI runs without opting into hosted inference.
+                if spec["backend"] == "bedrock" && old != Enabled {
+                    return save(Enabled);
+                }
+                analyst::validate_route(model, None)?;
+                ensure!(
+                    spec["backend"] != "llama-server" || spec["installed"] == true,
+                    "Install the selected local model before starting research."
+                );
             }
-            analyst::validate_route(model, None)?;
-            ensure!(
-                spec["backend"] != "llama-server" || spec["installed"] == true,
-                "Install the selected local model before starting research."
-            );
             save(Enabled)?;
             if let Err(e) = start_watch(timer) {
                 save(old)?;

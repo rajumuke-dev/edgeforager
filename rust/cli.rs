@@ -132,7 +132,7 @@ enum Config {
     Edge(decisions::EdgeArgs),
     Connect(decisions::ConnectArgs),
 }
-#[derive(Args, Default)]
+#[derive(Args, Default, PartialEq)]
 struct Collection {
     /// Comma-separated stocks, commodities, prediction-markets or crypto
     #[arg(long, alias = "interests")]
@@ -246,6 +246,9 @@ impl Collection {
 struct Setup {
     #[arg(long)]
     non_interactive: bool,
+    /// Skip the Polymarket and Kalshi example on first setup
+    #[arg(long)]
+    no_starter: bool,
     #[arg(long)]
     alerts_only: bool,
     #[arg(long)]
@@ -352,9 +355,20 @@ fn setup(mut a: Setup) -> Result<()> {
     if a.alerts_only {
         return save_json(path, &p);
     }
+    // A scripted feed or question selection is already a choice. Never
+    // broaden the set of public requests made by a custom setup.
+    let custom = a.mandate.is_some()
+        || a.collection != Collection::default()
+        || a.size_weth.is_some()
+        || a.usdc_balance.is_some()
+        || a.weth_balance.is_some();
+    let starter = !a.no_starter
+        && !custom
+        && crate::starter::fresh(&home())?
+        && (a.non_interactive || crate::starter::consent(&ask(crate::starter::PROMPT, "yes")?)?);
     let mut s = a.collection.base()?;
     a.collection.apply(&mut s)?;
-    if !a.non_interactive {
+    if !a.non_interactive && !starter {
         println!(
             "Public markets: stocks, commodities, prediction-markets, crypto. Providers see requested symbols and topics."
         );
@@ -366,11 +380,15 @@ fn setup(mut a: Setup) -> Result<()> {
             s.commodities = split(&ask("Futures tickers", &s.commodities.join(","))?.to_uppercase())
         }
         s.interval = ask("Seconds between scans", &s.interval.to_string())?.parse()?;
+    }
+    if !a.non_interactive {
         model_list()?;
         a.model = Some(ask(
             "Chat model",
             p["active_chat_model"].as_str().unwrap_or(""),
         )?);
+    }
+    if !a.non_interactive && !starter {
         a.mandate = Some(ask(
             "Private research instructions",
             p["research_mandate"].as_str().unwrap_or(""),
@@ -446,6 +464,14 @@ fn setup(mut a: Setup) -> Result<()> {
                 .collect::<Vec<_>>()
         )
     };
+    if starter {
+        crate::mandates::initialize_starter(p, &s)?;
+        println!(
+            "Enabled {} with Google News every 10 minutes. Select Start research on the dashboard. Edit, pause or delete it under Mandates. Main research starts paused.",
+            crate::starter::NAME
+        );
+        return Ok(());
+    }
     s.save()?;
     save_json(path, &p)?;
     println!(

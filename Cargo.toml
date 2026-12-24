@@ -10,6 +10,8 @@ name = "edgeforager"
 path = "rust/main.rs"
 
 [dependencies]
+unicode-normalization = "0.1"
+html-escape = "0.2"
 anyhow = "1"
 serde = {version="1",features=["derive"]}
 serde_json = {version="1",features=["arbitrary_precision","float_roundtrip"]}
@@ -45,8 +47,6 @@ rusqlite = {version="0.37",features=["bundled"]}
 num-traits = "0.2"
 unicode-casefold = "0.2"
 libc = "0.2"
-unicode-normalization = "0.1"
-html-escape = "0.2"
 ctrlc = {version="3",features=["termination"]}
 aws-sigv4 = {version="1",features=["http1"]}
 aws-credential-types = "1"
