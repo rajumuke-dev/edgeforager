@@ -253,8 +253,11 @@ fn background(quote: &Value) -> Option<String> {
 }
 
 pub(crate) fn append(moves: &mut Value, bundle: &Value) {
+    let Some(items) = moves.as_array_mut().filter(|items| !items.is_empty()) else {
+        return;
+    };
     let prepared = prepare_news(rows(&bundle["news"]));
-    for item in moves.as_array_mut().into_iter().flatten() {
+    for item in items {
         let quote = &bundle["prices"][strval(&item["contract"])];
         if let Some(context) = match_news(quote, &prepared).or_else(|| background(quote)) {
             item["line"] = json!(format!("{}\n{context}", strval(&item["line"])));
