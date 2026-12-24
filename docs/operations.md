@@ -30,7 +30,7 @@ Open [the local dashboard](http://127.0.0.1:18895/) and keep it private. Run oth
 
 ## Plan from a private question
 
-In **Settings → Private instructions**, type a research question. The first preview uses local rules. Saving instructions lets an installed managed model check the question in the background. The dashboard shows inferred instruments, potential public feeds and measurements it cannot obtain. **Review suggested feed changes** merges suggestions into the current draft. Check the public preview and choose **Save collection** to change requests. The watcher reads saved changes on its next public cycle. New mandates start paused. Review suggested sources or copy the selected feeds. If no market is recognized, the draft uses the selected feeds. Use the search field above long lists to filter by name, symbol or question.
+In **Settings → Private instructions**, type a research question. The first preview uses local rules. Saving instructions lets an installed managed model check the question in the background. The dashboard shows inferred instruments, potential public feeds and measurements it cannot obtain. **Review suggested feed changes** merges suggestions into the current draft. Check the public preview and choose **Save collection** to change requests. The watcher reads saved changes on its next public cycle. Manually created mandates start paused. Review suggested sources or copy the selected feeds. If no market is recognized, the draft uses the selected feeds. Use the search field above long lists to filter by name, symbol or question.
 
 Use the CLI to inspect the same suggestions without editing settings. Omit the question flag to read standard input. The optional model must be a managed local llama-server model. The planner sends no inference request to a hosted service. The analyst's separate Bedrock opt-in still applies.
 
@@ -127,7 +127,7 @@ A single run uses deterministic screening by default. `--live-decision` requests
 
 ### Change the research rules
 
-Save the analyst's question in **Settings → Private instructions**. The watcher reloads enabled mandates and their public feeds each cycle. Market and news intervals are independent per mandate. The timer uses saved due times and can wait up to 15 seconds for an imminent slot. Only continuous watch staggers the initial turns. On a skipped RSS refresh, non-crypto scans can use cached, screened headlines from selected sources known before the cutoff. These are marked cached and do not count as fresh catalysts. New mandates start paused. Each can be edited or paused separately. Restart any active watcher after changing the model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
+Save the analyst's question in **Settings → Private instructions**. The watcher reloads enabled mandates and their public feeds each cycle. Market and news intervals are independent per mandate. The timer uses saved due times and can wait up to 15 seconds for an imminent slot. Only continuous watch staggers the initial turns. On a skipped RSS refresh, non-crypto scans can use cached, screened headlines from selected sources known before the cutoff. These are marked cached and do not count as fresh catalysts. Manually created mandates start paused. Each can be edited or paused separately. Restart any active watcher after changing the model or portfolio. The following example sets a minimum edge of 10 basis points and an edge-to-cost ratio of 2.
 
 ```bash
 ./edgeforager config show
@@ -160,7 +160,11 @@ Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data 
 
 ### Prediction market price alerts
 
-On Linux, open **Settings → Data feeds** for a dedicated mandate. Select only **Prediction markets** and **Polymarket and Kalshi**. Leave event IDs empty and turn off Hacker News and other feeds. Select **Include related news** if you want article links. Check the public request preview, save and enable the mandate. Both options start off.
+On a fresh profile, Linux `setup` offers an enabled Polymarket and Kalshi mandate with related news every ten minutes. **Start research** runs it. The CLI’s main research mandate starts paused. Use `watch --cycles 1` to sample the enabled roster once. Single-plan commands such as `collect` and `run --live` still use the main collection.
+
+Answer **no** or pass `--no-starter` to skip the example. Unattended setup includes it unless you supply a custom collection, question or crypto size/balance. Existing desktop and analyst setups keep their choices. In **Settings → Private instructions**, select the watch to rename, edit, pause or delete it. Change its interval and news under **Data feeds**. Editing the question leaves the fixed price and liquidity thresholds unchanged.
+
+To add it manually, open **Settings → Data feeds** for a dedicated mandate. Select only **Prediction markets** and **Polymarket and Kalshi**. Leave event IDs empty and turn off Hacker News and other feeds. Select **Include related news** if you want article links. Check the public request preview, save and enable the mandate.
 
 To preview the same configuration for the default mandate without saving or contacting a provider, run the following command.
 

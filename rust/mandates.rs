@@ -51,6 +51,25 @@ fn lock() -> Result<File> {
     file.lock()?;
     Ok(file)
 }
+/// Keep the non-removable CLI profile separate so the example can be deleted.
+pub fn initialize_starter(mut profile: V, main: &Settings) -> Result<()> {
+    use crate::starter;
+    let _guard = lock()?;
+    ensure!(starter::fresh(&home())?, "Setup changed. Run setup again.");
+    let example = Mandate {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        name: starter::NAME.into(),
+        enabled: true,
+        question: "Watch open politics, elections, geopolitics, AI and economic contracts on Polymarket and Kalshi. Flag a relative rise or fall over 15% between successive YES prices for the same contract on the same venue. Both prices must be at least 10¢ and below 90¢. Require at least $100 at each fresh best ask (YES and NO) before fees. Show prices, UTC times, liquidity and the market link. Include a relevant headline from the past 24 hours or venue background when available. Do not infer a cause or recommend a trade.".into(),
+        settings: starter::settings(main.retention_days),
+    };
+    example.settings.plan("", true)?;
+    profile["mandate_enabled"] = json!(false);
+    main.save()?;
+    save_json(home().join("profile.json"), &profile)?;
+    save_json(home().join("mandates.json"), &json!([example]))
+}
+
 fn entries(p: &V, main: Settings) -> Result<Vec<Mandate>> {
     let path = home().join("mandates.json");
     let mut extra: Vec<Mandate> = if path.try_exists()? {
@@ -83,6 +102,13 @@ pub fn load() -> Result<Vec<Mandate>> {
     };
     entries(&p, Settings::load()?)
 }
+pub fn prices_only() -> Result<bool> {
+    let roster = load()?;
+    let mut active = roster.iter().filter(|m| m.enabled).peekable();
+    Ok(active.peek().is_some()
+        && active.all(|m| m.settings.extras.iter().any(|e| e == "event-moves")))
+}
+
 /// Recheck before starting an enqueued analysis and again before delivery.
 pub fn current(id: &str, revision: &str) -> Result<Option<Mandate>> {
     Ok(load()?

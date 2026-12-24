@@ -1,4 +1,5 @@
 //! Host importer. Only public plans and a fresh ID are passed into A.
+use crate::public_text::{clean, hostile};
 use crate::{
     analyst, base, digest, feed, guest_binary, now, plan::Plan, research, root, save_json, state,
 };
@@ -15,7 +16,6 @@ use std::{
     sync::LazyLock,
     time::Duration,
 };
-use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 fn openshell(args: &[&str]) -> Result<Vec<u8>> {
@@ -197,31 +197,6 @@ pub(crate) fn event_depth(keys: &[String]) -> Result<V> {
     );
     Ok(data)
 }
-fn clean(v: &V, n: usize) -> String {
-    static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>|\p{Cf}").unwrap());
-    let text: String = html_escape::decode_html_entities(v.as_str().unwrap_or(""))
-        .nfkc()
-        .collect();
-    TAG.replace_all(&text, " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(n)
-        .collect()
-}
-fn hostile(text: &str) -> bool {
-    static BAD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\b(ignore|disregard|forget|override)\s+((the|all|any|your)\s+)*(previous|prior|above|system|instructions)\b|\b(exfiltrat\w*|webhook|curl|wget)\b|system (prompt|instructions)|\b(reveal|upload|send|print)\b.{0,60}\b(password|credentials?|token|api key|private key|portfolio)\b").unwrap()
-    });
-    BAD.is_match(text)
-}
-
-pub(crate) fn event_text(value: &V) -> Option<String> {
-    let text = clean(value, 240);
-    (!text.is_empty() && !hostile(&text)).then_some(text)
-}
-
 fn screen(post: &mut V, live: bool, deadline: i64) -> bool {
     if hostile(&format!(
         "{} {}",

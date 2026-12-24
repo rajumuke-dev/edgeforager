@@ -2,7 +2,9 @@
 
 [README](../README.md) · [Installation](getting-started.md) · [FAQ](faq.md)
 
-Suppose you want to know whether a move in AMD is part of a wider shift in technology stocks. Give the analyst that question privately, choose AMD and a benchmark for the public scan, then open the saved comparison to check whether the quotes were close enough in time.
+The [starter mandate](operations.md#prediction-market-price-alerts) tracks Polymarket and Kalshi. Choose **Start research** and look under **Alerts** for the baseline and subsequent price changes. To customize it, select the watch in **Settings → Private instructions** or **Settings → Data feeds**.
+
+For a separate research question, suppose you want to know whether a move in AMD is part of a wider shift in technology stocks. Give the analyst that question privately, choose AMD and a benchmark for the public scan, then open the saved comparison to check whether the quotes were close enough in time.
 
 Run `./edgeforager dashboard` if the dashboard is not already running. Open [the local dashboard](http://127.0.0.1:18895/) or [forward it over SSH](getting-started.md#ec2-over-ssh).
 
@@ -16,7 +18,7 @@ Run `./edgeforager dashboard` if the dashboard is not already running. Open [the
 2. In **Settings → Data feeds**, choose markets, symbols and news sources. For the AMD example, select **QQQ benchmark only**. [Supported feeds](operations.md#choose-what-to-collect) include stocks, ETFs, commodity futures, Polymarket events and WETH/USDC quotes on Base.
 3. Check **Public request preview**, then select **Save collection**. Providers see symbols, search terms, IP address and timing. Keep your question, holdings and limits out of public search terms.
 
-To follow several questions, select **+ New mandate**. Each mandate pairs a private question with its own feeds and schedule. New mandates start paused. Review the feeds before choosing **Enable mandate**. Mandates share the portfolio, model, retention settings and alert destination. Pausing or deleting one preserves its past findings.
+To follow several questions, select **+ New mandate**. Each mandate pairs a private question with its own feeds and schedule. Manually created mandates start paused. Review the feeds before choosing **Enable mandate**. Mandates share the portfolio, model, retention settings and alert destination. Pausing or deleting one preserves its past findings.
 
 ## Run a live scan
 
@@ -64,6 +66,6 @@ Run `./edgeforager swarm --register` to inspect [research history and coverage](
 
 ## Get alerts
 
-On Linux, [Polymarket and Kalshi movement alerts](operations.md#prediction-market-price-alerts) track changes between consecutive YES trade price observations. View qualifying moves with venue details in the dashboard. Turn on **Include related news** for a dated headline and article link when a match is available.
+On Linux, [Polymarket and Kalshi movement alerts](operations.md#prediction-market-price-alerts) track changes between consecutive YES trade price observations. View qualifying moves with venue details in the dashboard. The starter enables **Include related news** for a dated headline and article link when a match is available.
 
 [Pair a Telegram bot](telegram.md) to receive qualifying findings in a private chat. In **Settings → Alerts**, choose immediate delivery, a daily digest or muted alerts. Choose **Send a private reminder only** to omit market details and counts. The dashboard works without Telegram.

@@ -2,6 +2,7 @@
 //! No private analyst state, free-form feed text, tool calls or provider secrets.
 mod autostart;
 mod dashboard;
+mod watch;
 use crate::{feed, home, plan::Plan, read_json, save_json};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -21,6 +22,9 @@ pub struct Live {
     /// Choose a model and ticker again, saving only after a successful run
     #[arg(long, conflicts_with_all = ["model", "check", "allow_hosted"])]
     setup: bool,
+    /// Skip the prediction-market watch on first setup
+    #[arg(long, requires = "setup")]
+    no_starter: bool,
     /// Show hardware guidance and OpenClaw routes without requesting a quote or inference
     #[arg(long, conflicts_with_all = ["model", "symbol", "allow_hosted"])]
     check: bool,
@@ -367,6 +371,10 @@ impl Live {
                 "Cancelled. No quote or inference requested."
             );
         }
+        let starter = self.setup
+            && !self.no_starter
+            && crate::starter::fresh(&profile)?
+            && crate::starter::consent(&ask(&format!("{} [Y/n]", crate::starter::PROMPT))?)?;
         let policy = openclaw(&["models", "fallbacks", "list"], None)?;
         ensure!(
             policy["fallbacks"].as_array().is_some_and(Vec::is_empty),
@@ -378,6 +386,12 @@ impl Live {
         if self.setup {
             eprintln!("\n  3 / 3   Starting your dashboard…");
             let url = dashboard::save_and_start(&profile, &report)?;
+            if starter {
+                watch::initialize(&profile)?;
+                println!(
+                    "Polymarket and Kalshi watch enabled. See the latest scan on your dashboard. Manage it with live starter --help."
+                );
+            }
             let startup = autostart::prompt().unwrap_or_else(|error| {
                 eprintln!("Could not confirm automatic startup. {error:#}");
                 "check with live autostart status"

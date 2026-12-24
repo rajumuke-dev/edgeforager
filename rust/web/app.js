@@ -213,6 +213,10 @@ function starterModels(models) {
   };
   select.onchange();
 }
+function movesOnly(data) {
+  const active = data.mandates.filter((m) => m.enabled);
+  return active.length > 0 && active.every((m) => m.settings.extras.includes("event-moves"));
+}
 function firstRun(data) {
   const quotes = data.quotes || [];
   const strip = $("quote-strip");
@@ -225,6 +229,15 @@ function firstRun(data) {
     time.textContent = new Date(q.time).toLocaleString();
     cell.append(symbol, price, time);
     strip.append(cell);
+  }
+  if (movesOnly(data)) {
+    strip.replaceChildren();
+    $("welcome-title").textContent = "Polymarket and Kalshi";
+    $("welcome-note").textContent = "Start research to watch both venues. The first scan records prices. Open Alerts for moves over 15% with at least $100 at each best ask. Edit, pause or delete the watch in Settings → Private instructions.";
+    for (const id of ["quote-tools", "profile-options", "command-note", "aws-guide"]) $(id).hidden = true;
+    $("welcome-phone").hidden = !currentModel;
+    $("first-commands").replaceChildren(commandButton("Check once", "watch --cycles 1"));
+    return;
   }
   const preview = data.activity.preview;
   const busy = preview === "collecting";
@@ -785,13 +798,13 @@ async function update() {
     roster = data.mandates;
     lastChecks = data.mandate_checks || {};
     runHealth = data.mandate_runs || {};
-    const match = roster.find((m) => m.id === selected?.id) || roster[0];
+    const match = roster.find((m) => m.id === selected?.id) || roster.find((m) => m.enabled) || roster[0];
     if (!selected || (!draftChanged() && selected.revision !== match.revision)) chooseMandate(match);
     else drawMandates();
     $("private-hint").textContent = currentModel ? "Model · " + currentModel : "Create a profile with ./edgeforager setup first.";
   }
   revision = data.activity.revision;
-  hosted = data.models.some((m) => m.id === data.model && m.backend === "bedrock");
+  hosted = !movesOnly(data) && data.models.some((m) => m.id === data.model && m.backend === "bedrock");
   if (lead !== undefined && data.lead && data.lead !== lead) {
     motion("found");
     clearTimeout(celebration);

@@ -2,18 +2,29 @@
 
 [README](../README.md) · [Features and dashboard](features.md) · [FAQ](faq.md) · [Troubleshooting](#troubleshooting)
 
-Start with a live public quote on your own computer. The full private analyst and dashboard use a Linux host. The desktop installer works from any directory. Run analyst commands from the repository root or the extracted Linux package.
+Start with a Polymarket and Kalshi watch on your own computer. The full private analyst and dashboard use a Linux host. The desktop installer works from any directory. Run analyst commands from the repository root or the extracted Linux package.
 
 | Your environment | Where to start | What to look for |
 |---|---|---|
 | Linux, Windows or macOS | [Install and choose an OpenClaw model](desktop.md) | A private localhost link to a running quote dashboard and an analysis from your model |
 | Linux with a connected OpenShell gateway | [Start the Linux analyst](#from-live-quotes-to-a-research-card) | A timestamped quote in **Findings** |
-| Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A successful tool call and a timestamped quote in **Findings** |
+| Linux GPU or DGX Spark | [Check the GPU, model and gateway](linux-gpu.md), then run `./install.sh --gpu` with an installed catalog model | A baseline on **Alerts** after you start research |
 | Existing Ubuntu EC2 instance | [Use the prebuilt package](ec2-developer.md#first-login-on-a-fresh-host) with a connected gateway, or [build from source](#prepare-a-fresh-ubuntu-ec2-instance) | A quote on the [forwarded dashboard](ec2-developer.md#open-the-dashboard) |
 | New Amazon EC2 workspace | [Launch a temporary trial](ec2-launch.md) with your team’s launcher | A private dashboard and a live NVDA quote |
 | Linux with Rust and [build tools](rust-install.md) | [Replay the bundled quotes](#first-replay) without a GPU, model or gateway | One signal with a one-minute follow-up |
 
 For the Linux sandbox workflow, choose a [local model or endpoint](#local-inference) or [Amazon Bedrock](#amazon-bedrock). EC2 resources and Bedrock calls can incur charges. Hosted inference sends prompts and tool results to AWS, including any private data they contain.
+
+## Prediction market watch
+
+On Linux with a [connected OpenShell gateway](#prepare-for-analyst-scans), run the following from the project directory.
+
+```bash
+./edgeforager setup
+./edgeforager dashboard
+```
+
+Accept the default watch. Open the [dashboard](http://127.0.0.1:18895/) and choose **Start research**. Look in **Alerts** after the first scan. The watch can run without installing model weights. [Pair Telegram](telegram.md) if you want phone alerts. For an existing profile, follow the [manual setup instructions](operations.md#prediction-market-price-alerts).
 
 ## From live quotes to a research card
 

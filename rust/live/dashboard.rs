@@ -1,6 +1,6 @@
 //! Per-user loopback dashboard. The browser has read-only access. The CLI
 //! controls the process through a private session file, never a PID or HTTP POST.
-use super::autostart;
+use super::{autostart, watch};
 use crate::{digest, home, read_json, save_json};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,9 @@ pub(super) enum Action {
     Start,
     /// Print the running dashboard's private link
     Status,
+    /// Manage the desktop prediction-market mandate
+    #[command(subcommand)]
+    Starter(watch::Change),
     /// Stop the background dashboard and quote refresh
     Stop,
     /// Manage automatic dashboard startup at desktop sign-in
@@ -176,6 +179,7 @@ fn start(profile: &Path) -> Result<String> {
 
 pub(super) fn run(action: Action) -> Result<()> {
     match action {
+        Action::Starter(change) => return watch::change(&home(), change),
         Action::Serve => return serve(&std::env::current_dir()?),
         Action::Autostart { setting } => {
             println!("Start at sign-in · {}", autostart::configure(setting)?)
@@ -260,6 +264,7 @@ fn serve(profile: &Path) -> Result<()> {
         }
     });
     save_json(file, &serde_json::to_value(&own)?)?;
+    let moves = watch::start(profile);
     while saved_session(profile)?.as_ref() == Some(&own) {
         let Some(request) = server.recv_timeout(Duration::from_millis(500))? else {
             continue;
@@ -273,10 +278,14 @@ fn serve(profile: &Path) -> Result<()> {
             Response::from_string(proof.clone())
         } else if valid && request.url() == path {
             match read_report(profile) {
-                Ok(report) => Response::from_string(page(&report, &latest.lock().unwrap()))
-                    .with_header(
-                        Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap(),
-                    ),
+                Ok(report) => Response::from_string(page(
+                    &report,
+                    &latest.lock().unwrap(),
+                    watch::section(profile, &moves.lock().unwrap()),
+                ))
+                .with_header(
+                    Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap(),
+                ),
                 Err(_) => Response::from_string("Dashboard data unavailable. Run setup again.")
                     .with_status_code(503),
             }
@@ -292,7 +301,7 @@ fn serve(profile: &Path) -> Result<()> {
     Ok(())
 }
 
-fn page(report: &Value, latest: &Value) -> String {
+fn page(report: &Value, latest: &Value, movements: String) -> String {
     let initial = &report["quote"];
     let quote = if latest["symbol"] == initial["symbol"]
         && latest["retrieved_unix"].as_i64() > initial["retrieved_unix"].as_i64()
@@ -317,6 +326,7 @@ fn page(report: &Value, latest: &Value) -> String {
     let change = quote["change_pct"].as_f64().unwrap_or_default();
     format!(
         include_str!("../web/live.html"),
+        movements = movements,
         logo = include_str!("../../src/assets/favicon.svg"),
         symbol = escape(&report["symbol"]),
         model = escape(&report["model"]),

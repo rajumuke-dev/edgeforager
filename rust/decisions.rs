@@ -9,6 +9,7 @@ pub(crate) use monitor::expected_close;
 mod settings;
 pub mod telegram;
 
+use crate::{number, rows, strval};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use regex::Regex;
@@ -23,13 +24,6 @@ pub(crate) const CAPTURE_AGE: i64 = 15;
 pub(crate) const RECHECK_SECONDS: i64 = 60;
 pub(crate) const RECHECK_AGE: i64 = 5 * 60;
 
-fn strval(v: &Value) -> &str {
-    v.as_str().unwrap_or_default()
-}
-
-fn number(v: &Value) -> Option<f64> {
-    v.as_f64().filter(|x| x.is_finite())
-}
 fn positive(v: &Value) -> bool {
     number(v).is_some_and(|x| x > 0.)
 }
@@ -38,10 +32,6 @@ fn stamp(v: &Value) -> Option<i64> {
         .ok()
         .map(|t| t.timestamp_millis())
 }
-fn rows(v: &Value) -> &[Value] {
-    v.as_array().map(Vec::as_slice).unwrap_or_default()
-}
-
 pub fn production(strategy: &str) -> bool {
     !strategy.is_empty()
         && !matches!(

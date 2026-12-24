@@ -356,7 +356,7 @@ pub(super) fn produce(
     interval: Option<u64>,
     specialist: bool,
     watch: bool,
-    reserve: Option<u64>,
+    mut check_admission: impl FnMut(bool) -> Result<V>,
 ) -> Result<()> {
     let mut bursts = collection::Bursts::default();
     let mut checkpoints = Checkpoints::default();
@@ -472,9 +472,10 @@ pub(super) fn produce(
             }
             count += 1;
             let mut observations = vec![];
-            let admission = match reserve {
-                Some(bytes) => admission::check(bytes, specialist, persist)?,
-                None => V::Null,
+            let admission = if requested.iter().all(|group| group.full.event_moves()) {
+                V::Null
+            } else {
+                check_admission(persist)?
             };
             // A large event catalogue can take several minutes. Fetch it alongside
             // other scheduled groups so a Base quote can go straight to analysis.

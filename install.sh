@@ -34,12 +34,13 @@ root="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 caller=$PWD
 cd "$root"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.local/bin:$PATH"
-gpu=0 gpu_args=()
+gpu=0 gpu_args=() setup_args=()
 check=0 replay=0 bedrock=0 preview=0 port=18895
 model=bedrock-oss-20b
 for option in "$@"; do
   case "$option" in
     --analyst) ;;
+    --no-starter) setup_args=(--no-starter) ;;
     --check) check=1 ;;
     --gpu) gpu=1 preview=1 ;;
     --gpu=?*)
@@ -58,6 +59,7 @@ for option in "$@"; do
       echo 'Run ./install.sh to install EdgeForager, then ./setup.sh to configure it.'
       echo 'Linux options for the full analyst and deployment workflows'
       echo '  --analyst  Build and set up the OpenShell analyst.'
+      echo '  --no-starter  Skip the Polymarket and Kalshi example on first analyst setup.'
       echo '  --check    Check build and runtime tools without building or installing.'
       echo '  --replay   Build for offline use. Skip OpenClaw, OpenShell and profile setup.'
       echo '  --bedrock  Check AWS CLI v2 and select GPT-OSS 20B for a new live profile.'
@@ -183,10 +185,10 @@ if (( gpu )); then
   model=$(./edgeforager models gpu --verify -- "${gpu_args[@]}")
   if [[ ! -e "$data/profile.json" && ! -L "$data/profile.json" ]]; then
     feeds=()
-    if [[ ! -e "$data/collection.json" ]]; then
+    if (( ${#setup_args[@]} )) && [[ ! -e "$data/collection.json" ]]; then
       feeds=(--markets stocks --stocks NVDA --hacker-news false --rss "")
     fi
-    ./edgeforager setup --non-interactive --model "$model" --no-decision-model "${feeds[@]}"
+    ./edgeforager setup --non-interactive --model "$model" --no-decision-model "${setup_args[@]}" "${feeds[@]}"
   fi
   echo "Local GPU model ready · $model. Select Start research on the dashboard when ready."
   start_preview
@@ -212,9 +214,9 @@ if (( ! replay )); then
     echo "Existing profile preserved at $data/profile.json"
     if (( bedrock )); then echo "To change the saved model, run ./edgeforager models use $model"; fi
   elif (( bedrock )); then
-    ./edgeforager setup --non-interactive --model "$model" --no-decision-model
+    ./edgeforager setup --non-interactive --model "$model" --no-decision-model "${setup_args[@]}"
   else
-    ./edgeforager setup
+    ./edgeforager setup "${setup_args[@]}"
   fi
 fi
 if (( preview )); then

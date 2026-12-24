@@ -2,15 +2,26 @@
 
 <a href="docs/mascot.md"><img align="right" src="src/assets/mo-solo.png" width="104" alt="Mo, the EdgeForager scout"></a>
 
-**EdgeForager is a free, open-source AI agent that looks for an edge across markets.** Give it a question like “Is CoreWeave falling faster than QQQ?” The Linux analyst can work around the clock, check each lead against your rules and send you a Telegram alert. Each research card includes the original evidence, the strongest objection and what to check next.
+**EdgeForager watches Polymarket and Kalshi for you.** Its starter mandate checks politics, elections, AI and economic contracts every ten minutes. When a YES price jumps or drops, you can see the move, the liquidity on both sides and a related headline or venue rule when available.
 
-Run it on your own GPU with local models or on a Linux server such as EC2. Follow stocks, ETFs, commodities, crypto and prediction markets. You can modify the code under the [Apache 2.0 licence](LICENSE).
+The watch runs on your machine without model calls. Use the [desktop dashboard](docs/desktop.md) for the latest scan or the [Linux analyst](docs/getting-started.md#prediction-market-watch) for optional Telegram delivery. You can also give the open-source agent your own research questions about stocks, ETFs, commodities and crypto.
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders.
 
 [Install the dashboard](#install-and-get-started) · [Run autonomous scans](#how-a-market-scan-works) · [Installation by environment](docs/getting-started.md) · [Features and dashboard](docs/features.md) · [FAQ](docs/faq.md)
 
-## From a quote to an alert
+## What would trigger an alert?
+
+Suppose a contract on a June rate cut goes from **40¢ to 47¢** on Polymarket. That’s a **17.5% relative rise**. EdgeForager compares each contract with its previous price on the same venue, then checks for at least $100 available at both the best YES ask and the best NO ask.
+
+![Illustrative alert for a simulated June rate cut contract showing the price move, liquidity and venue rules](docs/screenshots/prediction-example.jpg)
+
+The first scan records a baseline. [Later scans](docs/operations.md#prediction-market-price-alerts) flag moves strictly over 15% with both prices from 10¢ to below 90¢. A related story gives background. It cannot establish why the price changed.
+
+**On first setup**, press Enter to keep the watch or answer **no** to skip it. You can edit, pause or delete it later. Existing profiles keep their settings.
+
+<details>
+<summary>See a stock research card and its Telegram alert</summary>
 
 At 16:51 UTC on 22 December 2026, EdgeForager recorded CoreWeave (CRWV) at **$52.015**, down **5.19%** from the previous close. The Linux analyst flagged the move for review. The Findings card shows an estimated edge of 52.83 basis points before costs and 42.83 after costs.
 
@@ -29,6 +40,8 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
   </tr>
 </table>
 
+</details>
+
 <details>
 <summary>See how to limit Linux research scans and Telegram alerts to working hours</summary>
 
@@ -38,9 +51,9 @@ Four minutes later, the Linux analyst sent the [Telegram alert](docs/telegram.md
 
 ## Install and get started
 
-For **live quotes and analysis on demand**, run the two commands for your system in order. The first downloads the desktop installer from the [latest public GitHub release](https://github.com/weijianzhg/edgeforager/releases/latest). No GitHub account, CLI or source checkout is required. The second starts setup and needs [OpenClaw](https://docs.openclaw.ai/install).
+For **desktop monitoring and analysis on demand**, run the two commands for your system in order. The first downloads the desktop installer from the [latest public GitHub release](https://github.com/weijianzhg/edgeforager/releases/latest). No GitHub account, CLI or source checkout is required. The second starts setup and needs [OpenClaw](https://docs.openclaw.ai/install).
 
-For **scheduled scans and Telegram alerts**, go directly to the [Linux analyst guide](docs/getting-started.md#from-live-quotes-to-a-research-card). This workflow uses OpenClaw and a connected NVIDIA OpenShell gateway.
+For **scheduled scans and Telegram alerts**, go directly to the [Linux analyst guide](docs/getting-started.md#prediction-market-watch). This workflow uses OpenClaw and a connected NVIDIA OpenShell gateway.
 
 **Linux and macOS**
 

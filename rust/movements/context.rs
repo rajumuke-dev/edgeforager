@@ -168,7 +168,7 @@ fn news_line(quote: &Value, news: &[Value]) -> Option<String> {
         {
             continue;
         }
-        let Some(title) = crate::collection::event_text(&item["title"]) else {
+        let Some(title) = crate::public_text::event_text(&item["title"]) else {
             continue;
         };
         if title.chars().count() > 160 {
@@ -197,7 +197,7 @@ fn background(quote: &Value) -> Option<String> {
         .as_i64()
         .and_then(|t| DateTime::from_timestamp(t, 0))
         .map(|d| format!("Listed end · {} UTC", d.format("%d %b %Y %H:%M")));
-    let Some(rule) = crate::collection::event_text(&quote[6]) else {
+    let Some(rule) = crate::public_text::event_text(&quote[6]) else {
         return end;
     };
     let rule = rule.split("http").next()?.trim_end_matches([' ', '(']);
@@ -222,7 +222,7 @@ fn background(quote: &Value) -> Option<String> {
     Some(format!("Venue rules · {excerpt}"))
 }
 
-pub(super) fn append(moves: &mut Value, bundle: &Value) {
+pub(crate) fn append(moves: &mut Value, bundle: &Value) {
     for item in moves.as_array_mut().into_iter().flatten() {
         let quote = &bundle["prices"][strval(&item["contract"])];
         if let Some(context) = news_line(quote, rows(&bundle["news"])).or_else(|| background(quote))
