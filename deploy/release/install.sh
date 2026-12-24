@@ -20,7 +20,7 @@ case "$os_name-$arch_name" in
     echo "No prebuilt EdgeForager package for $os_name $arch_name. See docs/desktop.md to build from source." >&2
     exit 1 ;;
 esac
-echo "Detected $platform — installing $asset ($tag)..."
+echo "Detected $platform - installing $asset ($tag)..."
 
 dir="$HOME/.local/share/edgeforager-live"
 mkdir -p "$dir"

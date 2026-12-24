@@ -1,4 +1,4 @@
-﻿# The release build pins the repository, tag and SHA-256 of each executable.
+# The release build pins the repository, tag and SHA-256 of each executable.
 & {
     $ErrorActionPreference = 'Stop'
     $repo = '@REPO@'
@@ -13,7 +13,7 @@
         'Arm64' { 'edgeforager-windows-arm64.exe' }
         default { throw "No prebuilt EdgeForager package for Windows $arch. See docs/desktop.md to build from source." }
     }
-    Write-Host "Detected Windows ($arch) — installing $asset ($tag)..."
+    Write-Host "Detected Windows ($arch) - installing $asset ($tag)..."
     $hashes = @{
         'edgeforager-windows-x64.exe' = '@edgeforager-windows-x64.exe@'
         'edgeforager-windows-arm64.exe' = '@edgeforager-windows-arm64.exe@'
