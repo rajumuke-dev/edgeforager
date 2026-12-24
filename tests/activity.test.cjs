@@ -48,3 +48,12 @@ test("a price check without a decision reports its own counts", () => {
   assert.equal(row.report, undefined);
   assert.equal(row.label, "No alerts sent");
 });
+
+test("a price check uses singular wording for one price or one missing order book", () => {
+  const one = result({ status: "Completed", event_moves: { compared: 1, triggered: 0, sent: 0, depth_unavailable: 1 } }, check);
+  assert.match(one.detail, /^1 price compared · 0 qualified · 1 missing order book$/);
+  const many = result({ status: "Completed", event_moves: { compared: 2, triggered: 0, sent: 0, depth_unavailable: 3 } }, check);
+  assert.match(many.detail, /^2 prices compared · 0 qualified · 3 missing order books$/);
+  const none = result({ status: "Completed", event_moves: { compared: 0, triggered: 0, sent: 0, depth_unavailable: 0 } }, check);
+  assert.equal(none.detail, "0 prices compared · 0 qualified");
+});
