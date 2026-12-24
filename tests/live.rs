@@ -4,11 +4,17 @@ use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     process::{Command, Stdio},
+    sync::Mutex,
     time::Duration,
 };
 
+// Serialize tests in this binary so concurrent `Command` forks on Linux cannot
+// inherit an open write fd from `fs::copy`/`fs::write` and trigger `ETXTBSY`.
+static SERIAL: Mutex<()> = Mutex::new(());
+
 #[test]
 fn install_and_setup_are_separate() -> anyhow::Result<()> {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir()?;
     let path = dir.path();
     let exe = format!("edgeforager{}", std::env::consts::EXE_SUFFIX);
@@ -182,6 +188,7 @@ esac
 
 #[test]
 fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Result<()> {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir()?;
     let live = |action: &str| {
         Command::new(env!("CARGO_BIN_EXE_edgeforager"))
@@ -277,6 +284,7 @@ fn dashboard_survives_cli_exit_and_serves_only_its_private_link() -> anyhow::Res
 
 #[test]
 fn startup_is_opt_in_and_reversible_for_this_user() -> anyhow::Result<()> {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let profile = root.join("Saved & private");
