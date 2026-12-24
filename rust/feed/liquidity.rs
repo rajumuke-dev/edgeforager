@@ -169,3 +169,12 @@ fn order_books_are_sorted_by_executable_yes_price() -> Result<()> {
     assert!(!valid("K:../bad") && !valid("P:123&x=y"));
     Ok(())
 }
+
+#[test]
+fn micros_never_rounds_extra_precision_up() -> Result<()> {
+    assert_eq!(micros(&json!("0.000001"))?, 1);
+    assert_eq!(micros(&json!("0.4000000"))?, 400000);
+    assert!(micros(&json!("0.4000001")).is_err());
+    assert!(micros(&json!("0.000000")).is_err());
+    Ok(())
+}
