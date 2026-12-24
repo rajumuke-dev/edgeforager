@@ -29,3 +29,10 @@ function researchStatus(activity) {
   if (watching || scheduled) return ["waiting", "Monitoring", "Between scans"];
   return ["off", "Idle", "Ready to start"];
 }
+
+function movesOnly(data) {
+  // A public preview can have saved feeds before a profile exists.
+  if (!data.activity.research.configured) return false;
+  const active = data.mandates.filter((m) => m.enabled);
+  return active.length > 0 && active.every((m) => m.settings.extras.includes("event-moves"));
+}

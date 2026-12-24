@@ -128,12 +128,10 @@ fn scan(home: &Path, watch: &Watch, base: &mut Baseline) -> Result<String> {
     if !watch.news {
         settings.extras.retain(|v| v != "event-news");
     }
-    let bundle = feed::worker(
-        &settings.plan("", true)?,
-        &uuid::Uuid::new_v4().to_string(),
-        false,
-    )?;
-    ensure!(load(home)?.as_ref() == Some(watch), "Mandate changed");
+    let current = || load(home).ok().flatten().as_ref() == Some(watch);
+    let client = feed::EventClient::new(&current)?;
+    let bundle = client.catalogue(&settings.plan("", true)?, &uuid::Uuid::new_v4().to_string())?;
+    ensure!(current(), "Mandate changed");
     ensure!(
         bundle["started"]
             .as_i64()
@@ -141,7 +139,7 @@ fn scan(home: &Path, watch: &Watch, base: &mut Baseline) -> Result<String> {
         "Stale scan"
     );
     report(base, &bundle, settings.interval, |keys| {
-        feed::liquidity::worker(keys.to_vec(), &uuid::Uuid::new_v4().to_string())
+        client.depth(keys, &uuid::Uuid::new_v4().to_string())
     })
 }
 
@@ -281,6 +279,24 @@ mod tests {
         );
         change(home, Change::Delete)?;
         assert!(section(home, &latest).is_empty() && !starter::fresh(home)?);
+        Ok(())
+    }
+
+    #[test]
+    fn paused_watch_makes_no_further_catalogue_news_or_book_requests() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let home = tmp.path();
+        initialize(home)?;
+        let watch = load(home)?.unwrap();
+        let current = || load(home).ok().flatten().as_ref() == Some(&watch);
+        let client = feed::EventClient::new(&current)?;
+        change(home, Change::Pause)?;
+        assert!(!current());
+        let data = client.catalogue(&starter::settings(0).plan("", true)?, "offline")?;
+        assert_eq!(data["request_capture"]["request_count"], 0);
+        assert!(rows(&data["news"]).is_empty());
+        let depth = client.depth(&["P:123:456".into(), "K:ABC".into()], "offline")?;
+        assert_eq!(depth["request_capture"]["request_count"], 0);
         Ok(())
     }
 

@@ -45,3 +45,14 @@ test("working hours show the opening time and preserve manual holds", () => {
   assert.equal(state({ hours, mode: "stopped" })[1], "Stopped");
   assert.equal(state({ hours: { open: true }, scheduled: true })[1], "Monitoring");
 });
+
+test("movement controls require a profile and an enabled movement-only roster", () => {
+  const moves = {enabled: true, settings: {extras: ["event-moves", "event-news"]}};
+  const other = {enabled: true, settings: {extras: []}};
+  const show = (configured, ...mandates) =>
+    context.movesOnly({ activity: { research: { configured } }, mandates });
+  assert.equal(show(false, moves), false);
+  assert.equal(show(true, {...other, enabled: false}, moves), true);
+  assert.equal(show(true, {...moves, enabled: false}), false);
+  assert.equal(show(true, other, moves), false);
+});

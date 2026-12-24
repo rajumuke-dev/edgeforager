@@ -213,10 +213,6 @@ function starterModels(models) {
   };
   select.onchange();
 }
-function movesOnly(data) {
-  const active = data.mandates.filter((m) => m.enabled);
-  return active.length > 0 && active.every((m) => m.settings.extras.includes("event-moves"));
-}
 function firstRun(data) {
   const quotes = data.quotes || [];
   const strip = $("quote-strip");

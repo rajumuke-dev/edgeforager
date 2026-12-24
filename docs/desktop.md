@@ -35,7 +35,7 @@ A detected GPU makes a local model the recommendation. Otherwise setup suggests 
 
 The first scan records prices. Every ten minutes the dashboard compares YES prices on each venue separately. A move over 15% qualifies when both prices are at least 10¢ and under 90¢ and each fresh best ask has $100 or more available before fees. The latest scan appears above your ticker. A restart, edit or resume begins a new baseline. Desktop results stay in memory. The Linux analyst supports Telegram and stored receipts.
 
-While running, the watch directly requests public data from Polymarket and Kalshi and makes up to five fixed Google News searches per scan. Each scan can make hundreds of requests. The watch matches headlines locally from the past 24 hours and uses venue details when available. No watch data goes to the ticker model. Pausing or deleting hides the results immediately on refresh. An in-flight request may finish.
+While running, the watch directly requests public data from Polymarket and Kalshi and makes up to five fixed Google News searches per scan. Each scan can make hundreds of requests. The watch matches headlines locally from the past 24 hours and uses venue details when available. No watch data goes to the ticker model. Pausing or deleting hides the results immediately on refresh. Requests already in flight may finish. The watch checks for changes before requesting each additional page, headline feed or order book.
 
 ## Manage the dashboard
 

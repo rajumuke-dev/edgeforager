@@ -186,7 +186,8 @@ fn main() -> Result<()> {
         if args[0] == "depth-worker" {
             println!(
                 "{}",
-                feed::liquidity::worker(serde_json::from_value(input)?, id)?
+                feed::EventClient::new(&|| true)?
+                    .depth(&serde_json::from_value::<Vec<String>>(input)?, id)?
             );
             return Ok(());
         }
