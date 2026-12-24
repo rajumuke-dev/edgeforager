@@ -389,7 +389,7 @@ function draftChanged() {
 function marketNames(m) {
   const s = m.settings, labels = [];
   if (s.markets.includes("commodities")) labels.push(...s.commodities);
-  if (s.markets.includes("prediction-markets")) labels.push("Polymarket " + s.event_ids.join(", "));
+  if (s.markets.includes("prediction-markets")) labels.push(s.extras?.includes("event-moves") ? "Polymarket and Kalshi · YES moves over 15% · Both prices from 10¢ to under 90¢ · $100 at each best ask" : "Polymarket " + s.event_ids.join(", "));
   if (s.markets.includes("crypto")) labels.push("Base WETH/USDC");
   if (s.markets.includes("stocks")) labels.push(...s.stocks);
   return labels.join(" · ");
@@ -408,7 +408,11 @@ function renderAlertMandates() {
     if (m.enabled && telegramState?.authorized && telegramState.delivery !== "muted") state.className = "tag good";
     const detail = document.createElement("div"), check = lastChecks[m.id];
     detail.append(name);
-    if (check) {
+    if (m.settings.extras?.includes("event-moves")) {
+      const run = runHealth[m.id], v = run?.event_moves, note = document.createElement("small");
+      note.textContent = v ? new Date(run.time).toLocaleString() + " · " + v.polymarket + " Polymarket · " + v.kalshi + " Kalshi · " + v.compared + " compared · " + v.triggered + " qualified · " + (v.thin ?? 0) + " below $100 · " + (v.depth_unavailable ?? 0) + " books unavailable · " + v.sent + " messages sent" : run?.status || "Waiting for initial prices";
+      detail.append(note);
+    } else if (check) {
       const link = document.createElement("a");
       link.className = "report-link";
       link.href = "#/reports/" + encodeURIComponent(check.id);
@@ -579,9 +583,9 @@ function current() {
   for (const k of ["stocks", "commodities"]) result[k] = result[k].map((s) => s.toUpperCase());
   // A hidden field cannot receive a validation prompt. Retain its last saved value
   // when switching off a market with a partially edited field.
-  if (!result.markets.includes("prediction-markets")) {
+  if (!result.markets.includes("prediction-markets") || result.extras.includes("event-moves")) {
     result.event_limit = original.event_limit;
-    result.event_ids = original.event_ids;
+    result.event_ids = result.extras.includes("event-moves") ? [] : original.event_ids;
   }
   for (const k of ["stocks", "commodities"]) if (!result.markets.includes(k)) result[k] = original[k];
   if (!result.hacker_news) result.topics = original.topics;
@@ -594,7 +598,7 @@ function preview() {
   document
     .querySelectorAll("[data-for]")
     .forEach((el) => (el.hidden = !settings.markets.includes(el.dataset.for)));
-  form.elements.event_limit.disabled = !settings.markets.includes("prediction-markets");
+  form.elements.event_ids.disabled = form.elements.event_limit.disabled = !settings.markets.includes("prediction-markets") || settings.extras.includes("event-moves");
   $("topics").hidden = !settings.hacker_news;
   $("dirty").textContent = JSON.stringify(original) === JSON.stringify(settings) ? "" : "Unsaved changes";
   const out = $("preview");
@@ -610,7 +614,7 @@ function preview() {
       ]) {
         if (items.length) row(out, label, items.join(", "), "div");
       }
-      if (p.event_limit)
+      if (p.event_limit && !p.extras?.includes("event-moves"))
         row(
           out,
           "Polymarket",
@@ -663,6 +667,7 @@ const feedLabels = {
   "lab-usage": "AI usage headlines via Google News",
   fed: "Federal Reserve", markets: "CNBC", jobs: "BLS jobs", cpi: "BLS CPI", hn: "Hacker News",
   releases: "BLS monthly data", macro: "Treasury yields and dollar index",
+  "event-moves": "Polymarket and Kalshi · Politics, AI and macro · YES moves over 15% · Both prices from 10¢ to under 90¢ · $100 at each best ask",
   reference: "Independent spot quotes", books: "Event books and trades", execution: "Base quotes and receipts",
 };
 let evidenceTimer, evidenceVersion = 0, lastDraft, savedQuestion;

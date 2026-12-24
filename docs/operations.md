@@ -158,6 +158,18 @@ Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan require
 
 Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data directory. It rereads the public settings each cycle. A command-line `--interval` takes precedence. News runs on the first cycle, after relevant plan changes and on the first eligible cycle after the news interval. Slow public feeds can exceed the target interval. Missed collection slots are skipped. The watcher reuses the selected model. Local specialist screening depends on the saved profile and can be disabled with `--no-live-decision`.
 
+### Prediction market price alerts
+
+Select **Prediction markets** and **Polymarket and Kalshi** with other feeds off, event IDs empty and Hacker News off. The `event-moves` setting discovers open contracts by Polymarket tags and Kalshi categories and titles for politics, elections, geopolitics, AI and economics. It ignores the manual Polymarket event count. The roster watcher saves the first positive YES trade price for each contract silently. Later scans compare each price with the preceding valid observation on the same venue. Both YES prices must be at least 10¢ and below 90¢. A contract that returns to this range needs one more in-range reading before it can trigger an alert. A move from 40¢ to 47¢ clears the price threshold at +17.5%. Exactly 15% in either direction stays quiet.
+
+For each qualifying price move, the public collector requests the [Polymarket order books](https://docs.polymarket.com/api-reference/market-data/get-order-book) for both outcome tokens or the [Kalshi order book](https://docs.kalshi.com/api-reference/market/get-market-orderbook) for the contract. A Kalshi bid on the opposite outcome supplies an ask at one dollar minus the bid. Providers see the requested public identifiers. The amount and notification settings stay local.
+
+The best YES ask and the best NO ask must **each** have at least $100 equivalent available before fees. At 40¢, that requires 250 shares at that price. Sizes at worse prices do not count. Empty, missing, crossed or stale books cannot trigger an alert. The freshness window is two minutes from the Polymarket book timestamp or Kalshi receipt time. The dashboard separates low liquidity from unavailable data. Quotes can change before execution.
+
+Immediate alerts group qualifying contracts by scan. Each new qualifying move can trigger an alert even during a trading review cooldown. These checks use prices directly, without a model verdict or portfolio score. Pauses, changes to the mandate and gaps longer than two intervals plus five minutes reset the comparison. Times refer to observations. Trades can be older. Brief moves between polls and contracts missing from the selected categories can go unseen. A partial capture still checks available prices and records a coverage warning.
+
+Check **Alerts** for venue counts and **Activity** for coverage. The local `state/event-moves/` folder holds the rolling baseline and movement receipts. Price checks generate no trading cards.
+
 ### Private Telegram alerts
 
 Open [Settings → Alerts](http://127.0.0.1:18895/#/alerts) on the host. New profiles start with local delivery only. The preview uses an illustrative quote. It never sends a message.

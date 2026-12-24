@@ -34,8 +34,13 @@ fn openshell(args: &[&str]) -> Result<Vec<u8>> {
             cmd.env_remove(k);
         }
     }
+    let timeout = if args.contains(&"event-worker") {
+        "280"
+    } else {
+        "180"
+    };
     let out = cmd
-        .args(["-k", "5", "180", "openshell"])
+        .args(["-k", "5", timeout, "openshell"])
         .args(args)
         .stdin(Stdio::null())
         .output()?;
@@ -124,9 +129,17 @@ impl Sandbox {
         Ok(sb)
     }
     fn run(&self, plan: &Plan, id: &str) -> Result<V> {
-        self.invoke(plan, id, "public-worker")
+        self.invoke(
+            plan,
+            id,
+            if plan.event_moves() {
+                "event-worker"
+            } else {
+                "public-worker"
+            },
+        )
     }
-    fn invoke(&self, plan: &Plan, id: &str, worker: &str) -> Result<V> {
+    fn invoke(&self, plan: &impl serde::Serialize, id: &str, worker: &str) -> Result<V> {
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("plan.json");
         save_json(&path, &serde_json::to_value(plan)?)?;
@@ -151,6 +164,33 @@ impl Sandbox {
         ensure!(data.len() <= 12 * 1024 * 1024, "Excessive public snapshot");
         Ok(serde_json::from_slice(&data)?)
     }
+}
+// Only public outcome identifiers cross into the network sandbox. The
+// notional limit and the account's notification settings stay on the host.
+pub(crate) fn event_depth(keys: &[String]) -> Result<V> {
+    ensure!(
+        !keys.is_empty() && keys.iter().all(|k| feed::liquidity::valid(k)),
+        "Invalid public book request"
+    );
+    let _collecting = collecting();
+    let id = Uuid::new_v4().simple().to_string();
+    let sandbox = Sandbox::create()?;
+    let started = now();
+    let data = sandbox.invoke(&keys, &id, "depth-worker")?;
+    let cap = &data["request_capture"];
+    ensure!(
+        cap["capture_id"] == id
+            && cap["source"] == "rustls.write_all"
+            && cap["request_count"].as_u64().is_some_and(|n| n > 0)
+            && data["collected_ts"]
+                .as_i64()
+                .is_some_and(|t| (started - 5..=now() + 5).contains(&t))
+            && data["books"]
+                .as_object()
+                .is_some_and(|books| books.keys().all(|key| keys.contains(key))),
+        "Invalid depth receipt"
+    );
+    Ok(data)
 }
 fn clean(v: &V, n: usize) -> String {
     static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>|\p{Cf}").unwrap());
@@ -392,6 +432,26 @@ fn capture(
             && cap["request_count"].as_u64().is_some_and(|count| count > 0),
         "Stale or invalid public snapshot"
     );
+    if p.event_moves() {
+        let started = data["started"].as_i64().context("Missing start")?;
+        let t = data["collected_ts"].as_i64().context("Missing end")?;
+        ensure!(
+            started >= now() - 300 && started <= t && t <= now() + 5 && data["prices"].is_object(),
+            "Invalid event capture"
+        );
+        let prices = data["prices"].take();
+        let mut bundle = json!({"snapshot_id":format!("events-rust-{t}-{}",&id[..12]),
+            "asset_class":ac,"source_mode":"live-openshell-a","first_seen_utc":Utc::now().to_rfc3339(),
+            "block":t,"observed_utc":stamp(t)?,"request_capture":cap,"request_sha256":cap["request_sha256"],
+            "request_descriptor":{"asset_class":ac,"sandbox":sb.0,"plan_sha256":digest(serde_json::to_vec(p)?),
+                "contracts":prices.as_object().unwrap().len(),"venues":["polymarket","kalshi"]},
+            "feed_errors":data["errors"],"content_sha256":digest(serde_json::to_vec(&prices)?)});
+        // Keep the receipt in the normal audit trail. Only the rolling baseline and
+        // actual moves need to retain per-contract data across scans.
+        stage(&bundle)?;
+        bundle["prices"] = prices;
+        return Ok(bundle);
+    }
     let primary = p.pinned.is_none() && !p.quotes_only;
     if !primary {
         let bytes = feed::base_request(p.pinned);

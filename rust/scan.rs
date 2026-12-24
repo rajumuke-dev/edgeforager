@@ -371,7 +371,15 @@ impl Drop for SignalOnExit<'_> {
 fn live(p: &V, a: &Watch, watch: bool) -> Result<()> {
     let specialist = !a.no_live_decision
         && (!watch || (p["use_decision_model"] == true && a.bedrock_region.is_none()));
-    let reserve = if watch && a.bedrock_region.is_none() {
+    // A timer invocation with only price alerts needs no local model files.
+    let prices_only = watch
+        && (a.until_idle || a.cycles == 1)
+        && a.asset_class.is_empty()
+        && crate::mandates::load()?
+            .iter()
+            .filter(|m| m.enabled)
+            .all(|m| m.settings.plan("", false).is_ok_and(|p| p.event_moves()));
+    let reserve = if watch && !prices_only && a.bedrock_region.is_none() {
         let specs = analyst::models()?;
         let spec = &specs[model(p)?];
         (spec["backend"] == "llama-server")
@@ -535,6 +543,7 @@ fn record_attempt(m: &crate::mandates::Mandate, row: &V, snapshot: Option<&V>) -
         "oldest_quote",
         "category",
         "resources",
+        "event_moves",
     ] {
         if !row[k].is_null() {
             item[k] = row[k].clone();
@@ -559,8 +568,7 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
     let mut count = 0;
     let mut skipped = 0;
     let mut failures = 0;
-    let mut report =
-        json!({"started_ts":now(),"cards_generated":[],"skipped_checks":[],"errors":[]});
+    let mut report = json!({"started_ts":now(),"cards_generated":[],"price_checks":[],"skipped_checks":[],"errors":[]});
     while !crate::stopping() {
         let done = feed.closed.load(Ordering::Acquire);
         let sample = feed.pending.lock().unwrap().take();
@@ -579,10 +587,11 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
         let mut succeeded = false;
         let mut failed = false;
         let multi = sample.observations.len() > 1;
-        for observation in sample.observations {
+        for mut observation in sample.observations {
+            observation.finish();
             let plan = &observation.plan;
             report["asset_class"] = json!(if multi { "multiple" } else { plan.asset() });
-            for mandate in observation.mandates {
+            for mandate in std::mem::take(&mut observation.mandates) {
                 if crate::stopping() || (watch && crate::control::paused()?) {
                     break;
                 }
@@ -601,6 +610,17 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 };
                 let result = (|| -> Result<V> {
                     let mut bundle = bundle.map_err(|err| anyhow::anyhow!("{err:#}"))?.clone();
+                    if plan.event_moves() {
+                        if let Some(m) = &mandate
+                            && watch
+                            && decisions::production(&a.strategy)
+                        {
+                            return decisions::movers::check(m, &bundle);
+                        }
+                        let summary = json!({"contracts":bundle["prices"].as_object().map(|v|v.len()),"feed_errors":bundle["feed_errors"]});
+                        println!("{summary}");
+                        return Ok(json!({"event_moves":summary}));
+                    }
                     if watch {
                         if let Some(gap) = prices::gap(plan, &bundle, now()) {
                             decisions::settle(&bundle, &a.strategy)?;
@@ -659,6 +679,14 @@ fn consume(feed: &Feed, p: &V, a: &Watch, specialist: bool, watch: bool) -> Resu
                 }
                 let (field, mut row) = match result {
                     Ok(row) if row["paused"] == true => break,
+                    Ok(row) if row["event_moves"].is_object() => {
+                        if row["status"].is_string() || row["error"].is_string() {
+                            failed = true;
+                        } else {
+                            succeeded = true;
+                        }
+                        ("price_checks", row)
+                    }
                     Ok(row) if row["status"].is_string() => {
                         if row["status"] == "Waiting for market" {
                             succeeded = true;

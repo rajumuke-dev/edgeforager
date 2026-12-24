@@ -323,6 +323,39 @@ fn summary(limit: usize, act: V) -> Result<V> {
         {
             runs[&m.id] = run;
         }
+        if m.enabled
+            && m.settings.extras.iter().any(|e| e == "event-moves")
+            && let Some(stats) = runs[&m.id]["event_moves"].as_object()
+        {
+            let run = &runs[&m.id];
+            let count = |key: &str| stats.get(key).and_then(V::as_u64).unwrap_or(0);
+            let mut details = String::new();
+            if count("triggered") > 0
+                && let Some(id) = run["snapshot_id"].as_str().filter(|id| {
+                    id.starts_with("events-rust-")
+                        && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                })
+                && let Ok(record) = read_json(
+                    state()
+                        .join("event-moves")
+                        .join(crate::digest(&m.id))
+                        .join(format!("{id}.json")),
+                )
+                && record["revision"] == revision
+            {
+                details.push_str("<details><summary>View price changes</summary>");
+                for item in record["moves"].as_array().into_iter().flatten() {
+                    let safe = html_escape::encode_text(txt(&item["line"]));
+                    details.push_str(&format!("<p>{}</p>", safe.replace('\n', "<br>")));
+                }
+                details.push_str("</details>");
+            }
+            notices.push_str(&format!(r#"<article class="empty"><div><b>{} · {}</b><p>{} Polymarket and {} Kalshi prices · {} compared · {} qualified · {} below $100 on at least one side · {} books unavailable · {} messages sent</p><small>{}</small>{details}</div></article>"#,
+                html_escape::encode_text(&m.name),html_escape::encode_text(txt(&run["status"])),
+                count("polymarket"),count("kalshi"),count("compared"),count("triggered"),count("thin"),count("depth_unavailable"),count("sent"),
+                html_escape::encode_text(txt(&run["time"]))));
+            continue;
+        }
         let recent = cards
             .iter()
             .find(|c| c["mandate_id"] == m.id && c["mandate_revision"] == revision);

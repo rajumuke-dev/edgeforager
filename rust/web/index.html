@@ -204,7 +204,7 @@
                   </label>
                 </div>
                 <label class="check"><input type="checkbox" id="a-private" />Send a private reminder only</label>
-                <small>Only fresh, validated findings that fit your portfolio qualify. Holdings, position sizes and analyst notes stay local.</small>
+                <small>Score and cooldown apply to trading reviews. The Polymarket and Kalshi price alert checks each scan independently. Holdings, position sizes and analyst notes stay local.</small>
               </article>
               <article>
                 <div class="line"><b>Owner approval</b></div>
@@ -413,9 +413,10 @@
                   /></label>
                   <label class="check"
                     ><input type="checkbox" name="markets" value="prediction-markets" />Prediction markets
-                    <small>Polymarket</small></label
+                    <small>Polymarket or both venues</small></label
                   >
                   <div class="sub" data-for="prediction-markets">
+                    <label class="check"><input type="checkbox" name="extras" value="event-moves" />Polymarket and Kalshi · YES moves over 15%<small>Politics, AI and macro. Both YES prices must be at least 10% and below 90%. The best YES and NO asks must each offer at least $100 before fees. Uses automatic discovery in place of event IDs and limits. No analyst score required.</small></label>
                     <label
                       >Event IDs <small>Leave blank for active events</small
                       ><input name="event_ids" placeholder="Comma-separated numeric IDs" /></label

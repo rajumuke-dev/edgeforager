@@ -152,7 +152,7 @@ struct Collection {
     topics: Option<String>,
     #[arg(long)]
     hacker_news: Option<bool>,
-    /// Supplemental feeds (macro,releases,books,execution,reference,tech-index,downloads)
+    /// Supplemental feeds (macro,releases,books,execution,reference,tech-index,downloads,event-moves)
     #[arg(long)]
     extras: Option<String>,
     /// Approved news feeds (fed,cpi,jobs,markets,hn,openai,anthropic,google-ai,huggingface,coreweave,oracle,lab-usage). Use an empty string to disable

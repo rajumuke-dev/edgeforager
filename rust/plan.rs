@@ -12,7 +12,8 @@ pub const MARKETS: [(&str, &str); 4] = [
     ("prediction-markets", "polymarket"),
     ("crypto", "base-dex"),
 ];
-pub const EXTRAS: [&str; 7] = [
+pub const EXTRAS: [&str; 8] = [
+    "event-moves",
     "downloads",
     "tech-index",
     "releases",
@@ -65,14 +66,19 @@ pub fn select(interests: &[String], venues: &[String]) -> Result<Vec<String>> {
         "Unknown market"
     );
     ensure!(
-        venues.iter().all(|s| MARKETS.iter().any(|m| s == m.1)),
+        venues
+            .iter()
+            .all(|s| s == "kalshi" || MARKETS.iter().any(|m| s == m.1)),
         "Unknown venue"
     );
     let markets: Vec<_> = MARKETS
         .iter()
         .filter(|(a, v)| {
             interests.iter().any(|s| s == "all" || s == a)
-                && (venues.is_empty() || venues.iter().any(|s| s == v))
+                && (venues.is_empty()
+                    || venues
+                        .iter()
+                        .any(|s| s == v || (*a == "prediction-markets" && s == "kalshi")))
         })
         .map(|m| m.0.to_string())
         .collect();
@@ -289,7 +295,7 @@ impl Settings {
                 .extras
                 .iter()
                 .filter(|id| match id.as_str() {
-                    "books" => use_it("prediction-markets"),
+                    "books" | "event-moves" => use_it("prediction-markets"),
                     "execution" => use_it("crypto"),
                     "reference" => use_it("crypto") || use_it("commodities"),
                     _ => true,
@@ -305,6 +311,9 @@ impl Settings {
     }
 }
 impl Plan {
+    pub fn event_moves(&self) -> bool {
+        self.extras.iter().any(|id| id == "event-moves")
+    }
     pub fn base_only(pinned: Option<u64>) -> Self {
         Self {
             base: true,
@@ -341,6 +350,16 @@ impl Plan {
             (self.event_limit > 0 || self.event_ids.is_empty()) && (self.base || !self.base_status),
             "Disabled venue"
         );
+        if self.event_moves() {
+            ensure!(
+                self.asset() == "prediction-markets"
+                    && self.event_ids.is_empty()
+                    && self.topics.is_empty()
+                    && self.rss.is_empty()
+                    && self.extras.len() == 1,
+                "Price alerts use automatic event discovery only. Clear IDs and other feeds."
+            );
+        }
         if self.quotes_only || self.pinned.is_some() {
             ensure!(
                 self.asset() == "crypto"

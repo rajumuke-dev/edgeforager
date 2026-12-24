@@ -114,7 +114,7 @@ fn receipt(status: bool, out: &Value, channel: &str) -> &'static str {
 pub(super) fn send(n: &Value, message: &str) -> &'static str {
     send_before(n, message, None)
 }
-fn send_before(n: &Value, message: &str, expires_at: Option<i64>) -> &'static str {
+pub(super) fn send_before(n: &Value, message: &str, expires_at: Option<i64>) -> &'static str {
     // The working window can close while waiting for the dispatch lock.
     if crate::stopping() {
         return "cancelled";
@@ -161,7 +161,7 @@ fn send_before(n: &Value, message: &str, expires_at: Option<i64>) -> &'static st
 
 // Commit a reservation before launching the gateway. Even an interrupted
 // send cannot be retried unless a definitive failure was recorded.
-fn dispatch(
+pub(super) fn dispatch(
     path: &Path,
     n: &Value,
     topic: &str,
@@ -233,7 +233,7 @@ fn dispatch(
 fn window(t: i64) -> i64 {
     (t - 8 * 3600).div_euclid(86400)
 }
-fn enqueue(path: &Path, n: &Value, topic: &str, t: i64) -> Result<&'static str> {
+pub(super) fn enqueue(path: &Path, n: &Value, topic: &str, t: i64) -> Result<&'static str> {
     let db = crate::db_open(path)?;
     db.execute("CREATE TABLE IF NOT EXISTS digest (route TEXT, period INTEGER, topic TEXT, PRIMARY KEY(route,period,topic))",[])?;
     db.execute(

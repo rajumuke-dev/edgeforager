@@ -174,6 +174,8 @@ struct Totals {
     deferred: usize,
     sent: usize,
     incomplete: usize,
+    price_checks: usize,
+    moves: usize,
     base_checks: usize,
     positive: usize,
     biggest: std::collections::BTreeMap<String, f64>,
@@ -181,6 +183,15 @@ struct Totals {
 impl Totals {
     fn record(&mut self, root: &Path, r: &Value) {
         self.runs += 1;
+        if let Some(m) = r["event_moves"].as_object() {
+            self.price_checks += 1;
+            self.moves += m.get("triggered").and_then(Value::as_u64).unwrap_or(0) as usize;
+            self.sent += m.get("sent").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if r["status"] != "Completed" {
+                self.incomplete += 1
+            }
+            return;
+        }
         match strval(&r["status"]) {
             "Waiting for market" | "Stale prices" | "Missing prices" => {
                 self.stale += 1;
@@ -255,11 +266,17 @@ impl Totals {
             "{} checks · {} for review · {} rejected · {} inconclusive · {} alerts sent",
             self.runs, self.review, self.reject, self.insufficient, self.sent
         );
+        if self.price_checks > 0 {
+            s = format!(
+                "{} price checks · {} qualifying moves · {} alerts sent",
+                self.price_checks, self.moves, self.sent
+            );
+        }
         for (n, what) in [
             (self.stale, "waiting for prices"),
             (self.failed, "failed"),
             (self.deferred, "deferred"),
-            (self.incomplete, "cards with evidence gaps"),
+            (self.incomplete, "checks with evidence gaps"),
         ] {
             if n > 0 {
                 s.push_str(&format!(" · {n} {what}"));
