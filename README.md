@@ -2,9 +2,11 @@
 
 <a href="docs/mascot.md"><img align="right" src="src/assets/mo-solo.png" width="104" alt="Mo, the EdgeForager scout"></a>
 
-**EdgeForager watches Polymarket and Kalshi for you.** Its starter mandate checks politics, elections, AI and economic contracts every ten minutes. When a YES price jumps or drops, you can see the move, the liquidity on both sides and a related headline or venue rule when available.
+**EdgeForager is a free, open-source agent for market research.** Follow stocks, ETFs, commodities, crypto and prediction markets on your own machine.
 
-The watch runs on your machine without model calls. Use the [desktop dashboard](docs/desktop.md) for the latest scan or the [Linux analyst](docs/getting-started.md#prediction-market-watch) for optional Telegram delivery. You can also give the open-source agent your own research questions about stocks, ETFs, commodities and crypto.
+The starter mandate watches Polymarket and Kalshi for you. It checks politics, elections, AI and economic contracts every ten minutes. When a YES price jumps or drops, you can see the move, the liquidity on both sides and a related headline or venue rule when available.
+
+The watch runs on your machine without model calls. Use the [desktop dashboard](docs/desktop.md) for the latest scan or the [Linux analyst](docs/getting-started.md#prediction-market-watch) for optional Telegram delivery. You can change the watch or replace it with your own research question.
 
 **Research only.** EdgeForager has no wallet, holds no signing keys and places no orders.
 

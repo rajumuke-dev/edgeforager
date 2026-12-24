@@ -235,7 +235,7 @@ pub(super) fn section(home: &Path, latest: &Latest) -> String {
         "Checking both venues for a baseline…"
     };
     format!(
-        "<div class=\"row\"><h1>Prediction markets</h1><small>Every {} min · Google News {}</small></div><section><h2>{}</h2><p>{}</p><small>Manage with <code>edgeforager live starter</code> followed by <code>edit --help</code>, <code>pause</code>, <code>resume</code> or <code>delete</code>.</small></section>",
+        "<div class=\"row\"><h2>Research mandate</h2><small>Every {} min · Google News {}</small></div><section><h2>{}</h2><p>{}</p><small>Manage with <code>edgeforager live starter</code> followed by <code>edit --help</code>, <code>pause</code>, <code>resume</code> or <code>delete</code>.</small></section>",
         watch.minutes,
         if watch.news { "on" } else { "off" },
         html_escape::encode_text(&watch.name),

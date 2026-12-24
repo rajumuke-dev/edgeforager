@@ -138,6 +138,7 @@ fn exercise_dashboard(starter: bool) -> anyhow::Result<()> {
             .send()
     };
     assert!(html.contains("Include related news"));
+    assert!(html.contains("<h1>Market <em>research.</em></h1>"));
     if starter {
         let list = roster()?;
         assert_eq!(list.as_array().unwrap().len(), 2);

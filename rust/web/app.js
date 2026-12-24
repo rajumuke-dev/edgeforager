@@ -232,8 +232,10 @@ function firstRun(data) {
   }
   if (movesOnly(data)) {
     strip.replaceChildren();
-    $("welcome-title").textContent = "Polymarket and Kalshi";
-    $("welcome-note").textContent = "Start research to watch both venues. The first scan records prices. Open Alerts for moves over 15% with at least $100 at each best ask. Edit, pause or delete the watch in Settings → Private instructions.";
+    $("welcome-title").textContent = "Your research mandates";
+    const names = data.mandates.filter((m) => m.enabled).map((m) => m.name);
+    $("welcome-note").textContent = "Watching " + names.join(", ") +
+      " when research is running. The first scan records prices. Open Alerts for qualifying moves or Settings → Private instructions to manage your mandates.";
     for (const id of ["quote-tools", "profile-options", "command-note", "aws-guide"]) $(id).hidden = true;
     $("welcome-phone").hidden = !currentModel;
     $("first-commands").replaceChildren(commandButton("Check once", "watch --cycles 1"));
@@ -804,10 +806,7 @@ async function update() {
     $("private-hint").textContent = currentModel ? "Model · " + currentModel : "Create a profile with ./edgeforager setup first.";
   }
   revision = data.activity.revision;
-  const pricesOnly = movesOnly(data);
-  $("desk-title").textContent = pricesOnly ? "Prediction" : "Market";
-  $("desk-focus").textContent = pricesOnly ? "markets." : "research.";
-  hosted = !pricesOnly && data.models.some((m) => m.id === data.model && m.backend === "bedrock");
+  hosted = !movesOnly(data) && data.models.some((m) => m.id === data.model && m.backend === "bedrock");
   if (lead !== undefined && data.lead && data.lead !== lead) {
     motion("found");
     clearTimeout(celebration);
