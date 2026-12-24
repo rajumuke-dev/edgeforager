@@ -66,6 +66,14 @@ network_policies:
         enforcement: enforce
         rules:
           - allow: {method: GET, path: /events}
+          - allow: {method: GET, path: /markets/keyset}
+      - host: external-api.kalshi.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        rules:
+          - allow: {method: GET, path: /trade-api/v2/events}
+          - allow: {method: GET, path: /trade-api/v2/markets/*/orderbook}
       - host: hn.algolia.com
         port: 443
         protocol: rest

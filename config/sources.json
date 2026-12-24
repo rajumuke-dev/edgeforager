@@ -59,6 +59,13 @@
       "limit": 6,
       "public_hosts": ["gamma-api.polymarket.com"]
     },
+    "kalshi": {
+      "label": "Kalshi public events for price alerts",
+      "interest": "prediction-markets",
+      "adapter": "event-moves",
+      "status": "active",
+      "public_hosts": ["external-api.kalshi.com"]
+    },
     "base-dex": {
       "label": "Base DEX (Uniswap v3 + PancakeSwap v3 WETH/USDC)",
       "interest": "crypto",

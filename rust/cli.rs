@@ -152,7 +152,8 @@ struct Collection {
     topics: Option<String>,
     #[arg(long)]
     hacker_news: Option<bool>,
-    /// Supplemental feeds (macro,releases,books,execution,reference,tech-index,downloads)
+    /// Supplemental feeds (macro,releases,books,execution,reference,tech-index,downloads,event-moves,event-news)
+    /// Use event-moves alone for venue context. Add event-news for Google News on every catalogue scan.
     #[arg(long)]
     extras: Option<String>,
     /// Approved news feeds (fed,cpi,jobs,markets,hn,openai,anthropic,google-ai,huggingface,coreweave,oracle,lab-usage). Use an empty string to disable
@@ -212,7 +213,19 @@ impl Collection {
         s.news_interval = self.news_interval.unwrap_or(s.news_interval);
         s.retention_days = self.retention_days.unwrap_or(s.retention_days);
         s.validate()?;
-        s.plan("", true)?;
+        let plan = s.plan("", true)?;
+        if let Some(input) = &self.venues {
+            let venues = split(input);
+            let has = |key: &str| venues.iter().any(|v| v == key);
+            ensure!(
+                !has("kalshi") || plan.event_moves(),
+                "Kalshi requires the event-moves preset together with Polymarket."
+            );
+            ensure!(
+                !plan.event_moves() || venues.is_empty() || (has("polymarket") && has("kalshi")),
+                "This preset scans both venues. Omit --venues or select polymarket,kalshi."
+            );
+        }
         Ok(())
     }
     fn run(&self) -> Result<()> {
@@ -422,13 +435,17 @@ fn setup(mut a: Setup) -> Result<()> {
         }
     }
     p["interests"] = json!(s.markets);
-    p["venues"] = json!(
-        MARKETS
-            .iter()
-            .filter(|(m, _)| s.has(m))
-            .map(|(_, v)| v)
-            .collect::<Vec<_>>()
-    );
+    p["venues"] = if s.extras.iter().any(|e| e == "event-moves") {
+        json!(["polymarket", "kalshi"])
+    } else {
+        json!(
+            MARKETS
+                .iter()
+                .filter(|(m, _)| s.has(m))
+                .map(|(_, v)| v)
+                .collect::<Vec<_>>()
+        )
+    };
     s.save()?;
     save_json(path, &p)?;
     println!(

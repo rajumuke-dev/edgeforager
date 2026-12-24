@@ -158,11 +158,38 @@ Use AWS CLI v2 with `aws configure export-credentials`. Each hosted scan require
 
 Omit `--cycles 5` to keep scanning until interrupted. One watcher runs per data directory. It rereads the public settings each cycle. A command-line `--interval` takes precedence. News runs on the first cycle, after relevant plan changes and on the first eligible cycle after the news interval. Slow public feeds can exceed the target interval. Missed collection slots are skipped. The watcher reuses the selected model. Local specialist screening depends on the saved profile and can be disabled with `--no-live-decision`.
 
+### Prediction market price alerts
+
+On Linux, open **Settings → Data feeds** for a dedicated mandate. Select only **Prediction markets** and **Polymarket and Kalshi**. Leave event IDs empty and turn off Hacker News and other feeds. Select **Include related news** if you want article links. Check the public request preview, save and enable the mandate. Both options start off.
+
+To preview the same configuration for the default mandate without saving or contacting a provider, run the following command.
+
+```bash
+./edgeforager collection --markets prediction-markets --event-ids '' \
+  --hacker-news false --rss '' --extras event-moves,event-news --dry-run
+```
+
+Remove `,event-news` for venue details alone. Remove `--dry-run` to save. The preset uses both venues and fixed thresholds. A full catalogue scan can take several minutes and make hundreds of requests. A ten-minute scan interval is a useful starting point.
+
+The `event-moves` setting discovers open contracts by Polymarket tags and Kalshi categories and titles for politics, elections, geopolitics, AI and economics. It ignores the manual Polymarket event count. The roster watcher saves the first positive YES trade price for each contract silently. Later scans compare each price with the preceding valid observation on the same venue. Both YES prices must be at least 10¢ and below 90¢. A contract that returns to this range needs one more in-range reading before it can trigger an alert. A move from 40¢ to 47¢ clears the price threshold at +17.5%. Exactly 15% in either direction stays quiet.
+
+For each qualifying price move, the public collector requests the [Polymarket order books](https://docs.polymarket.com/api-reference/market-data/get-order-book) for both outcome tokens or the [Kalshi order book](https://docs.kalshi.com/api-reference/market/get-market-orderbook) for the contract. A Kalshi bid on the opposite outcome supplies an ask at one dollar minus the bid. Providers see the requested public identifiers. The amount and notification settings stay local.
+
+The best YES ask and the best NO ask must **each** have at least $100 equivalent available before fees. At 40¢, that requires 250 shares at that price. Sizes at worse prices do not count. Empty, missing, crossed or stale books cannot trigger an alert. The freshness window is two minutes from the Polymarket book timestamp or Kalshi receipt time. The dashboard separates low liquidity from unavailable data. Quotes can change before execution.
+
+Immediate alerts group qualifying contracts by scan. Each new qualifying move can trigger an alert even during a trading review cooldown. These checks use prices directly, without a model verdict or portfolio score. Pauses, changes to the mandate and gaps longer than two intervals plus five minutes reset the comparison. Times refer to observations. Trades can be older. Brief moves between polls and contracts missing from the selected categories can go unseen. A partial capture still checks available prices and records a coverage warning.
+
+With **Include related news** (`event-news`), detailed movement alerts can include one related headline, publisher, publication time in UTC and article link. This option follows the catalogue scan interval, independently of the general RSS interval. The public collector makes up to five fixed Google News RSS searches for politics, world events, AI, economic data and fuel prices alongside each catalogue scan. It never sends contract titles, triggers or private text to Google. Matching runs locally against a selection of publishers and only considers reports from the 24 hours up to the price observation. A match is background only and cannot establish why a price moved.
+
+When news is off or there is no close match, the alert uses a short excerpt from the venue’s resolution rules or its listed end time if available. Check the full terms at the market link. Missing context never disqualifies a move. Private reminders and daily counts omit this detail.
+
+Check **Alerts** for venue counts and **Activity** for coverage. The local `state/event-moves/` folder holds the rolling baseline and movement receipts, including the displayed context. The receipts stay local after the public snapshot retention period. Price checks generate no trading cards.
+
 ### Private Telegram alerts
 
 Open [Settings → Alerts](http://127.0.0.1:18895/#/alerts) on the host. New profiles start with local delivery only. The preview uses an illustrative quote. It never sends a message.
 
-* **Immediate** sends each qualifying market once per cooldown. The defaults are a score of 70 or higher and 60 minutes per market.
+* **Immediate** sends each qualifying trading review once per cooldown. [Prediction market price alerts](#prediction-market-price-alerts) use the separate movement and liquidity checks above. The defaults are a score of 70 or higher and 60 minutes per market.
 * **Daily digest** counts distinct qualifying markets in a 24-hour period ending at 08:00 UTC. The first completed watch cycle after the cutoff checks the previous period and skips empty days. A paused scanner cannot send a digest. Only the most recent complete period is eligible. Changes to the destination or settings can exclude earlier observations.
 * **Muted** pauses automatic delivery. A manual test still sends a real message.
 * **Send a private reminder only** omits public market details and counts. Telegram still sees the time and destination. The other templates share public market facts or the digest count. Holdings, order sizes and analyst text stay out of alerts.

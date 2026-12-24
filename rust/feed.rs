@@ -1,6 +1,8 @@
 //! Public network worker. Fixed destinations, no redirects, bounded reads.
 //! Hash the exact buffers passed to TLS, in plan order even for parallel GETs.
 mod evidence;
+pub(crate) mod liquidity;
+mod movers;
 use crate::{
     base, digest, now,
     plan::{Plan, RSS},
@@ -88,6 +90,15 @@ fn exchange(
     req: &[u8],
     written: &mut Vec<u8>,
 ) -> Result<Vec<u8>> {
+    exchange_bounded(config, host, req, written, MAX)
+}
+fn exchange_bounded(
+    config: &Arc<ClientConfig>,
+    host: &'static str,
+    req: &[u8],
+    written: &mut Vec<u8>,
+    limit: usize,
+) -> Result<Vec<u8>> {
     let socket = connect_with_timeout(host, 443, Duration::from_secs(10))?;
     let timeout = Some(Duration::from_secs(15));
     socket.set_read_timeout(timeout)?;
@@ -99,7 +110,7 @@ fn exchange(
     stream.write_all(req)?;
     stream.flush()?;
     written.extend_from_slice(req);
-    let mut input = BufReader::new(stream.take((MAX + 32768) as u64));
+    let mut input = BufReader::new(stream.take((limit + 32768) as u64));
     let mut bytes = vec![];
     while !bytes.ends_with(b"\r\n\r\n") {
         ensure!(
@@ -127,17 +138,17 @@ fn exchange(
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("chunked"))
     {
         chunked_transfer::Decoder::new(input)
-            .take(MAX as u64 + 1)
+            .take(limit as u64 + 1)
             .read_to_end(&mut out)?;
-        ensure!(out.len() <= MAX, "Oversized HTTP body");
+        ensure!(out.len() <= limit, "Oversized HTTP body");
     } else if let Some(raw_len) = header("content-length") {
         let len = std::str::from_utf8(raw_len)?.trim().parse::<usize>()?;
-        ensure!(len <= MAX, "Oversized HTTP body");
+        ensure!(len <= limit, "Oversized HTTP body");
         out.resize(len, 0);
         input.read_exact(&mut out)?;
     } else {
-        input.take(MAX as u64 + 1).read_to_end(&mut out)?;
-        ensure!(out.len() <= MAX, "Oversized HTTP body");
+        input.take(limit as u64 + 1).read_to_end(&mut out)?;
+        ensure!(out.len() <= limit, "Oversized HTTP body");
     }
     Ok(out)
 }
@@ -465,7 +476,7 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
         .descendants()
         .filter(|n| n.has_tag_name("item") || n.has_tag_name("entry"))
         .take(match id {
-            "lab-usage" => 100,
+            "lab-usage" | "event-news" => 100,
             "openai" | "google-ai" | "huggingface" | "coreweave" | "oracle" => 4,
             _ => 12,
         })
@@ -502,6 +513,22 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
                     .ok()
                     .map(|d| d.timestamp())
             });
+        if id == "event-news" {
+            let source = node
+                .children()
+                .find(|n| n.has_tag_name("source"))
+                .and_then(|n| n.attribute("url"))
+                .unwrap_or("");
+            let title = get("title")
+                .strip_suffix(&format!(" - {}", get("source")))
+                .unwrap_or(get("title"));
+            if title.len() <= 500 && source.len() <= 100 && get("link").len() <= 700 {
+                posts.push(
+                    json!({"title":title,"source":source,"published":time,"link":get("link")}),
+                );
+            }
+            continue;
+        }
         let excerpt = if id == "lab-usage" {
             if !time.is_some_and(|t| t > 0 && t <= now()) {
                 continue;
@@ -571,6 +598,9 @@ fn parse(
 pub fn worker(p: &Plan, id: &str, spot_only: bool) -> Result<V> {
     p.validate()?;
     let config = tls()?;
+    if p.event_moves() && !spot_only {
+        return movers::collect(&config, id, p.event_news());
+    }
     let mut jobs = vec![];
     for (ac, symbols) in [("stocks", &p.stocks), ("commodities", &p.commodities)] {
         for sym in symbols {

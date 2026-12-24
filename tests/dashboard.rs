@@ -127,6 +127,22 @@ fn preview_and_save_are_separate_and_private() -> anyhow::Result<()> {
             .json(&data)
             .send()
     };
+    assert!(html.contains("Include related news"));
+    let mut events = previous.clone();
+    events["markets"] = json!(["prediction-markets"]);
+    events["extras"] = json!(["event-moves"]);
+    events["hacker_news"] = json!(false);
+    let result = client
+        .post(format!("{url}/api/evidence"))
+        .header("Origin", &url)
+        .header("X-EdgeForager", token)
+        .json(&json!({"question":"Polymarket, gold and AI news", "settings":events, "saved":true}))
+        .send()?
+        .error_for_status()?
+        .json::<Value>()?;
+    assert_eq!(result["settings"], events);
+    assert_eq!(result["changed"], false);
+    assert_eq!(result["needs"]["extras"], json!(["event-moves"]));
     let initial = roster()?;
     assert_eq!(initial.as_array().unwrap().len(), 1);
     assert_eq!(initial[0]["question"], "PRIVATE TEST");

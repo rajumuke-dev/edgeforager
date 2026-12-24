@@ -18,6 +18,22 @@ pub(super) struct Observation {
     pub mandates: Vec<Option<Mandate>>,
     pub plan: Plan,
     pub result: Result<V>,
+    background: Option<thread::JoinHandle<Result<V>>>,
+}
+impl Observation {
+    pub(super) fn finish(&mut self) {
+        if let Some(worker) = self.background.take() {
+            self.result = worker
+                .join()
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Event collector panicked")));
+        }
+    }
+}
+impl Drop for Observation {
+    fn drop(&mut self) {
+        // Even a superseded sample owns its sandbox until cleanup finishes.
+        self.finish();
+    }
 }
 struct Group {
     full: Plan,
@@ -460,6 +476,9 @@ pub(super) fn produce(
                 Some(bytes) => admission::check(bytes, specialist, persist)?,
                 None => V::Null,
             };
+            // A large event catalogue can take several minutes. Fetch it alongside
+            // other scheduled groups so a Base quote can go straight to analysis.
+            let concurrent = persist && requested.len() > 1;
             for g in requested {
                 if crate::stopping() || feed.shutdown.load(Ordering::Relaxed) {
                     break;
@@ -475,6 +494,19 @@ pub(super) fn produce(
                         .is_none_or(|&t| (wall - t).max(0) as u64 + news_grace >= g.news_interval);
                 let plan = if news { g.full } else { g.quiet };
                 eprintln!("Public cycle {count} · {} · news {news}", plan.asset());
+                if concurrent && plan.event_moves() {
+                    let request = plan.clone();
+                    for m in g.mandates.iter().flatten() {
+                        persisted.mandates.insert(m.id.clone(), wall);
+                    }
+                    observations.push(Observation {
+                        mandates: g.mandates,
+                        plan,
+                        result: Err(anyhow::anyhow!("Event collection pending")),
+                        background: Some(thread::spawn(move || collection::live(&request, false))),
+                    });
+                    continue;
+                }
                 let mut result = bursts.collect(&plan, specialist, !admission.is_null());
                 // Capacity is host-only. The public receipt was already staged.
                 if !admission.is_null()
@@ -504,6 +536,7 @@ pub(super) fn produce(
                 }
                 observations.push(Observation {
                     mandates: g.mandates,
+                    background: None,
                     plan,
                     result,
                 });
@@ -511,7 +544,7 @@ pub(super) fn produce(
             if persist {
                 persisted.save();
             }
-            observations.sort_by_key(|o| o.plan.asset() != "crypto");
+            observations.sort_by_key(|o| (o.plan.asset() != "crypto", !o.plan.event_moves()));
             // Observe a pause that arrived during collection before handing
             // the result to the consumer (which may immediately resume).
             parked = watch && crate::control::paused()?;
@@ -577,6 +610,7 @@ mod tests {
                 observations: vec![Observation {
                     mandates: shared.mandates.clone(),
                     plan: shared.full.clone(),
+                    background: None,
                     result: Ok(json!({"fresh":number})),
                 }],
             });
@@ -825,6 +859,7 @@ mod tests {
             observations: vec![Observation {
                 mandates: vec![Some(comm.clone())],
                 plan: comm.settings.plan("", true)?,
+                background: None,
                 result: Ok(json!({"n": 1})),
             }],
         });
@@ -833,6 +868,7 @@ mod tests {
             observations: vec![Observation {
                 mandates: vec![Some(dex.clone())],
                 plan: dex.settings.plan("", true)?,
+                background: None,
                 result: Ok(json!({"n": 2})),
             }],
         });
@@ -842,6 +878,7 @@ mod tests {
             observations: vec![Observation {
                 mandates: vec![Some(dex.clone())],
                 plan: dex.settings.plan("", true)?,
+                background: None,
                 result: Ok(json!({"n": 3})),
             }],
         });
