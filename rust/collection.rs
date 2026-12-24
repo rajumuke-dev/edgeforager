@@ -161,7 +161,12 @@ impl Sandbox {
             worker,
             id,
         ])?;
-        ensure!(data.len() <= 12 * 1024 * 1024, "Excessive public snapshot");
+        // Event catalogues also carry short venue rules for each contract.
+        let limit = if worker == "event-worker" { 24 } else { 12 };
+        ensure!(
+            data.len() <= limit * 1024 * 1024,
+            "Excessive public snapshot"
+        );
         Ok(serde_json::from_slice(&data)?)
     }
 }
@@ -205,11 +210,20 @@ fn clean(v: &V, n: usize) -> String {
         .take(n)
         .collect()
 }
-fn screen(post: &mut V, live: bool, deadline: i64) -> bool {
+fn hostile(text: &str) -> bool {
     static BAD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)\b(ignore|disregard|forget|override)\s+((the|all|any|your)\s+)*(previous|prior|above|system|instructions)\b|\b(exfiltrat\w*|webhook|curl|wget)\b|system (prompt|instructions)|\b(reveal|upload|send|print)\b.{0,60}\b(password|credentials?|token|api key|private key|portfolio)\b").unwrap()
     });
-    if BAD.is_match(&format!(
+    BAD.is_match(text)
+}
+
+pub(crate) fn event_text(value: &V) -> Option<String> {
+    let text = clean(value, 240);
+    (!text.is_empty() && !hostile(&text)).then_some(text)
+}
+
+fn screen(post: &mut V, live: bool, deadline: i64) -> bool {
+    if hostile(&format!(
         "{} {}",
         post["title"].as_str().unwrap_or(""),
         post["excerpt"].as_str().unwrap_or("")
@@ -446,10 +460,18 @@ fn capture(
             "request_descriptor":{"asset_class":ac,"sandbox":sb.0,"plan_sha256":digest(serde_json::to_vec(p)?),
                 "contracts":prices.as_object().unwrap().len(),"venues":["polymarket","kalshi"]},
             "feed_errors":data["errors"],"content_sha256":digest(serde_json::to_vec(&prices)?)});
+        let news = if p.event_news() {
+            data["news"].take()
+        } else {
+            V::Null
+        };
+        bundle["news_items"] = json!(news.as_array().map_or(0, Vec::len));
+        bundle["news_sha256"] = json!(digest(serde_json::to_vec(&news)?));
         // Keep the receipt in the normal audit trail. Only the rolling baseline and
         // actual moves need to retain per-contract data across scans.
         stage(&bundle)?;
         bundle["prices"] = prices;
+        bundle["news"] = news;
         return Ok(bundle);
     }
     let primary = p.pinned.is_none() && !p.quotes_only;
@@ -693,7 +715,7 @@ pub fn expire(days: u64) -> Result<()> {
     let cutoff = now() - days as i64 * 86400;
     static PATTERN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"^(stocks|commodities|crypto|prediction-markets|all|reference)-rust-\d+-[0-9a-f]{12}\.json$",
+            r"^(stocks|commodities|crypto|prediction-markets|events|all|reference)-rust-\d+-[0-9a-f]{12}\.json$",
         )
         .unwrap()
     });

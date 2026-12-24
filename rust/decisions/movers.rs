@@ -1,5 +1,6 @@
 // Price notifications are observations, never scoring inputs or trading cards.
 use super::*;
+mod context;
 use crate::{
     control,
     mandates::{self, Mandate},
@@ -27,11 +28,11 @@ fn label(s: &str) -> String {
         .copied()
         .enumerate()
         .map(|(i, c)| {
-            let decimal = c == '.'
+            let numeric_separator = matches!(c, '.' | ':')
                 && i > 0
                 && chars[i - 1].is_ascii_digit()
                 && chars.get(i + 1).is_some_and(char::is_ascii_digit);
-            if decimal || c.is_alphanumeric() || " ?!%,$'()·+-".contains(c) {
+            if numeric_separator || c.is_alphanumeric() || " ?!%,$'’()·+-".contains(c) {
                 c
             } else {
                 ' '
@@ -309,7 +310,7 @@ pub(crate) fn check(m: &Mandate, b: &Value) -> Result<Value> {
     if !current(m)? || epoch != control::epoch() {
         return Ok(json!({"paused":true}));
     }
-    let moves = screen_depth(&mut stats, &b["prices"], crate::collection::event_depth);
+    let mut moves = screen_depth(&mut stats, &b["prices"], crate::collection::event_depth);
     let clock = now();
     let partial = !rows(&b["feed_errors"]).is_empty()
         || stats["kalshi"] == 0
@@ -322,12 +323,13 @@ pub(crate) fn check(m: &Mandate, b: &Value) -> Result<Value> {
     let mut failed = false;
     let mut sent = 0;
     if !rows(&moves).is_empty() {
+        let transition = crate::digest(moves.to_string());
+        context::append(&mut moves, b);
         let file = root.join(format!("{}.json", strval(&b["snapshot_id"])));
         let mut record =
             json!({"snapshot_id":b["snapshot_id"],"moves":moves,"revision":base.revision});
         save_json(&file, &record)?;
         let messages = batches(rows(&moves));
-        let transition = crate::digest(moves.to_string());
         let n = notifications(&crate::profile()?["notifications"])?;
         let db = state().join("alerts.sqlite3");
         for (i, message) in messages.iter().enumerate() {

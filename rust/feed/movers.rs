@@ -29,12 +29,17 @@ fn relevant(e: &V) -> bool {
 fn add(
     out: &mut Quotes,
     key: String,
-    price: &V,
     title: &str,
     slug: &str,
     ts: i64,
     token: Option<&str>,
+    market: &V,
 ) {
+    let price = if key.starts_with("K:") {
+        &market["last_price_dollars"]
+    } else {
+        &market["lastTradePrice"]
+    };
     let Some(p) = probability(price).filter(|p| *p > 0.) else {
         return;
     };
@@ -47,7 +52,15 @@ fn add(
                 ts,
                 title.chars().take(160).collect::<String>(),
                 slug.chars().take(180).collect::<String>(),
-                token
+                token,
+                timestamp(&market["close_time"]).or_else(|| timestamp(&market["endDate"])),
+                market["rules_primary"]
+                    .as_str()
+                    .or_else(|| market["description"].as_str())
+                    .unwrap_or("")
+                    .chars()
+                    .take(240)
+                    .collect::<String>()
             ])
         });
     }
@@ -75,11 +88,11 @@ fn kalshi(events: &[V], out: &mut Quotes, ts: i64) {
             add(
                 out,
                 format!("K:{id}"),
-                &m["last_price_dollars"],
                 &text,
                 e["series_ticker"].as_str().unwrap_or_default(),
                 ts,
                 None,
+                m,
             );
         }
     }
@@ -107,11 +120,11 @@ fn poly(markets: &[V], out: &mut Quotes, ts: i64) {
         add(
             out,
             format!("P:{id}"),
-            &m["lastTradePrice"],
             m["question"].as_str().unwrap_or_default(),
             m["events"][0]["slug"].as_str().unwrap_or_default(),
             ts,
             pair.as_deref(),
+            m,
         );
     }
 }
@@ -279,26 +292,70 @@ fn pages(
     }
     anyhow::bail!("Catalogue page limit")
 }
-pub(super) fn collect(config: &Arc<ClientConfig>, id: &str) -> Result<V> {
+// Fixed topic searches only. The venue, specific contracts, prices and which
+// alerts qualified are never used to construct news requests.
+fn headlines(config: &Arc<ClientConfig>) -> (Vec<Vec<u8>>, Vec<V>) {
+    let mut writes = vec![];
+    let mut news = vec![];
+    for topic in [
+        "election OR senate OR presidential OR governor",
+        "geopolitics OR ceasefire OR sanctions OR tariffs OR diplomacy",
+        "OpenAI OR Anthropic OR Gemini OR DeepSeek OR OpenRouter",
+        "inflation OR payrolls OR GDP OR \"Federal Reserve\" OR \"interest rates\"",
+        "\"gas prices\" OR \"diesel prices\" OR \"gasoline prices\"",
+    ] {
+        let path = format!(
+            "/rss/search?q={}&hl=en-US&gl=US&ceid=US:en",
+            encode(&format!("({topic}) when:1d"))
+        );
+        let host = "news.google.com";
+        let mut sent = vec![];
+        let result = exchange(config, host, &request(host, &path, None), &mut sent)
+            .and_then(|bytes| rss("event-news", &bytes));
+        if !sent.is_empty() {
+            writes.push(sent);
+        }
+        match result {
+            Ok(items) => news.extend(items),
+            Err(err) => {
+                eprintln!("Optional event news unavailable: {err}");
+                break;
+            }
+        }
+    }
+    (writes, news)
+}
+
+pub(super) fn collect(config: &Arc<ClientConfig>, id: &str, include_news: bool) -> Result<V> {
     let start = now();
     // Kalshi, then Polymarket politics, AI, economy, geopolitics, elections,
     // global elections, AI (alternate tag), macro and Fed. Merge overlaps by ID.
-    let results = rayon::ThreadPoolBuilder::new()
-        .num_threads(5)
+    let (results, (mut writes, news)) = rayon::ThreadPoolBuilder::new()
+        .num_threads(6)
         .build()?
         .install(|| {
-            [0, 2, 439, 100328, 100265, 144, 1597, 835, 102973, 159]
-                .into_par_iter()
-                .map(|tag| {
-                    let mut writes = vec![];
-                    let mut quotes = Quotes::new();
-                    let result = pages(config, tag, start, &mut writes, &mut quotes);
-                    (tag, writes, quotes, result)
-                })
-                .collect::<Vec<_>>()
+            rayon::join(
+                || {
+                    [0, 2, 439, 100328, 100265, 144, 1597, 835, 102973, 159]
+                        .into_par_iter()
+                        .map(|tag| {
+                            let mut writes = vec![];
+                            let mut quotes = Quotes::new();
+                            let result = pages(config, tag, start, &mut writes, &mut quotes);
+                            (tag, writes, quotes, result)
+                        })
+                        .collect::<Vec<_>>()
+                },
+                || {
+                    if include_news {
+                        headlines(config)
+                    } else {
+                        Default::default()
+                    }
+                },
+            )
         });
     let mut prices = Quotes::new();
-    let mut writes = vec![];
     let mut errors = vec![];
     for (tag, w, q, r) in results {
         writes.extend(w);
@@ -321,7 +378,7 @@ pub(super) fn collect(config: &Arc<ClientConfig>, id: &str) -> Result<V> {
     }
     let sent = writes.concat();
     Ok(
-        json!({"asset_class":"prediction-markets","prices":prices,"errors":errors,"started":start,"collected_ts":now(),
+        json!({"asset_class":"prediction-markets","prices":prices,"news":news,"errors":errors,"started":start,"collected_ts":now(),
         "request_capture":{"source":"rustls.write_all","capture_id":id,"captured_bytes":sent.len(),"request_count":writes.len(),"request_sha256":digest(sent)}}),
     )
 }
@@ -343,4 +400,25 @@ fn only_live_traded_yes_contracts() {
     e["title"] = json!("Best AI model in 2027?");
     assert!(relevant(&e));
     assert_eq!(out.len(), 2);
+}
+
+#[test]
+fn news_keeps_source_time_and_article_without_rss_markup() -> Result<()> {
+    let items = rss(
+        "event-news",
+        br#"<rss><channel><item>
+        <title>Senate election &amp; turnout - AP News</title>
+        <link>https://news.google.com/rss/articles/abc?oc=5</link>
+        <pubDate>Mon, 15 Dec 2025 18:30:00 GMT</pubDate>
+        <source url="https://apnews.com">AP News</source>
+        <description>Untrusted markup</description></item></channel></rss>"#,
+    )?;
+    assert_eq!(items[0]["title"], "Senate election & turnout");
+    assert_eq!(items[0]["source"], "https://apnews.com");
+    assert_eq!(
+        items[0]["link"],
+        "https://news.google.com/rss/articles/abc?oc=5"
+    );
+    assert!(items[0]["published"].is_i64());
+    Ok(())
 }

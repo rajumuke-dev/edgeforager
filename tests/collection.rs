@@ -163,3 +163,65 @@ fn handles_legacy_profiles_without_silent_broadening() {
     ok(h, &["collection", "--markets", "crypto"]);
     assert_eq!(preview(h)["base"], true);
 }
+
+#[test]
+fn event_news_is_an_explicit_choice_for_the_two_venue_preset() {
+    let temp = tempfile::tempdir().unwrap();
+    let h = temp.path();
+    ok(
+        h,
+        &[
+            "collection",
+            "--markets",
+            "prediction-markets",
+            "--hacker-news",
+            "false",
+        ],
+    );
+    assert_eq!(preview(h)["extras"], json!([]));
+    assert!(
+        !cmd(h, &["collection", "--extras", "event-news"])
+            .status
+            .success()
+    );
+    assert!(
+        !cmd(h, &["collection", "--venues", "kalshi"])
+            .status
+            .success()
+    );
+    ok(h, &["collection", "--extras", "event-moves"]);
+    assert_eq!(preview(h)["extras"], json!(["event-moves"]));
+    ok(
+        h,
+        &[
+            "collection",
+            "--extras",
+            "event-moves,event-news",
+            "--venues",
+            "polymarket,kalshi",
+        ],
+    );
+    let public = preview(h);
+    assert_eq!(public["extras"], json!(["event-moves", "event-news"]));
+    assert_eq!(public["topics"], json!([]));
+    assert_eq!(public["rss"], json!([]));
+    for (key, val) in [
+        ("--markets", "stocks"),
+        ("--venues", "polymarket"),
+        ("--event-ids", "123"),
+        ("--rss", "fed"),
+        ("--hacker-news", "true"),
+        ("--extras", "event-moves,books"),
+    ] {
+        assert!(
+            !cmd(h, &["collection", key, val]).status.success(),
+            "{key} {val}"
+        );
+        assert_eq!(preview(h), public);
+    }
+    let stocks: V =
+        serde_json::from_str(&ok(h, &["collect", "--dry-run", "--asset-class", "stocks"])).unwrap();
+    assert_eq!(stocks["extras"], json!([]));
+    ok(h, &["collection", "--extras", "event-moves"]);
+    assert_eq!(preview(h)["extras"], json!(["event-moves"]));
+}

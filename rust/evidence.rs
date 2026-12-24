@@ -265,6 +265,18 @@ pub fn requirements(q: &str) -> V {
 
 pub fn suggest(q: &str, s: &Settings, hints: &V) -> Result<V> {
     ensure!(q.len() <= 4096, "Question exceeds 4096 bytes");
+    // This preset has a fixed public request plan. Private instructions must
+    // never add a news provider, replace the catalogue or alter its filters.
+    if s.extras.iter().any(|e| e == "event-moves") {
+        s.validate()?;
+        let needs = Needs {
+            events: true,
+            extras: s.extras.clone(),
+            checks: vec!["Movement alerts use the preset thresholds. Use a separate mandate for other feeds or analysis.".into()],
+            ..Default::default()
+        };
+        return Ok(json!({"needs":needs,"changed":false,"settings":s,"semantic":false}));
+    }
     let mut n = infer(q, hints);
     let mut draft = s.clone();
     for (market, target, items) in [

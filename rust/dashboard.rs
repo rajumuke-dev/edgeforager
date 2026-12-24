@@ -838,7 +838,11 @@ fn evidence_preview(data: &V) -> Result<V> {
     let settings = serde_json::from_value(data["settings"].clone())?;
     let mut result = crate::evidence::suggest(q, &settings, &V::Null)?;
     // Opening Settings outside working hours must not wake a managed model.
-    if data["saved"] != true || crate::evidence::generic(q) || !crate::control::hours::open()? {
+    if settings.extras.iter().any(|e| e == "event-moves")
+        || data["saved"] != true
+        || crate::evidence::generic(q)
+        || !crate::control::hours::open()?
+    {
         return Ok(result);
     }
     let p = profile()?;

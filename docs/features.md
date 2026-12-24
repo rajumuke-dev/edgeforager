@@ -64,4 +64,6 @@ Run `./edgeforager swarm --register` to inspect [research history and coverage](
 
 ## Get alerts
 
+On Linux, [Polymarket and Kalshi movement alerts](operations.md#prediction-market-price-alerts) track changes between consecutive YES trade price observations. View qualifying moves with venue details in the dashboard. Turn on **Include related news** for a dated headline and article link when a match is available.
+
 [Pair a Telegram bot](telegram.md) to receive qualifying findings in a private chat. In **Settings → Alerts**, choose immediate delivery, a daily digest or muted alerts. Choose **Send a private reminder only** to omit market details and counts. The dashboard works without Telegram.

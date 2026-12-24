@@ -266,11 +266,16 @@ impl Totals {
             "{} checks · {} for review · {} rejected · {} inconclusive · {} alerts sent",
             self.runs, self.review, self.reject, self.insufficient, self.sent
         );
-        if self.price_checks > 0 {
+        if self.price_checks == self.runs {
             s = format!(
                 "{} price checks · {} qualifying moves · {} alerts sent",
                 self.price_checks, self.moves, self.sent
             );
+        } else if self.price_checks > 0 {
+            s.push_str(&format!(
+                " · {} price checks · {} qualifying moves",
+                self.price_checks, self.moves
+            ));
         }
         for (n, what) in [
             (self.stale, "waiting for prices"),

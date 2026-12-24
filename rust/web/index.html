@@ -416,7 +416,8 @@
                     <small>Polymarket or both venues</small></label
                   >
                   <div class="sub" data-for="prediction-markets">
-                    <label class="check"><input type="checkbox" name="extras" value="event-moves" />Polymarket and Kalshi · YES moves over 15%<small>Politics, AI and macro. Both YES prices must be at least 10% and below 90%. The best YES and NO asks must each offer at least $100 before fees. Uses automatic discovery in place of event IDs and limits. No analyst score required.</small></label>
+                    <label class="check"><input type="checkbox" name="extras" value="event-moves" />Polymarket and Kalshi · YES moves over 15%<small>Politics, AI and macro. Both YES prices must be at least 10% and below 90%. The best YES and NO asks must each offer at least $100 before fees. Includes venue rules when available. Use this market alone with other feeds and Hacker News off. No analyst score required.</small></label>
+                    <label class="check" id="eventNewsOption" hidden><input type="checkbox" name="extras" value="event-news" />Include related news<small>Search Google News for fixed topics on every catalogue scan. Match headlines locally and fall back to venue details.</small></label>
                     <label
                       >Event IDs <small>Leave blank for active events</small
                       ><input name="event_ids" placeholder="Comma-separated numeric IDs" /></label

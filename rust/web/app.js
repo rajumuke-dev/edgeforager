@@ -389,7 +389,12 @@ function draftChanged() {
 function marketNames(m) {
   const s = m.settings, labels = [];
   if (s.markets.includes("commodities")) labels.push(...s.commodities);
-  if (s.markets.includes("prediction-markets")) labels.push(s.extras?.includes("event-moves") ? "Polymarket and Kalshi · YES moves over 15% · Both prices from 10¢ to under 90¢ · $100 at each best ask" : "Polymarket " + s.event_ids.join(", "));
+  if (s.markets.includes("prediction-markets")) {
+    if (s.extras?.includes("event-moves")) {
+      labels.push(feedLabels["event-moves"]);
+      if (s.extras.includes("event-news")) labels.push("Related news");
+    } else labels.push("Polymarket " + s.event_ids.join(", "));
+  }
   if (s.markets.includes("crypto")) labels.push("Base WETH/USDC");
   if (s.markets.includes("stocks")) labels.push(...s.stocks);
   return labels.join(" · ");
@@ -583,6 +588,10 @@ function current() {
   for (const k of ["stocks", "commodities"]) result[k] = result[k].map((s) => s.toUpperCase());
   // A hidden field cannot receive a validation prompt. Retain its last saved value
   // when switching off a market with a partially edited field.
+  if (!result.markets.includes("prediction-markets"))
+    result.extras = result.extras.filter((id) => id !== "event-moves");
+  if (!result.extras.includes("event-moves"))
+    result.extras = result.extras.filter((id) => id !== "event-news");
   if (!result.markets.includes("prediction-markets") || result.extras.includes("event-moves")) {
     result.event_limit = original.event_limit;
     result.event_ids = result.extras.includes("event-moves") ? [] : original.event_ids;
@@ -599,6 +608,7 @@ function preview() {
     .querySelectorAll("[data-for]")
     .forEach((el) => (el.hidden = !settings.markets.includes(el.dataset.for)));
   form.elements.event_ids.disabled = form.elements.event_limit.disabled = !settings.markets.includes("prediction-markets") || settings.extras.includes("event-moves");
+  $("eventNewsOption").hidden = !settings.extras.includes("event-moves");
   $("topics").hidden = !settings.hacker_news;
   $("dirty").textContent = JSON.stringify(original) === JSON.stringify(settings) ? "" : "Unsaved changes";
   const out = $("preview");
@@ -667,6 +677,7 @@ const feedLabels = {
   "lab-usage": "AI usage headlines via Google News",
   fed: "Federal Reserve", markets: "CNBC", jobs: "BLS jobs", cpi: "BLS CPI", hn: "Hacker News",
   releases: "BLS monthly data", macro: "Treasury yields and dollar index",
+  "event-news": "Google News · fixed topics on every catalogue scan",
   "event-moves": "Polymarket and Kalshi · Politics, AI and macro · YES moves over 15% · Both prices from 10¢ to under 90¢ · $100 at each best ask",
   reference: "Independent spot quotes", books: "Event books and trades", execution: "Base quotes and receipts",
 };
@@ -688,7 +699,7 @@ function planEvidence(retry = false) {
       if (version !== evidenceVersion) return;
       const n = result.needs;
       const targets = [...n.stocks, ...n.commodities];
-      if (n.events) targets.push("Polymarket " + n.event_ids.join(", "));
+      if (n.events) targets.push(n.extras.includes("event-moves") ? "Polymarket and Kalshi" : "Polymarket " + n.event_ids.join(", "));
       if (n.base) targets.push("Base WETH/USDC");
       row(out, "Targets", targets.join(" · ") || "Check the selected markets", "div");
       const feeds = [...n.extras, ...n.rss].map((s) => feedLabels[s]);

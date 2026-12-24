@@ -476,7 +476,7 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
         .descendants()
         .filter(|n| n.has_tag_name("item") || n.has_tag_name("entry"))
         .take(match id {
-            "lab-usage" => 100,
+            "lab-usage" | "event-news" => 100,
             "openai" | "google-ai" | "huggingface" | "coreweave" | "oracle" => 4,
             _ => 12,
         })
@@ -513,6 +513,22 @@ fn rss(id: &str, bytes: &[u8]) -> Result<Vec<V>> {
                     .ok()
                     .map(|d| d.timestamp())
             });
+        if id == "event-news" {
+            let source = node
+                .children()
+                .find(|n| n.has_tag_name("source"))
+                .and_then(|n| n.attribute("url"))
+                .unwrap_or("");
+            let title = get("title")
+                .strip_suffix(&format!(" - {}", get("source")))
+                .unwrap_or(get("title"));
+            if title.len() <= 500 && source.len() <= 100 && get("link").len() <= 700 {
+                posts.push(
+                    json!({"title":title,"source":source,"published":time,"link":get("link")}),
+                );
+            }
+            continue;
+        }
         let excerpt = if id == "lab-usage" {
             if !time.is_some_and(|t| t > 0 && t <= now()) {
                 continue;
@@ -583,7 +599,7 @@ pub fn worker(p: &Plan, id: &str, spot_only: bool) -> Result<V> {
     p.validate()?;
     let config = tls()?;
     if p.event_moves() && !spot_only {
-        return movers::collect(&config, id);
+        return movers::collect(&config, id, p.event_news());
     }
     let mut jobs = vec![];
     for (ac, symbols) in [("stocks", &p.stocks), ("commodities", &p.commodities)] {

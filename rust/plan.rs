@@ -12,8 +12,9 @@ pub const MARKETS: [(&str, &str); 4] = [
     ("prediction-markets", "polymarket"),
     ("crypto", "base-dex"),
 ];
-pub const EXTRAS: [&str; 8] = [
+pub const EXTRAS: [&str; 9] = [
     "event-moves",
+    "event-news",
     "downloads",
     "tech-index",
     "releases",
@@ -230,6 +231,24 @@ impl Settings {
             list(&self.extras, EXTRAS.len(), |e| EXTRAS.contains(&e)),
             "Unknown or duplicate supplemental feed"
         );
+        let moves = self.extras.iter().any(|e| e == "event-moves");
+        ensure!(
+            !self.extras.iter().any(|e| e == "event-news") || moves,
+            "Enable Polymarket and Kalshi movement alerts before adding event news."
+        );
+        if moves {
+            ensure!(
+                self.markets == ["prediction-markets"]
+                    && !self.hacker_news
+                    && self.rss.is_empty()
+                    && self.event_ids.is_empty()
+                    && self
+                        .extras
+                        .iter()
+                        .all(|id| matches!(id.as_str(), "event-moves" | "event-news")),
+                "For movement alerts, select only prediction markets, clear event IDs and turn off Hacker News and other feeds."
+            );
+        }
         feeds(&self.event_ids, self.event_limit, &self.topics, &self.rss)
     }
     pub fn has(&self, m: &str) -> bool {
@@ -295,7 +314,7 @@ impl Settings {
                 .extras
                 .iter()
                 .filter(|id| match id.as_str() {
-                    "books" | "event-moves" => use_it("prediction-markets"),
+                    "books" | "event-moves" | "event-news" => use_it("prediction-markets"),
                     "execution" => use_it("crypto"),
                     "reference" => use_it("crypto") || use_it("commodities"),
                     _ => true,
@@ -313,6 +332,9 @@ impl Settings {
 impl Plan {
     pub fn event_moves(&self) -> bool {
         self.extras.iter().any(|id| id == "event-moves")
+    }
+    pub fn event_news(&self) -> bool {
+        self.extras.iter().any(|id| id == "event-news")
     }
     pub fn base_only(pinned: Option<u64>) -> Self {
         Self {
@@ -350,13 +372,17 @@ impl Plan {
             (self.event_limit > 0 || self.event_ids.is_empty()) && (self.base || !self.base_status),
             "Disabled venue"
         );
-        if self.event_moves() {
+        if self.event_moves() || self.event_news() {
             ensure!(
-                self.asset() == "prediction-markets"
+                self.event_moves()
+                    && self.asset() == "prediction-markets"
                     && self.event_ids.is_empty()
                     && self.topics.is_empty()
                     && self.rss.is_empty()
-                    && self.extras.len() == 1,
+                    && self
+                        .extras
+                        .iter()
+                        .all(|e| matches!(e.as_str(), "event-moves" | "event-news")),
                 "Price alerts use automatic event discovery only. Clear IDs and other feeds."
             );
         }
@@ -404,6 +430,22 @@ mod tests {
         s.stocks = split("../FOO");
         assert!(s.validate().is_err());
         Ok(())
+    }
+    #[test]
+    fn worker_rejects_mixed_or_orphaned_event_news() {
+        let mut plan = Plan {
+            event_limit: 1,
+            extras: split("event-news"),
+            ..Plan::default()
+        };
+        assert!(plan.validate().is_err());
+        plan.extras.push("event-moves".into());
+        assert!(plan.validate().is_ok());
+        plan.topics.push("other".into());
+        assert!(plan.validate().is_err());
+        plan.topics.clear();
+        plan.extras.push("macro".into());
+        assert!(plan.validate().is_err());
     }
     #[test]
     fn recheck() {
